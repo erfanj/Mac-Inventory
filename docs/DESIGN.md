@@ -91,4 +91,5 @@ pointer, and the Kinds panel can highlight one kind at a time.
   the icons of folders and apps are all looked up in the background.
 - The inspector is an ordinary column. With SwiftUI's own `inspector`, layout in a narrow window never ended on macOS
   27.0, and macOS stopped the app. `testNarrowWindow` makes sure that this doesn't come back.
-- Files only ever change when someone moves an item to the Trash and confirms it. ⌘Z puts it back.
+- Moving an item to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
+  settings, and ⌘Z puts the item back.

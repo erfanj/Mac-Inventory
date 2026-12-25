@@ -71,6 +71,7 @@ in Xcode under **Signing & Capabilities**.
 | Arrow keys | Select the next tile in that direction |
 | ⌘+ and ⌘- | Zoom in towards the selection, and out again |
 | ⌘0 | Show everything |
+| Escape | Stop a scan. Otherwise deselect, and then zoom out |
 | ⌘[ and ⌘] | Back and forward |
 | ⌘U | Select the enclosing folder |
 | Space | Quick Look |
