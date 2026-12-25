@@ -141,44 +141,12 @@ final class TreemapNSView: NSView {
         needsDisplay = true
         // The arrow keys should work without a click on the map first, and the Tab key should reach what's around it.
         window.initialFirstResponder = self
-        let keepsLoop = UserDefaults.standard.bool(forKey: "tempKeepsLoop")  // TEMP
-        Self.logger.debug("Recalculates by itself: \(window.autorecalculatesKeyViewLoop)")  // TEMP
-        if !keepsLoop { window.autorecalculatesKeyViewLoop = true }
+        window.autorecalculatesKeyViewLoop = true
         Task {
             // Now, the rest of the window is there, too.
-            logKeyViews("before")  // TEMP
-            if !keepsLoop { self.window?.recalculateKeyViewLoop() }
+            self.window?.recalculateKeyViewLoop()
             self.window?.makeFirstResponder(self)
-            logKeyViews("after")  // TEMP
-            try? await Task.sleep(for: .seconds(1))
-            logKeyViews("a second later")  // TEMP
         }
-    }
-
-    // TEMP
-    private func logKeyViews(_ when: String) {
-        var names: [String] = []
-        var view: NSView = self
-        while names.count < 80 {
-            guard let next = view.nextKeyView else {
-                names.append("nothing")
-                break
-            }
-            guard next !== self else {
-                names.append("the map")
-                break
-            }
-            let marks = (next.canBecomeKeyView ? "*" : "") + (next.isHiddenOrHasHiddenAncestor ? "(hidden)" : "")
-            names.append("\(type(of: next))\(marks)")
-            view = next
-        }
-        for start in stride(from: 0, to: names.count, by: 8) {
-            let part = names[start..<min(start + 8, names.count)].joined(separator: " > ")
-            Self.logger.debug("Key views \(when, privacy: .public) \(start): \(part, privacy: .public)")
-        }
-        let valid = nextValidKeyView.map { "\(type(of: $0))" } ?? "nothing"
-        let focus = window?.firstResponder.map { "\(type(of: $0))" } ?? "nothing"
-        Self.logger.debug("Next valid: \(valid, privacy: .public), focus: \(focus, privacy: .public)")
     }
 
     /// Lays out the current content and moves everything from where it is now to where it belongs.
@@ -454,10 +422,7 @@ final class TreemapNSView: NSView {
     override func moveUp(_ sender: Any?) { moveSelection(dx: 0, dy: -1) }
     override func moveDown(_ sender: Any?) { moveSelection(dx: 0, dy: 1) }
     override func insertNewline(_ sender: Any?) { browser.zoomIn() }
-    override func insertTab(_ sender: Any?) {
-        window?.selectNextKeyView(sender)
-        logKeyViews("after Tab")  // TEMP
-    }
+    override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
     override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
 
     override func cancelOperation(_ sender: Any?) {

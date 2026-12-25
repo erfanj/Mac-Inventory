@@ -136,22 +136,6 @@ final class MacInventoryUITests: XCTestCase {
         waitForTitle("Mac Inventory Demo", in: app)
     }
 
-    // TEMP
-    @MainActor
-    func testTabWithoutRecalculation() {
-        let app = launch("--scan", Self.demoFolder, "-tempKeepsLoop", "YES")
-        XCTAssertTrue(app.groups["map"].buttons["Holiday in Norway.mov"].waitForExistence(timeout: 10))
-        app.menuBars.firstMatch.hover()
-        let results = app.descendants(matching: .any)["searchResults"]
-        for tab in 1...4 where !results.exists {
-            app.typeKey(.tab, modifierFlags: [])
-            app.typeKey("b", modifierFlags: [])
-            _ = results.waitForExistence(timeout: 1)
-            keepScreenshot(of: app, "tab \(tab)")
-        }
-        XCTAssertTrue(results.exists)
-    }
-
     @MainActor
     func testKeyboard() {
         let app = launchWithDemoFolder()

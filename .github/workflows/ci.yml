@@ -3,7 +3,7 @@ name: CI
 # Minutes on Macs are expensive in private repositories, so not every branch gets a run.
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
     paths-ignore: ["**.md", "docs/**"]
@@ -15,34 +15,22 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read  # TEMP
 
 jobs:
   mac:
     name: Build and test
-    if: false  # TEMP
     runs-on: xcode-27
     timeout-minutes: 20
-    outputs:  # TEMP
-      app: ${{ steps.app.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7
       - name: Test the engine
         run: swift test --package-path Core -c release -Xswiftc -enable-testing
-      - name: Measure  # TEMP
-        if: ${{ !cancelled() }}
-        run: .github/scripts/measure.sh
       - name: Build the app
         id: build
         if: ${{ !cancelled() }}
         run: |
           Scripts/build-app.sh
           ditto -c -k --keepParent "build/Mac Inventory.app" "build/Mac Inventory.zip"
-      - name: Prepare the test  # TEMP
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          nohup log stream --level debug --style compact \
-            --predicate 'subsystem == "io.github.erfanj.MacInventory"' > build/messages.log 2>&1 &
       - name: Test the app
         id: test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -54,23 +42,7 @@ jobs:
           xcodebuild test -quiet -project MacInventory.xcodeproj -scheme MacInventory \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
             -resultBundlePath build/ui.xcresult
-      - name: Collect screenshots  # TEMP
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          python3 .github/scripts/collect-attachments.py build/ui.xcresult build/screenshots
-          xcrun xcresulttool get test-results tests --path build/ui.xcresult --compact > build/tests.json
-          cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots/ 2>/dev/null || true
-      - uses: actions/upload-artifact@v7  # TEMP
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: results
-          path: |
-            build/screenshots
-            build/*.log
-            build/tests.json
-          retention-days: 3
       - name: Keep the app
-        id: app
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
@@ -88,27 +60,3 @@ jobs:
           path: build/ui.xcresult.zip
           archive: false
           retention-days: 7
-
-  older:  # TEMP
-    name: Try on ${{ matrix.system }}
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [macos-26, xcode-27]
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7
-      - name: Try the app
-        env:
-          TOKEN: ${{ github.token }}
-          URL: ${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/17870350973/zip
-        run: |
-          curl -sSfL -H "Authorization: Bearer $TOKEN" -o "$RUNNER_TEMP/app.zip" "$URL"
-          .github/scripts/first-search.sh "$RUNNER_TEMP/app.zip"
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: ${{ matrix.system }}
-          path: build/first
-          retention-days: 3
