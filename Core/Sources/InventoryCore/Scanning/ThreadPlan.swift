@@ -11,7 +11,7 @@ struct ThreadPlan: Sendable {
     /// How many there are at the beginning.
     var start: Int
     /// The time between two decisions.
-    var interval = DispatchTimeInterval.milliseconds(50)
+    var interval = DispatchTimeInterval.milliseconds(20)
     /// Returns how many there should be from now on, given how many there are and what they have been doing.
     var adjust: @Sendable (_ count: Int, _ load: Load) -> Int
 
@@ -28,7 +28,7 @@ struct ThreadPlan: Sendable {
             let waiting = min(Double(count) - load.busyCores, load.readsPerSecond / 1000)
             let working = max(Double(count) - waiting, 1)
             let enough = Int((Double(cores * count) / working).rounded())
-            return min(max(enough, cores), max(cores, 16))
+            return min(max(enough, cores), max(cores, 24))
         }
     }
 

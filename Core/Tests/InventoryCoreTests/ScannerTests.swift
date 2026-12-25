@@ -120,10 +120,10 @@ import Glibc
         #expect(count(after: 6, busyCores: 3, readsPerSecond: 20_000) == 12)
         #expect(count(after: 12, busyCores: 6, readsPerSecond: 40_000) == 12)
         // There's a limit.
-        #expect(count(after: 12, busyCores: 2, readsPerSecond: 40_000) == 16)
-        #expect(count(after: 16, busyCores: 0, readsPerSecond: 40_000) == 16)
+        #expect(count(after: 12, busyCores: 2, readsPerSecond: 40_000) == 24)
+        #expect(count(after: 24, busyCores: 0, readsPerSecond: 40_000) == 24)
         // The rest was read recently, so it's all in memory.
-        #expect(count(after: 16, busyCores: 11, readsPerSecond: 0) == 6)
+        #expect(count(after: 24, busyCores: 11, readsPerSecond: 0) == 6)
         // They wait, but not for the disk.
         #expect(count(after: 6, busyCores: 2, readsPerSecond: 100) == 6)
         // Some efficiency cores help out.
