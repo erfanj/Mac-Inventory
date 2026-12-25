@@ -31,20 +31,22 @@ exists for Intel Macs. This one is written from scratch in Swift for current Mac
 
 Reading a folder with 137,005 files, the inside of Xcode:
 
-| | |
-|---|---|
-| Mac Inventory | 1.2 s |
-| Mac Inventory, limited to one thread | 2.7 s |
-| One file after another, like Disk Inventory X | 4.6 s |
-| `du` | 5.2 s |
+| | First time | Again |
+|---|---|---|
+| Mac Inventory | 1.1 s | 0.6 s |
+| Mac Inventory, limited to one thread | 3.2 s | 2.1 s |
+| One file after another, like Disk Inventory X | 5.8 s | 4.8 s |
+| `du` | 6.0 s | 3.6 s |
 
-This was measured on a virtual Mac at GitHub (five performance cores of an M2 Pro, macOS 27.0). All of them profit from a
-first scan before, because macOS remembers what was read recently. To compare them on your own Mac, use
+These are medians, measured on a virtual Mac at GitHub (five performance cores of an M2 Pro, macOS 27.0). macOS remembers
+what was read recently, and `purge` made it forget that before each "first time". The whole disk of such a Mac, with 1.66
+million files, took about 25 s the first time. To compare them on your own Mac, use
 `Scripts/compare-speed.sh /Applications`.
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 15 or later, and Xcode 27 to build the app. There's no download yet.
+You need a Mac with Apple silicon and macOS 15 or later (tested on 15.8, 26.7 and 27.0), and Xcode 27 to build the app.
+There's no download yet.
 
 ```sh
 git clone https://github.com/erfanj/Mac-Inventory.git
