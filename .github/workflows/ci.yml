@@ -32,6 +32,7 @@ jobs:
           Scripts/build-app.sh
           ditto -c -k --keepParent "build/Mac Inventory.app" "build/Mac Inventory.zip"
       - name: Test the app
+        id: test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           # This Mac asks apps for less motion. The animations should be tested, too.
@@ -41,9 +42,6 @@ jobs:
           xcodebuild test -quiet -project MacInventory.xcodeproj -scheme MacInventory \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
             -resultBundlePath build/ui.xcresult
-      - name: Pack the test report
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: ditto -c -k --keepParent build/ui.xcresult build/ui.xcresult.zip
       - name: Keep the app
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -51,10 +49,13 @@ jobs:
           path: build/Mac Inventory.zip
           archive: false
           retention-days: 7
-      # Open it with Xcode. It has screenshots of every step.
+      # Reports are large, so they're only kept if something went wrong. Xcode opens them, and shows recordings.
+      - name: Pack the test report
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        run: ditto -c -k --keepParent build/ui.xcresult build/ui.xcresult.zip
       - name: Keep the test report
         uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
         with:
           path: build/ui.xcresult.zip
           archive: false
