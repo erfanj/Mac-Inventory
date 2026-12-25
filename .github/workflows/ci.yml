@@ -42,8 +42,6 @@ jobs:
         run: |
           lipo -archs "build/Mac Inventory.app/Contents/MacOS/Mac Inventory"
           codesign -dvv "build/Mac Inventory.app" 2>&1 | grep -E "Identifier|Signature|flags"
-          sed -i '' 's/<TestAction/<TestAction systemAttachmentLifetime = "keepAlways"/' \
-            MacInventory.xcodeproj/xcshareddata/xcschemes/MacInventory.xcscheme
           nohup log stream --level debug --style compact \
             --predicate 'subsystem == "io.github.erfanj.MacInventory"' > build/messages.log 2>&1 &
           sudo purge

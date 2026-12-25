@@ -3,7 +3,6 @@
 cd "$(dirname "$0")/../.."
 mkdir -p build/older
 sw_vers -productVersion; sysctl -n machdep.cpu.brand_string
-system_profiler SPDisplaysDataType | grep -E "Resolution|Metal|Chipset"
 demo="/Users/Shared/Mac Inventory Demo"
 swift Scripts/make-demo-folder.swift "$demo" | tail -1
 ditto -x -k "$1" build
@@ -15,25 +14,26 @@ log stream --level debug --style compact --predicate 'subsystem == "io.github.er
 events() { perl -e 'alarm 10; exec @ARGV' osascript -e "tell application \"System Events\" to $1" 2>&1; }
 shot() { screencapture -x "build/older/$1.png"; echo "$1: $(pgrep -f "Contents/MacOS/Mac Inventory" | wc -l | tr -d ' ') running"; }
 stop() { osascript -e 'tell application "Mac Inventory" to quit' 2>&1; sleep 1; }
+# Hundredths of a second that the app has used the processor for.
+work() { ps -o time= -p "$1" | awk -F: '{ printf "%d", ($1 * 60 + $2) * 100 }'; }
 
-open "$app"; sleep 4; shot start; stop
-open "$app" --args --scan "$demo"; sleep 4; shot demo
-events 'key code 124'; sleep 1; shot selected
-events 'keystroke "=" using command down'; sleep 2; shot zoomed
-events 'keystroke "f" using command down'; events 'keystroke "invoice"'; sleep 1; shot search; stop
-open "$app" --args --scan /; sleep 4; shot scanning
+open "$app" --args --scan "$demo"; sleep 4; shot 1-demo
+events 'key code 124'; sleep 1; shot 2-selected
+events 'keystroke "=" using command down'; sleep 2; shot 3-zoomed
+events 'keystroke "f" using command down'; events 'keystroke "invoice"'; sleep 1; shot 4-search
+events 'key code 125'; sleep 1; events 'key code 125'; sleep 1; shot 5-result
+events 'keystroke "f" using command down'; sleep 1; events 'key code 53'; sleep 1; shot 6-cleared
+events 'key code 53'; sleep 1; events 'key code 124'; sleep 1; shot 7-map-again; stop
+open "$app" --args --scan /; sleep 4; shot 8-scanning
 pid=$(pgrep -f "Contents/MacOS/Mac Inventory" | head -1)
-for second in $(seq 70); do
-    sleep 1
-    busy=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
-    [ "${busy:-0}" -lt 40 ] && break
+SECONDS=4; before=0; quiet=0
+while [ $SECONDS -lt 120 ] && [ $quiet -lt 3 ]; do
+    now=$(work "$pid"); [ $((now - before)) -lt 40 ] && quiet=$((quiet + 1)) || quiet=0
+    before=$now; sleep 1
 done
-echo "The whole disk took about $((second + 4)) s"
-shot disk; stop
-osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'
-open "$app" --args --scan "$demo"; sleep 4; shot dark; stop
+echo "The whole disk took about $((SECONDS - 3)) s"
+shot 9-disk; stop
 kill %1
 ls ~/Library/Logs/DiagnosticReports | grep -i "inventory"
 cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/older/ 2> /dev/null
-tail -5 build/older/messages.log | cut -c1-200
 grep -c "The map is up to date" build/older/messages.log
