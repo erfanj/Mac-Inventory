@@ -108,12 +108,6 @@ final class MacInventoryUITests: XCTestCase {
         let files = app.outlines["files"]
         keepScreenshot(of: app, "main")
 
-        // The arrow keys work right away. The first one selects the first file.
-        app.typeKey(.rightArrow, modifierFlags: [])
-        XCTAssertTrue(app.groups["path"].buttons["Holiday in Norway.mov"].waitForExistence(timeout: 3))
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(app.groups["path"].buttons["Holiday in Norway.mov"].waitForNonExistence(timeout: 3))
-
         // Selecting on the map also selects in the list, and the other way round.
         map.buttons["Holiday in Norway.mov"].click()
         XCTAssertTrue(files.staticTexts["Holiday in Norway.mov"].waitForExistence(timeout: 3))
@@ -136,10 +130,51 @@ final class MacInventoryUITests: XCTestCase {
         map.buttons["Linux.utm"].click()
         app.typeKey("+", modifierFlags: .command)
         waitForTitle("Developer", in: app)
-        app.typeKey("+", modifierFlags: .command)
+        app.typeKey("=", modifierFlags: .command)
         waitForTitle("Virtual Machines", in: app)
         app.typeKey("0", modifierFlags: .command)
         waitForTitle("Mac Inventory Demo", in: app)
+    }
+
+    @MainActor
+    func testKeyboard() {
+        let app = launchWithDemoFolder()
+        let path = app.groups["path"]
+        let results = app.descendants(matching: .any)["searchResults"]
+
+        // The map has the focus from the start. The first arrow selects the first file.
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(path.buttons["Holiday in Norway.mov"].waitForExistence(timeout: 3))
+        app.typeKey(.return, modifierFlags: [])
+        waitForTitle("Movies", in: app)
+        // Escape first deselects the file and then goes back.
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(path.buttons["Holiday in Norway.mov"].waitForNonExistence(timeout: 3))
+        app.typeKey(.escape, modifierFlags: [])
+        waitForTitle("Mac Inventory Demo", in: app)
+
+        // The Tab key sooner or later leads to the search field.
+        for _ in 1...4 where !results.exists {
+            app.typeKey(.tab, modifierFlags: [])
+            app.typeKey("b", modifierFlags: [])
+            _ = results.waitForExistence(timeout: 1)
+        }
+        XCTAssertTrue(results.exists)
+        app.typeText("ackup")
+        XCTAssertTrue(results.staticTexts["Old Phone Backup.tar"].waitForExistence(timeout: 3))
+        // From there, the Down arrow moves on to what was found.
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(path.buttons["Backup 2023.zip"].waitForExistence(timeout: 3))
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(path.buttons["Old Phone Backup.tar"].waitForExistence(timeout: 3))
+        keepScreenshot(of: app, "result")
+        // Escape first empties the search field and then goes back to the map.
+        app.typeKey("f", modifierFlags: .command)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(results.waitForNonExistence(timeout: 3))
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(path.buttons["Old Phone Backup.tar"].waitForNonExistence(timeout: 3))
     }
 
     @MainActor
@@ -157,14 +192,6 @@ final class MacInventoryUITests: XCTestCase {
         app.typeText("invoice")
         XCTAssertTrue(results.staticTexts["Invoices"].waitForExistence(timeout: 5))
         keepScreenshot(of: app, "search")
-        // The Down arrow moves on to the results.
-        app.typeKey(.downArrow, modifierFlags: [])
-        XCTAssertTrue(app.groups["path"].buttons["Invoices"].waitForExistence(timeout: 3))
-        app.typeKey(.downArrow, modifierFlags: [])
-        let invoice = NSPredicate(format: "label BEGINSWITH %@", "Invoice 0")
-        XCTAssertTrue(app.groups["path"].buttons.matching(invoice).firstMatch.waitForExistence(timeout: 3))
-        keepScreenshot(of: app, "result")
-        app.typeKey("f", modifierFlags: .command)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(results.waitForNonExistence(timeout: 5))
 
@@ -248,6 +275,14 @@ final class MacInventoryUITests: XCTestCase {
     }
 
     @MainActor
+    func testStoppingAScan() {
+        let app = launch("--scan", "/")
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.buttons["Home Folder"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testScanningTheWholeDisk() throws {
         let app = launch("--scan", "/")
         XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
@@ -264,12 +299,10 @@ final class MacInventoryUITests: XCTestCase {
             app.menuBars.menuItems["Show Folder Names in Map"].click()
             Thread.sleep(forTimeInterval: 0.7)
         }
-        // On a slow Mac, the transition takes a little longer.
-        var change = 1.0
-        for _ in 1...8 where change > 0.001 {
-            Thread.sleep(forTimeInterval: 0.5)
-            change = try difference(between: picture, and: map.screenshot())
-        }
+        // The tile below the pointer is brighter.
+        app.menuBars.firstMatch.hover()
+        Thread.sleep(forTimeInterval: 0.7)
+        let change = try difference(between: picture, and: map.screenshot())
 
         app.menuBars.menuItems["Show System & Hidden Space"].click()
         app.menuBars.menuItems["Show Free Space"].click()

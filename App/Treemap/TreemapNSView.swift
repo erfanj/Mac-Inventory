@@ -139,9 +139,14 @@ final class TreemapNSView: NSView {
         guard let window else { return stopAnimation() }
         needsLayout = true
         needsDisplay = true
-        // The arrow keys should work without a click on the map first.
+        // The arrow keys should work without a click on the map first, and the Tab key should reach what's around it.
         window.initialFirstResponder = self
-        Task { self.window?.makeFirstResponder(self) }
+        window.autorecalculatesKeyViewLoop = true
+        Task {
+            // Now, the rest of the window is there, too.
+            self.window?.recalculateKeyViewLoop()
+            self.window?.makeFirstResponder(self)
+        }
     }
 
     /// Lays out the current content and moves everything from where it is now to where it belongs.
@@ -402,14 +407,28 @@ final class TreemapNSView: NSView {
         }
     }
 
+    /// ⌘= does the same as ⌘+, because on many keyboards, + needs the Shift key.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard modifiers == .command, event.charactersIgnoringModifiers == "=" else {
+            return super.performKeyEquivalent(with: event)
+        }
+        browser.zoomIn()
+        return true
+    }
+
     override func moveLeft(_ sender: Any?) { moveSelection(dx: -1, dy: 0) }
     override func moveRight(_ sender: Any?) { moveSelection(dx: 1, dy: 0) }
     override func moveUp(_ sender: Any?) { moveSelection(dx: 0, dy: -1) }
     override func moveDown(_ sender: Any?) { moveSelection(dx: 0, dy: 1) }
     override func insertNewline(_ sender: Any?) { browser.zoomIn() }
+    override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
+    override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
 
     override func cancelOperation(_ sender: Any?) {
-        if browser.highlight != nil {
+        if browser.showsProgress {
+            browser.stopScanning()
+        } else if browser.highlight != nil {
             browser.highlight = nil
         } else if browser.selection != nil {
             browser.select(nil)

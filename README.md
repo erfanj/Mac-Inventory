@@ -21,9 +21,9 @@ exists for Intel Macs. This one is written from scratch in Swift for current Mac
   is ever deleted right away.
 - **Tells the truth about sizes.** Files with several names count once, files in iCloud that aren't on your Mac don't
   count at all, and the Info panel says when deleting a copy would free less than its size.
-- **Fits in.** Light and dark mode, the keyboard, VoiceOver, Reduce Motion, Quick Look, and drag and drop all work the way
-  they do elsewhere on the Mac. To start from Finder, right-click a folder and choose **Scan with Mac Inventory**, or
-  drop the folder on the app's icon.
+- **Fits in.** Light and dark mode, the keyboard, VoiceOver, Reduce Motion and Quick Look all work the way they do
+  elsewhere on the Mac. To start from Finder, right-click a folder and choose **Scan with Mac Inventory**, or drop the
+  folder on the app's icon or into its window.
 
 ![The same folder in dark mode, with only images highlighted](docs/images/highlight-dark.webp)
 
@@ -74,7 +74,7 @@ in Xcode under **Signing & Capabilities**.
 | ⌘[ and ⌘] | Back and forward |
 | ⌘U | Select the enclosing folder |
 | Space | Quick Look |
-| ⌘F | Search |
+| ⌘F, then ↓ | Search, then go to the results |
 | ⌥⌘I | Show or hide the inspector |
 | ⌘O, ⌘R | Scan a folder, scan again |
 | ⌘⌫, ⌘Z | Move to the Trash, put back |
