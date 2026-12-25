@@ -1,16 +1,10 @@
 #!/bin/sh
-# Builds "Mac Inventory.app" and puts it into the "build" folder. Needs Xcode 27.
-#
-#     Scripts/build-app.sh              Build for this Mac.
-#     Scripts/build-app.sh --universal  Build for Apple silicon and Intel.
+# Builds "Mac Inventory.app" and puts it into the "build" folder. Needs Xcode 27 and a Mac with Apple silicon.
 set -eu
 cd "$(dirname "$0")/.."
 
-destination="platform=macOS,arch=$(uname -m)"
-if [ "${1:-}" = "--universal" ]; then destination="generic/platform=macOS"; fi
-
 xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
-    -destination "$destination" -derivedDataPath build/DerivedData
+    -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES
 rm -rf "build/Mac Inventory.app"
 ditto "build/DerivedData/Build/Products/Release/Mac Inventory.app" "build/Mac Inventory.app"
 echo "Done: $PWD/build/Mac Inventory.app"
