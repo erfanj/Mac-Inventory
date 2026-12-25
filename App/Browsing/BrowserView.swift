@@ -5,9 +5,11 @@ import SwiftUI
 struct BrowserView: View {
     @Bindable var browser: Browser
     @AppStorage("showsInspector") private var showsInspector = true
+    @State private var columns = NavigationSplitViewVisibility.all
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             Sidebar(browser: browser)
                 .navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 520)
         } detail: {
@@ -19,6 +21,8 @@ struct BrowserView: View {
                 .toolbar { toolbarButtons }
         }
         .searchable(text: $browser.searchText, placement: .sidebar, prompt: "Find by Name")
+        .searchFocused($isSearchFocused)
+        .onChange(of: browser.findRequests) { focusSearch() }
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
         // The colours of the map and the inspector reach up to the top edge instead.
@@ -34,6 +38,19 @@ struct BrowserView: View {
         guard let tree = browser.tree, !browser.isPreview else { return "Scanning…" }
         let folder = tree[browser.displayed]
         return "\(folder.size(browser.options.metric).asFileSize), \(Int(folder.fileCount).asFileCount)"
+    }
+
+    private func focusSearch() {
+        guard columns == .detailOnly else {
+            isSearchFocused = true
+            return
+        }
+        columns = .all
+        Task {
+            // The search field can't be used before the sidebar is there.
+            try? await Task.sleep(for: .milliseconds(350))
+            isSearchFocused = true
+        }
     }
 
     @ToolbarContentBuilder

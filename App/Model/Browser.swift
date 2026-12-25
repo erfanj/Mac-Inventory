@@ -62,6 +62,8 @@ final class Browser {
     private(set) var matches: SearchMatches?
     /// Goes up whenever `matches` changes.
     private(set) var searchRevision = 0
+    /// Goes up whenever the cursor should move to the search field.
+    private(set) var findRequests = 0
 
     /// What the displayed folder consists of.
     private(set) var usage: [CategoryUsage] = []
@@ -349,6 +351,8 @@ final class Browser {
             self.largestFiles = largestFiles
         }
     }
+
+    func find() { findRequests += 1 }
 
     /// Whether the search field has text in it that can be looked for.
     var isSearching: Bool { !isPreview && !searchText.trimmingCharacters(in: .whitespaces).isEmpty }

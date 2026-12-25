@@ -254,6 +254,23 @@ import Glibc
         #expect(Set(tree.children(of: .root).map(tree.name)).count == 20_000)
     }
 
+    @Test func coloursComeFromTheLargestFile() throws {
+        try folder.makeFile("Trip/Library.photoslibrary/video.mov", bytes: 500_000)
+        try folder.makeFile("Trip/Library.photoslibrary/photo.heic", bytes: 90_000)
+        try folder.makeFile("Trip/notes.txt", bytes: 10_000)
+        try folder.makeFile("Music/Live/song.mp3", bytes: 200_000)
+        let scanner = DiskScanner(path: folder.path)
+        for tree in [try scanner.runBlocking().tree, scanner.preview()] {
+            func category(_ path: String) throws -> FileCategory {
+                tree.kinds[Int(tree[try tree.id(path)].tint)].category
+            }
+            #expect(try category("Music") == .audio)
+            // A package looks like one file, so what's inside doesn't matter.
+            #expect(try category("Trip/Library.photoslibrary") == .images)
+            #expect(try category("Trip") == .images)
+        }
+    }
+
     @Test func previewsShowTheLargestItems() throws {
         for number in 0..<300 { try folder.makeFile("small \(number % 7)/\(number).txt", bytes: 100) }
         try folder.makeFile("big/movie.mov", bytes: 3_000_000)

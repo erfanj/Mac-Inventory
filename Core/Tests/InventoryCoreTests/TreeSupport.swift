@@ -68,7 +68,7 @@ extension FileTree {
                 nodes[index].fileCount += nodes[child].fileCount
                 nodes[index].modified = max(nodes[index].modified, nodes[child].modified)
             }
-            if let first = children.first { nodes[index].tint = nodes[first].tint }
+            if let first = children.first, !isPackage { nodes[index].tint = nodes[first].tint }
         }
 
         _ = append(root.split(separator: "/").last.map(String.init) ?? "/", parent: 0)

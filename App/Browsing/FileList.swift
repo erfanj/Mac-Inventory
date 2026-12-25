@@ -36,9 +36,7 @@ private struct FileRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(nsImage: FileIcons.icon(for: id, in: tree))
-                .resizable()
-                .frame(width: 24, height: 24)
+            FileIcon(id: id, tree: tree, size: 24)
             VStack(alignment: .leading, spacing: 1) {
                 HStack {
                     Text(tree.name(of: id))

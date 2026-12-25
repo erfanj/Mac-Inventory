@@ -27,24 +27,28 @@ struct RendererTests {
         return TreemapLayout(tree: tree, root: root, width: size.width, height: size.height, options: options)
     }
 
-    /// Draws a transition and returns how many of the pixels clearly differ from a layout drawn by the CPU.
-    private func differences(
-        from old: TreemapLayout, to new: TreemapLayout, progress: Float, expected: TreemapLayout, dark: Bool
-    ) -> Int {
+    /// Lets the GPU draw one frame of a transition. Returns blue, green, red and alpha of each pixel.
+    private func draw(from old: TreemapLayout, to new: TreemapLayout, progress: Float, dark: Bool = false) -> [UInt8] {
         let scene = renderer.makeScene(
             TreemapTransition(from: old, to: new), from: .init(layout: old, kinds: tree.kinds),
             to: .init(layout: new, kinds: tree.kinds), dark: dark)
-        let gpu = renderer.image(of: scene, progress: progress, scale: 2, width: size.width, height: size.height)
-        let cpu = TreemapImage(layout: expected, tree: tree, dark: dark).pixels
+        return renderer.image(of: scene, progress: progress, scale: 2, width: size.width, height: size.height)
+    }
+
+    /// Checks a picture against one that the CPU has drawn.
+    private func expect(
+        _ gpu: [UInt8], toShow layout: TreemapLayout, dark: Bool = false,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let cpu = TreemapImage(layout: layout, tree: tree, dark: dark).pixels
         let count = stride(from: 0, to: cpu.count, by: 4).count { offset in
             (0..<3).contains { abs(Int(gpu[offset + $0]) - Int(cpu[offset + 2 - $0])) > 3 }
         }
-        if count > 0 {
-            // Shows what's wrong. The files end up where `swift test --attachments-path` says.
-            keep(gpu, channels: [2, 1, 0], as: "gpu.ppm")
-            keep(cpu, channels: [0, 1, 2], as: "cpu.ppm")
-        }
-        return count
+        #expect(count == 0, sourceLocation: sourceLocation)
+        guard count > 0 else { return }
+        // Shows what's wrong. The files end up where `swift test --attachments-path` says.
+        keep(gpu, channels: [2, 1, 0], as: "gpu.ppm")
+        keep(cpu, channels: [0, 1, 2], as: "cpu.ppm")
     }
 
     private func keep(_ pixels: [UInt8], channels: [Int], as name: String) {
@@ -56,17 +60,19 @@ struct RendererTests {
     @Test(arguments: [false, true])
     func matchesTheReferenceImage(dark: Bool) {
         let layout = layout(of: .root)
-        #expect(differences(from: layout, to: layout, progress: 1, expected: layout, dark: dark) == 0)
+        expect(draw(from: layout, to: layout, progress: 1, dark: dark), toShow: layout, dark: dark)
     }
 
     @Test func transitionsStartAndEndWithTheRightPicture() throws {
         let folder = try #require(tree.children(of: .root).first { tree.children(of: $0).count > 3 })
         let (outside, inside) = (layout(of: .root), layout(of: folder))
         for (old, new) in [(outside, inside), (inside, outside)] {
-            #expect(differences(from: old, to: new, progress: 0, expected: old, dark: false) == 0)
-            #expect(differences(from: old, to: new, progress: 1, expected: new, dark: false) == 0)
-            let halfway = differences(from: old, to: new, progress: 0.5, expected: old, dark: false)
-            #expect(halfway > 10_000)
+            let start = draw(from: old, to: new, progress: 0)
+            let middle = draw(from: old, to: new, progress: 0.5)
+            expect(start, toShow: old)
+            let changed = zip(start, middle).count { abs(Int($0.0) - Int($0.1)) > 3 }
+            #expect(changed > 30_000)
+            expect(draw(from: old, to: new, progress: 1), toShow: new)
         }
     }
 }

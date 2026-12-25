@@ -49,8 +49,14 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
+          trap 'kill $(jobs -p) 2>/dev/null' EXIT
           clang -fobjc-arc -framework Cocoa -o build/retina-display .github/scripts/retina-display.m
           build/retina-display > build/display.log 2>&1 &
+          log stream --level debug --style compact \
+            --predicate 'subsystem == "io.github.erfanj.MacInventory"' > build/messages.log 2>&1 &
+          # Shows where the time goes during a scan of the whole disk.
+          (until pid=$(pgrep -f "Mac Inventory --scan /( |$)"); do sleep 0.3; done
+           sudo sample $pid 45 4 -mayDie -file build/profile.txt > /dev/null) &
           sleep 4; cat build/display.log
           xcodebuild test-without-building $XCODE -resultBundlePath build/ui.xcresult 2>&1 | tee build/ui.log \
             | grep -E "error: |^Test Case .*(passed|failed|skipped)|^\*\* "
@@ -59,18 +65,20 @@ jobs:
         run: |
           python3 .github/scripts/collect-attachments.py build/ui.xcresult build/screenshots
           cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots/ 2>/dev/null || true
-          log show --last 5m --style compact --predicate 'process == "Mac Inventory"' \
-            | grep -iE "window|restor|error|fault" | tail -300 > build/system.log || true
       - name: Measure scan speed
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[measure]') }}
         run: |
-          test -x Core/.build/release/inventory || swift build --package-path Core -c release --product inventory
-          for threads in 5 8 1; do
-            echo "$threads threads"; Core/.build/release/inventory /Applications --threads $threads --runs 3 | sed -n 2,4p
-          done
-          echo "du"; time du -skx /Applications
+          swift build --package-path Core -c release --product inventory 2>&1 | tail -1
           swiftc -O -o build/measure-enumerator .github/scripts/measure-enumerator.swift
-          echo "FileManager, like the original"; build/measure-enumerator /Applications; build/measure-enumerator /Applications
+          scan="Core/.build/release/inventory /Applications"
+          $scan > /dev/null  # From here on, everything is in the system's cache, for all of them.
+          for threads in 5 1; do echo "== $threads threads"; $scan --threads $threads --runs 3 | sed -n 2,4p; done
+          echo "== du"; time du -skx /Applications
+          echo "== FileManager, like the original"; build/measure-enumerator /Applications
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.perflevel0.physicalcpu
+      - name: Look for data races
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[races]') }}
+        run: swift test --package-path Core --scratch-path build/races --sanitize thread --filter ScannerTests 2>&1 | tail -40
       - name: Pack the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -86,5 +94,6 @@ jobs:
             build/pictures
             build/attachments
             build/*.log
+            build/*.txt
             build/*.zip
           retention-days: 3

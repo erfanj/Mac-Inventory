@@ -24,9 +24,10 @@ struct ScanStatus: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .frame(width: 330)
+            .frame(maxWidth: 330)
             Button("Stop", action: browser.stopScanning)
                 .controlSize(.large)
+                .fixedSize()
                 .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 20)

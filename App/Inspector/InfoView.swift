@@ -19,9 +19,7 @@ struct InfoView: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    Image(nsImage: FileIcons.icon(for: id, in: tree))
-                        .resizable()
-                        .frame(width: 48, height: 48)
+                    FileIcon(id: id, tree: tree, size: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(id == .root ? browser.target?.name ?? "" : tree.name(of: id))
                             .font(.headline)

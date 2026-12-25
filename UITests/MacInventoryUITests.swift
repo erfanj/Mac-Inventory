@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 /// Uses the app like a person would, on the folder that `Scripts/make-demo-folder.swift` makes.
@@ -15,17 +16,17 @@ final class MacInventoryUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ arguments: String..., dark: Bool = false) -> XCUIApplication {
+    private func launch(_ arguments: String...) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = arguments + (dark ? ["-AppleInterfaceStyle", "Dark"] : [])
+        app.launchArguments = arguments
         app.launch()
         return app
     }
 
     /// Starts the app with a scan of the demo folder and waits until that's done.
     @MainActor
-    private func launchWithDemoFolder(dark: Bool = false) -> XCUIApplication {
-        let app = launch("--scan", Self.demoFolder, dark: dark)
+    private func launchWithDemoFolder() -> XCUIApplication {
+        let app = launch("--scan", Self.demoFolder)
         XCTAssertTrue(app.groups["map"].buttons["Holiday in Norway.mov"].waitForExistence(timeout: 10))
         return app
     }
@@ -39,9 +40,34 @@ final class MacInventoryUITests: XCTestCase {
         add(attachment)
     }
 
+    /// Red, green, blue and alpha of each pixel, from 0 to 255.
+    private func pixels(of screenshot: XCUIScreenshot) throws -> [UInt8] {
+        let image = try XCTUnwrap(screenshot.image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
+            let context = CGContext(
+                data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+                bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            try XCTUnwrap(context).draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return pixels
+    }
+
+    /// The share of pixels that clearly differ, from 0 to 1.
+    private func difference(between a: XCUIScreenshot, and b: XCUIScreenshot) throws -> Double {
+        let (a, b) = (try pixels(of: a), try pixels(of: b))
+        guard a.count == b.count else { return 1 }
+        var count = 0
+        for index in stride(from: 0, to: a.count, by: 4)
+        where (0..<3).contains(where: { abs(Int(a[index + $0]) - Int(b[index + $0])) > 8 }) { count += 1 }
+        return Double(count) / Double(a.count / 4)
+    }
+
     @MainActor
     private func waitForTitle(_ title: String, in app: XCUIApplication) {
-        let window = app.windows.matching(NSPredicate(format: "title == %@", title)).firstMatch
+        // The title that apps like VoiceOver get to see includes the subtitle.
+        let window = app.windows.matching(NSPredicate(format: "title BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 5), "The window should be called \(title)")
     }
 
@@ -93,15 +119,22 @@ final class MacInventoryUITests: XCTestCase {
     }
 
     @MainActor
-    func testSearchingAndHighlighting() {
-        let app = launchWithDemoFolder(dark: true)
+    func testSearchingAndHighlightingInDarkMode() throws {
+        let previous = XCUIDevice.shared.appearance
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = previous }
+        let app = launchWithDemoFolder()
         keepScreenshot(of: app, "main dark")
+        let list = try pixels(of: app.outlines["files"].screenshot())
+        XCTAssertLessThan(list.reduce(0) { $0 + Int($1) } / list.count, 128, "The list should be dark")
 
+        let results = app.descendants(matching: .any)["searchResults"]
         app.typeKey("f", modifierFlags: .command)
         app.typeText("invoice")
-        XCTAssertTrue(app.staticTexts["Invoices"].waitForExistence(timeout: 5))
+        XCTAssertTrue(results.staticTexts["Invoices"].waitForExistence(timeout: 5))
         keepScreenshot(of: app, "search")
         app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(results.waitForNonExistence(timeout: 5))
 
         app.buttons["category-images"].click()
         keepScreenshot(of: app, "highlighted")
@@ -115,6 +148,14 @@ final class MacInventoryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Size on disk"].waitForExistence(timeout: 5))
         keepScreenshot(of: app, "info")
         app.radioButtons["Kinds"].click()
+
+        // Finding something brings back a hidden sidebar.
+        app.typeKey("s", modifierFlags: [.command, .control])
+        Thread.sleep(forTimeInterval: 0.7)
+        app.typeKey("f", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 0.7)
+        app.typeText("norway")
+        XCTAssertTrue(results.staticTexts["Holiday in Norway.mov"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -145,8 +186,10 @@ final class MacInventoryUITests: XCTestCase {
         let picker = app.radioGroups["inspectorTabs"]
         XCTAssertTrue(picker.exists)
 
-        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
-        corner.press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)))
+        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+        let before = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: window.frame.width, dy: window.frame.height / 2))
+        edge.press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
         XCTAssertLessThan(window.frame.width, 900)
         XCTAssertTrue(map.exists)
         keepScreenshot(of: app, "narrow")
@@ -161,16 +204,31 @@ final class MacInventoryUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(map.buttons["Holiday in Norway.mov"].waitForExistence(timeout: 10))
+        XCTAssertLessThan(window.frame.width, 900)
+        // The next test starts with the size that this one leaves behind.
+        edge.press(forDuration: 0.2, thenDragTo: before)
+        keepScreenshot(of: app, "wide again")
     }
 
     @MainActor
-    func testScanningTheWholeDisk() {
+    func testScanningTheWholeDisk() throws {
         let app = launch("--scan", "/")
         XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1.5)
         keepScreenshot(of: app, "scanning")
         XCTAssertTrue(app.buttons["Stop"].waitForNonExistence(timeout: 180))
+        app.menuBars.firstMatch.hover()
         keepScreenshot(of: app, "disk")
+
+        // The tiles once stayed where they were before the scan ended. Drawing them again mustn't change anything.
+        let map = app.groups["map"]
+        let picture = map.screenshot()
+        for _ in 1...2 {
+            app.menuBars.menuItems["Show Folder Names in Map"].click()
+            Thread.sleep(forTimeInterval: 0.7)
+        }
+        XCTAssertLessThan(try difference(between: picture, and: map.screenshot()), 0.001)
+
         app.menuBars.menuItems["Show System & Hidden Space"].click()
         app.menuBars.menuItems["Show Free Space"].click()
         keepScreenshot(of: app, "disk with free space")

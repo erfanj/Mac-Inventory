@@ -53,7 +53,7 @@ extension FileTree {
         nodes[id.index].logical = new.logical
         nodes[id.index].fileCount = new.fileCount
         nodes[id.index].modified = new.modified
-        nodes[id.index].tint = kindMap[Int(new.tint)]
+        if !old.flags.contains(.package) { nodes[id.index].tint = kindMap[Int(new.tint)] }
         nodes[id.index].flags.remove(.unreadable)
         nodes[id.index].flags.formUnion(new.flags.intersection(.unreadable))
         adjustAncestors(

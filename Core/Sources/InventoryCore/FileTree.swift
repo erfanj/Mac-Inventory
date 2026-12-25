@@ -67,7 +67,7 @@ public struct FileTree: Sendable {
         var nameLength: UInt16 = 0
         /// Index into `FileTree.kinds`.
         public internal(set) var kind: UInt16 = 0
-        /// The kind that decides the colour: for a folder, that of its largest file.
+        /// The kind that decides the colour. A folder has the colour of its largest file, a package has its own.
         public internal(set) var tint: UInt16 = 0
         public internal(set) var flags: NodeFlags = []
 

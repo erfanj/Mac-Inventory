@@ -198,6 +198,9 @@ private final class TextLayer: CALayer {
         setNeedsDisplay()
     }
 
+    /// Without this, Core Animation would fade from the old text to the new one.
+    override func action(forKey event: String) -> (any CAAction)? { nil }
+
     override func draw(in context: CGContext) {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: contentsAreFlipped())

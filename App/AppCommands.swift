@@ -16,6 +16,13 @@ struct AppCommands: Commands {
                 .disabled(browser?.canRescan != true)
         }
 
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Find by Name", systemImage: "magnifyingglass") { browser?.find() }
+                .keyboardShortcut("f")
+                .disabled(browser?.target == nil)
+        }
+
         CommandGroup(before: .toolbar) {
             if let browser { ViewOptionsMenu(browser: browser) }
             Divider()

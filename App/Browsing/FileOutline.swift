@@ -320,7 +320,6 @@ private final class FileCell: NSTableCellView {
     }
 
     override func updateLayer() {
-        super.updateLayer()
         let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let color = category.map { NSColor($0.color(dark: isDark)) } ?? NSColor(white: 0.5, alpha: 0.45)
         bar.layer?.backgroundColor = color.cgColor

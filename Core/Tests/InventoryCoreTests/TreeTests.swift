@@ -123,6 +123,19 @@ import Testing
         #expect(changed[.root].allocated == tree[.root].allocated - 957)
     }
 
+    @Test func replacingContentsUpdatesColours() throws {
+        var changed = tree
+        func category(_ id: NodeID) -> FileCategory { changed.kinds[Int(changed[id].tint)].category }
+        let (ada, app) = (try tree.id("Users/ada"), try tree.id("Users/bob/Tool.app"))
+        #expect(category(ada) == .video)
+        #expect(category(app) == .apps)
+        for (id, path) in [(ada, "/scan/Users/ada"), (app, "/scan/Users/bob/Tool.app")] {
+            changed.replaceContents(of: id, with: FileTree(root: path, [.file("song.flac", 80)]))
+        }
+        #expect(category(ada) == .audio)
+        #expect(category(app) == .apps, "A package has a colour of its own")
+    }
+
     @Test func volumeSpace() throws {
         var changed = tree
         changed.setVolumeSpace(free: 5_000, other: 700)

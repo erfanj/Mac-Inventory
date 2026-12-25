@@ -1,6 +1,7 @@
 #if canImport(Metal)
 import Foundation
 import Metal
+import OSLog
 import QuartzCore
 
 /// Draws treemaps with the GPU.
@@ -108,12 +109,18 @@ public final class TreemapRenderer {
     /// transaction, which keeps labels and window resizing in step with it.
     ///
     /// - Parameter progress: How far the transition is, from 0 to 1.
-    public func draw(_ scene: Scene, progress: Float, scale: Float, in layer: CAMetalLayer) {
-        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+    /// - Returns: Whether it worked. It doesn't if all of the layer's buffers are still in use.
+    public func draw(_ scene: Scene, progress: Float, scale: Float, in layer: CAMetalLayer) -> Bool {
+        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return false }
         encode(scene, progress: progress, scale: scale, to: drawable.texture, with: commands)
+        commands.addCompletedHandler { @Sendable commands in
+            guard let error = commands.error else { return }
+            logger.error("The GPU couldn't draw the map: \(error.localizedDescription, privacy: .public)")
+        }
         commands.commit()
         commands.waitUntilScheduled()
         drawable.present()
+        return true
     }
 
     /// Draws into memory and returns blue, green, red and alpha for each pixel.
@@ -200,6 +207,8 @@ public final class TreemapRenderer {
 extension TreemapRect {
     fileprivate var vector: SIMD4<Float> { SIMD4(minX, minY, maxX, maxY) }
 }
+
+private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "InventoryCore", category: "map")
 
 private let treemapShaderSource = """
     #include <metal_stdlib>

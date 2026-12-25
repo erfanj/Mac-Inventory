@@ -112,9 +112,7 @@ private struct Breadcrumbs: View {
             open(item)
         } label: {
             HStack(spacing: 4) {
-                Image(nsImage: FileIcons.icon(for: item, in: tree))
-                    .resizable()
-                    .frame(width: 15, height: 15)
+                FileIcon(id: item, tree: tree, size: 15)
                 Text(item == .root ? browser.target?.name ?? "" : tree.name(of: item))
                     .lineLimit(1)
                     .truncationMode(.middle)

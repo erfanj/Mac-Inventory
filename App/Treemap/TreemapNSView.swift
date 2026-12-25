@@ -1,6 +1,7 @@
 import AppKit
 import InventoryCore
 import Metal
+import OSLog
 import QuartzCore
 import SwiftUI
 
@@ -32,6 +33,7 @@ final class TreemapNSView: NSView {
 
     /// Shared by all windows, because setting it up takes a moment.
     static let renderer = MTLCreateSystemDefaultDevice().flatMap { try? TreemapRenderer(device: $0) }
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "map")
 
     private let browser: Browser
     private let canvas = LayerView(CAMetalLayer())
@@ -47,8 +49,11 @@ final class TreemapNSView: NSView {
     private var scene: TreemapRenderer.Scene?
     private var transition: TreemapTransition?
     private var progress = 1.0
-    private var animation: (start: CFTimeInterval, duration: CFTimeInterval)?
+    /// Set during a transition. Its clock starts with the first frame.
+    private var animation: (start: CFTimeInterval?, duration: CFTimeInterval)?
+    /// Runs while more frames are needed.
     private var frameTimer: CADisplayLink?
+    private var frameCount = 0
     private var magnification: CGFloat?
     private var accessibleTiles: [NSAccessibilityElement]?
 
@@ -63,8 +68,11 @@ final class TreemapNSView: NSView {
         overlay.content.masksToBounds = true
         overlay.content.addSublayer(board)
         for layer in [labels.layer, hoverMarker.layer, selectionMarker.layer] { board.addSublayer(layer) }
-        addSubview(canvas)
-        addSubview(overlay)
+        for view in [canvas, overlay] {
+            view.isHidden = true
+            addSubview(view)
+        }
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityIdentifier("map")
@@ -90,6 +98,7 @@ final class TreemapNSView: NSView {
             stopAnimation()
             (picture, scene, transition) = (nil, nil, nil)
             labels.removeAll()
+            (canvas.isHidden, overlay.isHidden) = (true, true)
             return
         }
         guard let previous, picture != nil else { return update(over: 0) }
@@ -99,8 +108,8 @@ final class TreemapNSView: NSView {
             update(over: 0.2)
         } else if content.selection != previous.selection {
             withoutImplicitAnimations {
-                placeSelection()
-                render()
+                chooseSelectedTile()
+                placeOverlay()
             }
         }
     }
@@ -130,7 +139,12 @@ final class TreemapNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { stopAnimation() } else { needsLayout = true }
+        if window == nil {
+            stopAnimation()
+        } else {
+            needsLayout = true
+            needsDisplay = true
+        }
     }
 
     /// Lays out the current content and moves everything from where it is now to where it belongs.
@@ -158,23 +172,27 @@ final class TreemapNSView: NSView {
             // Tiles that are still moving continue from where they are.
             old.layout = old.layout.stopped(at: Float(progress), of: transition)
         }
-        stopAnimation()
         let transition = TreemapTransition(from: old.layout, to: new.layout)
         scene = renderer.makeScene(transition, from: old, to: new, dark: isDark)
         picture = new
         self.transition = transition
         accessibleTiles = nil
-        if duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { startAnimation(duration) }
+        if duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            startAnimation(duration)
+        } else {
+            stopAnimation()
+            needsDisplay = true
+        }
 
         withoutImplicitAnimations {
+            (canvas.isHidden, overlay.isHidden) = (false, false)
             canvas.content.contentsScale = scale
             canvas.content.drawableSize = CGSize(width: width, height: height)
             labels.update(
                 from: old.layout, to: new.layout, transition: transition, content: content, isDark: isDark, scale: scale)
-            placeSelection()
+            chooseSelectedTile()
             hoverMarker.hide()
-            render()
-            if animation == nil { finishTransition() }
+            placeOverlay()
         }
     }
 
@@ -186,13 +204,6 @@ final class TreemapNSView: NSView {
         }
     }
 
-    private func render() {
-        guard let renderer = Self.renderer, let scene else { return }
-        labels.place(at: progress)
-        selectionMarker.place(at: progress)
-        renderer.draw(scene, progress: Float(progress), scale: Float(scale), in: canvas.content)
-    }
-
     private func withoutImplicitAnimations(_ change: () -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -200,35 +211,71 @@ final class TreemapNSView: NSView {
         CATransaction.commit()
     }
 
-    // MARK: Animation
+    // MARK: Drawing
+
+    override var wantsUpdateLayer: Bool { true }
+
+    /// Draws one frame. However much has changed, AppKit calls this only once before it updates the screen.
+    override func updateLayer() {
+        guard let renderer = Self.renderer, let scene else { return }
+        withoutImplicitAnimations {
+            guard renderer.draw(scene, progress: Float(progress), scale: Float(scale), in: canvas.content) else {
+                // Labels wait for the tiles, so that they stay in step.
+                Self.logger.error("All buffers were in use, so a frame has to wait")
+                return startTimer()
+            }
+            frameCount += 1
+            placeOverlay()
+            if animation == nil { finishTransition() }
+        }
+    }
+
+    /// Moves what's on top of the tiles to where they are now.
+    private func placeOverlay() {
+        labels.place(at: progress)
+        selectionMarker.place(at: progress)
+    }
 
     private func startAnimation(_ duration: CFTimeInterval) {
         progress = 0
-        animation = (CACurrentMediaTime(), duration)
-        let timer = displayLink(target: self, selector: #selector(drawNextFrame))
+        animation = (nil, duration)
+        startTimer()
+    }
+
+    private func stopAnimation() {
+        progress = 1
+        animation = nil
+        stopTimer()
+    }
+
+    private func startTimer() {
+        guard frameTimer == nil else { return }
+        let timer = displayLink(target: self, selector: #selector(prepareNextFrame))
         timer.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         timer.add(to: .main, forMode: .common)
         frameTimer = timer
     }
 
-    private func stopAnimation() {
+    private func stopTimer() {
         frameTimer?.invalidate()
         frameTimer = nil
-        animation = nil
-        progress = 1
     }
 
-    @objc private func drawNextFrame(_ timer: CADisplayLink) {
-        guard let animation else { return }
-        let time = min(max((timer.targetTimestamp - animation.start) / animation.duration, 0), 1)
-        if time >= 1 { stopAnimation() } else { progress = time * time * (3 - 2 * time) }  // Slow at both ends.
-        withoutImplicitAnimations {
-            render()
-            if time >= 1 { finishTransition() }
-        }
+    /// Called whenever the display is about to show something new.
+    @objc private func prepareNextFrame(_ timer: CADisplayLink) {
+        needsDisplay = true
+        guard let animation else { return stopTimer() }
+        // Getting here can take a while after a big change. Nothing of the transition should be skipped then.
+        let start = animation.start ?? CACurrentMediaTime()
+        self.animation?.start = start
+        let time = min(max((timer.targetTimestamp - start) / animation.duration, 0), 1)
+        progress = time * time * (3 - 2 * time)  // Slow at both ends.
+        if time >= 1 { stopAnimation() }
     }
 
     private func finishTransition() {
+        Self.logger.debug("The map is up to date after \(self.frameCount) frames")
+        frameCount = 0
         labels.finishTransition()
         // Something else may be under the pointer now.
         guard let window, window.isKeyWindow else { return }
@@ -246,7 +293,7 @@ final class TreemapNSView: NSView {
         return (CGRect(rect, scale: scale), CGFloat(cells[position].cornerRadius) / scale)
     }
 
-    private func placeSelection() {
+    private func chooseSelectedTile() {
         guard
             let content, let selection = content.selection, selection != content.root, let transition,
             let cell = picture?.layout.cell(showing: selection, in: content.tree), cell > 0,
