@@ -64,25 +64,25 @@ final class WorkQueue: @unchecked Sendable {
     private let idle = Atomic<Int>(0)
     /// Folders that were found but haven't been listed yet. The scan is over when this reaches zero.
     private let outstanding = Atomic<Int>(1)
-    private let workerCount: Int
 
-    init(first: WorkItem, workerCount: Int) {
-        shared = [first]
-        self.workerCount = workerCount
-    }
+    init(first: WorkItem) { shared = [first] }
 
     var hasIdleWorkers: Bool { idle.load(ordering: .relaxed) > 0 }
 
     /// Hands the oldest half of a thread's list to the others. Those sit highest in the tree, so they tend to
     /// hold the most work.
-    func share(from local: inout [WorkItem]) {
+    func shareHalf(of local: inout [WorkItem]) {
         let count = local.count / 2
-        guard count > 0 else { return }
+        share(local[..<count])
+        local.removeFirst(count)
+    }
+
+    func share(_ items: some Collection<WorkItem>) {
+        guard !items.isEmpty else { return }
         condition.lock()
-        shared.append(contentsOf: local[..<count])
+        shared.append(contentsOf: items)
         condition.broadcast()
         condition.unlock()
-        local.removeFirst(count)
     }
 
     /// Waits for work. Returns false when there will be no more.
@@ -93,7 +93,8 @@ final class WorkQueue: @unchecked Sendable {
         while shared.isEmpty && !finished { condition.wait() }
         idle.subtract(1, ordering: .relaxed)
         guard !finished else { return false }
-        let count = max(1, shared.count / workerCount)
+        // Leaves something for others.
+        let count = max(1, shared.count / 8)
         local.append(contentsOf: shared.suffix(count))
         shared.removeLast(count)
         return true

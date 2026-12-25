@@ -16,7 +16,8 @@ import Glibc
     init() throws { folder = try TemporaryFolder() }
 
     private func scan(threads: Int? = nil, portably: Bool = false) throws -> ScanResult {
-        try DiskScanner(path: folder.path, threadCount: threads, alwaysReadsPortably: portably).runBlocking()
+        let plan = threads.map(ThreadPlan.fixed) ?? .automatic()
+        return try DiskScanner(path: folder.path, threadPlan: plan, alwaysReadsPortably: portably).runBlocking()
     }
 
     /// Everything about a tree except for its internal numbering.
@@ -95,6 +96,40 @@ import Glibc
         for threads in [2, 4, 8, 32] { #expect(describe(try scan(threads: threads).tree) == expected) }
     }
 
+    @Test func threadsCanComeAndGo() throws {
+        let changes = Counter()
+        // Goes from 1 thread to 5, 12, 8 and back to 1.
+        let plan = ThreadPlan(start: 1, interval: .microseconds(100)) { count, _ in
+            changes.value.add(1, ordering: .relaxed)
+            return count * 5 % 13
+        }
+        let result = try DiskScanner(path: "/usr", threadPlan: plan).runBlocking()
+        #expect(changes.value.load(ordering: .relaxed) > 10)
+        result.tree.checkInvariants()
+        #expect(describe(result.tree) == describe(try DiskScanner(path: "/usr", threadCount: 4).runBlocking().tree))
+    }
+
+    @Test func moreThreadsWhileWaitingForTheDisk() {
+        let plan = ThreadPlan.automatic(cores: 6)
+        func count(after count: Int, busyCores: Double, readsPerSecond: Double) -> Int {
+            plan.adjust(count, ThreadPlan.Load(busyCores: busyCores, readsPerSecond: readsPerSecond))
+        }
+        #expect(plan.start == 6)
+        #expect(count(after: 6, busyCores: 5.9, readsPerSecond: 0) == 6)
+        // Half of them wait for the disk, so twice as many keep all cores busy, and then it stays like that.
+        #expect(count(after: 6, busyCores: 3, readsPerSecond: 20_000) == 12)
+        #expect(count(after: 12, busyCores: 6, readsPerSecond: 40_000) == 12)
+        // There's a limit.
+        #expect(count(after: 12, busyCores: 2, readsPerSecond: 40_000) == 16)
+        #expect(count(after: 16, busyCores: 0, readsPerSecond: 40_000) == 16)
+        // The rest was read recently, so it's all in memory.
+        #expect(count(after: 16, busyCores: 11, readsPerSecond: 0) == 6)
+        // They wait, but not for the disk.
+        #expect(count(after: 6, busyCores: 2, readsPerSecond: 100) == 6)
+        // Some efficiency cores help out.
+        #expect(count(after: 6, busyCores: 7, readsPerSecond: 20_000) == 6)
+    }
+
     #if canImport(Darwin)
     @Test func bulkReaderAgreesWithPortableReader() throws {
         try makeRandomContents(seed: 11)
@@ -104,7 +139,7 @@ import Glibc
     @Test(arguments: ["/usr/lib", "/Library", "/System/Library/Frameworks"])
     func bulkReaderAgreesWithPortableReader(onSystemFolder path: String) throws {
         let bulk = try DiskScanner(path: path).runBlocking().tree
-        let portable = try DiskScanner(path: path, threadCount: nil, alwaysReadsPortably: true).runBlocking().tree
+        let portable = try DiskScanner(path: path, threadPlan: .automatic(), alwaysReadsPortably: true).runBlocking().tree
         #expect(bulk.nodes.count > 100)
         #expect(describe(bulk) == describe(portable))
     }
@@ -317,5 +352,9 @@ import Glibc
 
     private final class Flag: Sendable {
         let isSet = Atomic<Bool>(false)
+    }
+
+    private final class Counter: Sendable {
+        let value = Atomic<Int>(0)
     }
 }

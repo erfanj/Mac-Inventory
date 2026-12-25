@@ -45,7 +45,10 @@ public enum ScanError: Error, Equatable {
 /// A scan stays on the volume it started on. Other volumes mounted inside it are listed but not entered.
 public final class DiskScanner: Sendable {
     public let rootPath: String
-    public let threadCount: Int
+
+    private let threadPlan: ThreadPlan
+    private let threadCount = Atomic<Int>(0)
+    private let wantedThreadCount: Atomic<Int>
 
     private let live: LiveTree
     private let registry = KindRegistry()
@@ -57,30 +60,18 @@ public final class DiskScanner: Sendable {
     private let settling = Mutex(())
     private let alwaysReadsPortably: Bool
 
-    /// - Parameter threadCount: Pass nil to choose what's fastest on this Mac.
+    /// - Parameter threadCount: Pass nil for as many as it takes to be fast.
     public convenience init(path: String, threadCount: Int? = nil) {
-        self.init(path: path, threadCount: threadCount, alwaysReadsPortably: false)
+        self.init(path: path, threadPlan: threadCount.map(ThreadPlan.fixed) ?? .automatic())
     }
 
-    /// Reading portably is slower. It's here to check the fast reader against.
-    package init(path: String, threadCount: Int?, alwaysReadsPortably: Bool) {
+    /// - Parameter alwaysReadsPortably: This is slower. It's here to check the fast reader against.
+    init(path: String, threadPlan: ThreadPlan, alwaysReadsPortably: Bool = false) {
         self.alwaysReadsPortably = alwaysReadsPortably
+        self.threadPlan = threadPlan
+        wantedThreadCount = Atomic(threadPlan.start)
         rootPath = Self.canonicalPath(path)
-        self.threadCount = max(1, threadCount ?? Self.recommendedThreadCount)
         live = LiveTree(rootPath: rootPath)
-    }
-
-    /// One thread per performance core, up to eight. Beyond that, threads mostly wait for each other inside
-    /// the kernel and the scan gets slower. Efficiency cores don't help either.
-    public static var recommendedThreadCount: Int {
-        #if canImport(Darwin)
-        var cores: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        if sysctlbyname("hw.perflevel0.physicalcpu", &cores, &size, nil, 0) == 0, cores > 0 {
-            return min(max(Int(cores), 4), 8)
-        }
-        #endif
-        return min(max(ProcessInfo.processInfo.activeProcessorCount, 2), 8)
     }
 
     // MARK: Watching a scan
@@ -127,19 +118,18 @@ public final class DiskScanner: Sendable {
         guard root >= 0 else { throw ScanError.cannotOpen(path: rootPath, errorNumber: errno) }
         close(root)
 
-        let queue = WorkQueue(first: WorkItem(directory: 0, parent: nil), workerCount: threadCount)
-        let group = DispatchGroup()
-        for _ in 1..<max(threadCount, 1) {
-            group.enter()
-            let thread = Thread {
-                self.work(on: queue)
-                group.leave()
-            }
-            thread.qualityOfService = .userInitiated
-            thread.start()
+        let queue = WorkQueue(first: WorkItem(directory: 0, parent: nil))
+        let threads = DispatchGroup()
+        startThreads(in: threads, for: queue)
+        var meter = LoadMeter()
+        while threads.wait(timeout: .now() + threadPlan.interval) == .timedOut {
+            let load = meter.measure()
+            // If some threads have nothing to do, more of them won't help.
+            if queue.hasIdleWorkers { continue }
+            let count = threadPlan.adjust(wantedThreadCount.load(ordering: .relaxed), load)
+            wantedThreadCount.store(count, ordering: .relaxed)
+            startThreads(in: threads, for: queue)
         }
-        work(on: queue)
-        group.wait()
 
         if isFull.load(ordering: .relaxed) { throw ScanError.tooManyItems }
         if isCancelled.load(ordering: .relaxed) { throw ScanError.cancelled }
@@ -148,6 +138,33 @@ public final class DiskScanner: Sendable {
         let (tree, issues) = TreeBuilder(live: live, registry: registry).build()
         return ScanResult(
             tree: tree, issues: issues, folderCount: live.directories.count, duration: clock.now - start)
+    }
+
+    // MARK: Threads
+
+    /// Starts threads until there are as many as wanted.
+    private func startThreads(in group: DispatchGroup, for queue: WorkQueue) {
+        while threadCount.load(ordering: .relaxed) < wantedThreadCount.load(ordering: .relaxed) {
+            threadCount.add(1, ordering: .relaxed)
+            group.enter()
+            let thread = Thread {
+                self.work(on: queue)
+                group.leave()
+            }
+            thread.qualityOfService = .userInitiated
+            thread.start()
+        }
+    }
+
+    /// Whether the current thread should stop because there are more than wanted. If so, it doesn't count any more.
+    private func isTooMany() -> Bool {
+        var count = threadCount.load(ordering: .relaxed)
+        while count > wantedThreadCount.load(ordering: .relaxed) {
+            let result = threadCount.compareExchange(expected: count, desired: count - 1, ordering: .relaxed)
+            if result.exchanged { return true }
+            count = result.original
+        }
+        return false
     }
 
     private func work(on queue: WorkQueue) {
@@ -168,13 +185,14 @@ public final class DiskScanner: Sendable {
         var listing = DirectoryListing(registry: registry)
         var local: [WorkItem] = []
         while true {
+            if isTooMany() { return queue.share(local) }
             if local.isEmpty, !queue.take(into: &local) { return }
             guard let item = local.popLast() else { continue }
             if isCancelled.load(ordering: .relaxed) { return queue.finish() }
 
             let found = list(item, with: &reader, into: &listing, pending: &local)
             queue.completeItem(adding: found)
-            if local.count > 1, queue.hasIdleWorkers { queue.share(from: &local) }
+            if local.count > 1, queue.hasIdleWorkers { queue.shareHalf(of: &local) }
         }
     }
 
