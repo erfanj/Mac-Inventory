@@ -122,15 +122,25 @@ public final class DiskScanner: Sendable {
         let threads = DispatchGroup()
         startThreads(in: threads, for: queue)
         var meter = LoadMeter()
+        var temp: [(Int, ThreadPlan.Load)] = []
         while threads.wait(timeout: .now() + threadPlan.interval) == .timedOut {
             let load = meter.measure()
             // If some threads have nothing to do, more of them won't help.
             if queue.hasIdleWorkers { continue }
             let count = threadPlan.adjust(wantedThreadCount.load(ordering: .relaxed), load)
+            temp.append((count, load))
             wantedThreadCount.store(count, ordering: .relaxed)
             startThreads(in: threads, for: queue)
         }
 
+        if CommandLine.arguments.contains("--temp"), !temp.isEmpty {
+            let n = Double(temp.count)
+            print(String(
+                format: "TEMP threads %.1f (at most %d), busy cores %.1f, %.0f reads/s, first: %@",
+                temp.reduce(0) { $0 + Double($1.0) } / n, temp.map(\.0).max()!,
+                temp.reduce(0) { $0 + $1.1.busyCores } / n, temp.reduce(0) { $0 + $1.1.readsPerSecond } / n,
+                temp.prefix(8).map { String($0.0) }.joined(separator: " ")))
+        }
         if isFull.load(ordering: .relaxed) { throw ScanError.tooManyItems }
         if isCancelled.load(ordering: .relaxed) { throw ScanError.cancelled }
 
