@@ -136,9 +136,12 @@ final class TreemapNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil else { return stopAnimation() }
+        guard let window else { return stopAnimation() }
         needsLayout = true
         needsDisplay = true
+        // The arrow keys should work without a click on the map first.
+        window.initialFirstResponder = self
+        Task { self.window?.makeFirstResponder(self) }
     }
 
     /// Lays out the current content and moves everything from where it is now to where it belongs.

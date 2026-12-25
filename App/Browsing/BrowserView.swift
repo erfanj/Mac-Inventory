@@ -3,14 +3,15 @@ import SwiftUI
 
 /// A scan: the list of files on the left, the map in the middle, and details on the right.
 struct BrowserView: View {
-    @Bindable var browser: Browser
+    let browser: Browser
     @AppStorage("showsInspector") private var showsInspector = true
     @State private var columns = NavigationSplitViewVisibility.all
-    @FocusState private var isSearchFocused: Bool
+    /// Goes up whenever the cursor should move to the search field.
+    @State private var searchRequests = 0
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            Sidebar(browser: browser)
+            Sidebar(browser: browser, searchRequests: searchRequests)
                 .navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 520)
         } detail: {
             // The size of this column mustn't depend on what's in it. SwiftUI's own inspector does that, and in a
@@ -20,8 +21,6 @@ struct BrowserView: View {
                 .overlay { MapAndInspector(browser: browser, showsInspector: showsInspector) }
                 .toolbar { toolbarButtons }
         }
-        .searchable(text: $browser.searchText, placement: .sidebar, prompt: "Find by Name")
-        .searchFocused($isSearchFocused)
         .onChange(of: browser.findRequests) { focusSearch() }
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
@@ -42,14 +41,14 @@ struct BrowserView: View {
 
     private func focusSearch() {
         guard columns == .detailOnly else {
-            isSearchFocused = true
+            searchRequests += 1
             return
         }
         columns = .all
         Task {
             // The search field can't be used before the sidebar is there.
             try? await Task.sleep(for: .milliseconds(350))
-            isSearchFocused = true
+            searchRequests += 1
         }
     }
 
@@ -110,20 +109,32 @@ struct BrowserView: View {
 // MARK: Sidebar
 
 private struct Sidebar: View {
-    let browser: Browser
+    @Bindable var browser: Browser
+    let searchRequests: Int
+    @FocusState private var isInResults: Bool
 
     var body: some View {
-        ZStack {
-            // Stays there during a search, so that open folders are still open afterwards.
-            VStack(spacing: 4) {
-                header
-                FileOutline(browser: browser)
+        VStack(spacing: 10) {
+            SearchField(text: $browser.searchText, prompt: "Find by Name", focusRequests: searchRequests) {
+                guard browser.isSearching, let first = browser.matches?.items.first else { return }
+                browser.select(first)
+                isInResults = true
             }
-            .opacity(browser.isSearching ? 0 : 1)
-            .disabled(browser.isSearching)
-            .accessibilityHidden(browser.isSearching)
-            if browser.isSearching { SearchResults(browser: browser) }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            ZStack {
+                // Stays there during a search, so that open folders are still open afterwards.
+                VStack(spacing: 4) {
+                    header
+                    FileOutline(browser: browser)
+                }
+                .opacity(browser.isSearching ? 0 : 1)
+                .disabled(browser.isSearching)
+                .accessibilityHidden(browser.isSearching)
+                if browser.isSearching { SearchResults(browser: browser).focused($isInResults) }
+            }
         }
+        .padding(.top, 9)
     }
 
     /// The scanned folder itself. A click shows all of it.

@@ -14,7 +14,8 @@ struct FileOutline: View {
                 content: Content(
                     tree: tree, revision: browser.revision, scanRevision: browser.scanRevision,
                     isPreview: browser.isPreview, displayed: browser.displayed, selection: browser.selection,
-                    options: browser.options))
+                    options: browser.options),
+                isHidden: browser.isSearching)
         } else {
             Color.clear
         }
@@ -48,6 +49,7 @@ struct FileOutline: View {
     private struct Representable: NSViewRepresentable {
         let browser: Browser
         let content: Content
+        let isHidden: Bool
 
         func makeCoordinator() -> OutlineController { OutlineController(browser: browser) }
 
@@ -61,7 +63,11 @@ struct FileOutline: View {
             return scrollView
         }
 
-        func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(content) }
+        func updateNSView(_ view: NSScrollView, context: Context) {
+            context.coordinator.show(content)
+            // Otherwise the Tab key could move the focus into a list that nobody can see.
+            view.isHidden = isHidden
+        }
     }
 }
 

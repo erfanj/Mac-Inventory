@@ -29,6 +29,8 @@ final class MacInventoryUITests: XCTestCase {
     private func launchWithDemoFolder() -> XCUIApplication {
         let app = launch("--scan", Self.demoFolder)
         XCTAssertTrue(app.groups["map"].buttons["Holiday in Norway.mov"].waitForExistence(timeout: 10))
+        // With the pointer on the map, the path at the bottom would be about what's there, and not about the selection.
+        app.menuBars.firstMatch.hover()
         return app
     }
 
@@ -106,6 +108,12 @@ final class MacInventoryUITests: XCTestCase {
         let files = app.outlines["files"]
         keepScreenshot(of: app, "main")
 
+        // The arrow keys work right away. The first one selects the first file.
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(app.groups["path"].buttons["Holiday in Norway.mov"].waitForExistence(timeout: 3))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.groups["path"].buttons["Holiday in Norway.mov"].waitForNonExistence(timeout: 3))
+
         // Selecting on the map also selects in the list, and the other way round.
         map.buttons["Holiday in Norway.mov"].click()
         XCTAssertTrue(files.staticTexts["Holiday in Norway.mov"].waitForExistence(timeout: 3))
@@ -149,6 +157,14 @@ final class MacInventoryUITests: XCTestCase {
         app.typeText("invoice")
         XCTAssertTrue(results.staticTexts["Invoices"].waitForExistence(timeout: 5))
         keepScreenshot(of: app, "search")
+        // The Down arrow moves on to the results.
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(app.groups["path"].buttons["Invoices"].waitForExistence(timeout: 3))
+        app.typeKey(.downArrow, modifierFlags: [])
+        let invoice = NSPredicate(format: "label BEGINSWITH %@", "Invoice 0")
+        XCTAssertTrue(app.groups["path"].buttons.matching(invoice).firstMatch.waitForExistence(timeout: 3))
+        keepScreenshot(of: app, "result")
+        app.typeKey("f", modifierFlags: .command)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(results.waitForNonExistence(timeout: 5))
 
@@ -248,7 +264,12 @@ final class MacInventoryUITests: XCTestCase {
             app.menuBars.menuItems["Show Folder Names in Map"].click()
             Thread.sleep(forTimeInterval: 0.7)
         }
-        let change = try difference(between: picture, and: map.screenshot())
+        // On a slow Mac, the transition takes a little longer.
+        var change = 1.0
+        for _ in 1...8 where change > 0.001 {
+            Thread.sleep(forTimeInterval: 0.5)
+            change = try difference(between: picture, and: map.screenshot())
+        }
 
         app.menuBars.menuItems["Show System & Hidden Space"].click()
         app.menuBars.menuItems["Show Free Space"].click()
