@@ -88,7 +88,10 @@ pointer, and the Kinds panel can highlight one kind at a time.
 - The file list and the map are AppKit views. A folder can have a hundred thousand files in it, which SwiftUI's lists
   aren't made for, and the map needs exact control over every frame.
 - The window shouldn't wait for a disk, which may be asleep or on the other side of a network. Scanning, free space and
-  the icons of folders and apps are all looked up in the background.
+  icons are all looked up in the background.
+- `FileIcons` also draws icons in the background. Usually, macOS does that when a view is about to appear, and for each
+  type of file that a Mac hasn't shown before, it takes a tenth of a second. Because of that, the results of the very
+  first search once took two to three seconds to appear.
 - The inspector is an ordinary column. With SwiftUI's own `inspector`, layout in a narrow window never ended on macOS
   27.0, and macOS stopped the app. `testNarrowWindow` makes sure that this doesn't come back.
 - Moving an item to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
