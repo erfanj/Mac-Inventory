@@ -1,0 +1,139 @@
+import Testing
+
+@testable import InventoryCore
+
+/// Describes a tree for tests that don't need a real disk.
+indirect enum Item {
+    case file(String, Int64, logical: Int64? = nil)
+    case folder(String, [Item])
+
+    var allocated: Int64 {
+        switch self {
+        case .file(_, let size, _): size
+        case .folder(_, let items): items.reduce(0) { $0 + $1.allocated }
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .file(let name, _, _), .folder(let name, _): name
+        }
+    }
+}
+
+extension FileTree {
+    /// Builds a tree the way a scan would: children together and largest first.
+    init(root: String = "/scan", _ items: [Item]) {
+        let registry = KindRegistry()
+        var lookup = KindLookup(registry: registry)
+        var nodes: ContiguousArray<Node> = []
+        var names: ContiguousArray<UInt8> = []
+
+        func append(_ name: String, parent: Int) -> Int {
+            var node = Node()
+            node.parent = UInt32(parent)
+            node.nameOffset = UInt32(names.count)
+            let bytes = Array(name.utf8)
+            node.nameLength = UInt16(bytes.count)
+            names.append(contentsOf: bytes)
+            node.kind = BuiltInKind.plain.rawValue
+            bytes.withUnsafeBufferPointer {
+                if let key = ExtensionKey(filename: $0) { node.kind = lookup.number(for: key) }
+            }
+            node.tint = node.kind
+            nodes.append(node)
+            return nodes.count - 1
+        }
+
+        func fill(_ index: Int, with items: [Item]) {
+            nodes[index].flags.insert(.directory)
+            let isPackage = registry.makeKinds()[Int(nodes[index].kind)].isPackage
+            if isPackage { nodes[index].flags.insert(.package) } else { nodes[index].kind = BuiltInKind.folder.rawValue }
+            let sorted = items.sorted { ($0.allocated, $1.name) > ($1.allocated, $0.name) }
+            let children = sorted.map { append($0.name, parent: index) }
+            nodes[index].firstChild = UInt32(children.first ?? 0)
+            nodes[index].childCount = UInt32(children.count)
+            for (child, item) in zip(children, sorted) {
+                switch item {
+                case .file(_, let size, let logical):
+                    nodes[child].allocated = size
+                    nodes[child].logical = logical ?? size
+                    nodes[child].fileCount = 1
+                    nodes[child].modified = 1_700_000_000
+                case .folder(_, let items):
+                    fill(child, with: items)
+                }
+                nodes[index].allocated += nodes[child].allocated
+                nodes[index].logical += nodes[child].logical
+                nodes[index].fileCount += nodes[child].fileCount
+                nodes[index].modified = max(nodes[index].modified, nodes[child].modified)
+            }
+            if let first = children.first { nodes[index].tint = nodes[first].tint }
+        }
+
+        _ = append(root.split(separator: "/").last.map(String.init) ?? "/", parent: 0)
+        fill(0, with: items)
+        self.init(nodes: nodes, names: names, kinds: registry.makeKinds(), rootPath: root)
+    }
+
+    /// A tree with files of very different sizes, several levels deep.
+    static func random(seed: UInt64, items: Int = 2_000) -> FileTree {
+        var generator = SeededGenerator(seed: seed)
+        let extensions = ["mov", "jpg", "mp3", "pdf", "app", "zip", "swift", "db", "xyzzy", ""]
+        var remaining = items
+        func contents(depth: Int) -> [Item] {
+            (0..<Int.random(in: 1...30, using: &generator)).compactMap { number in
+                guard remaining > 0 else { return nil }
+                remaining -= 1
+                if depth < 7, Int.random(in: 0..<4, using: &generator) == 0 {
+                    return .folder("folder \(number)", contents(depth: depth + 1))
+                }
+                let suffix = extensions.randomElement(using: &generator)!
+                let magnitude = Double.random(in: 0...9, using: &generator)
+                let size = Int64.random(in: 0..<10, using: &generator) == 0 ? 0 : Int64(exp10(magnitude))
+                return .file("file \(number)" + (suffix.isEmpty ? "" : ".\(suffix)"), size, logical: size / 2 + 7)
+            }
+        }
+        var all: [Item] = []
+        while remaining > 0 { all.append(.folder("top \(all.count)", contents(depth: 0))) }
+        return FileTree(all)
+    }
+
+    private static func exp10(_ value: Double) -> Double {
+        var result = 1.0
+        for _ in 0..<Int(value) { result *= 10 }
+        return result * (1 + 9 * (value - value.rounded(.down)))
+    }
+
+    var allIDs: [NodeID] {
+        var result: [NodeID] = []
+        var stack = [NodeID.root]
+        while let next = stack.popLast() {
+            result.append(next)
+            stack.append(contentsOf: children(of: next))
+        }
+        return result
+    }
+
+    func id(_ relative: String) throws -> NodeID { try #require(node(atPath: rootPath + "/" + relative)) }
+
+    /// Checks everything the rest of the code takes for granted about a tree. Edits can change sizes without
+    /// changing the order, so that is only checked on request.
+    func checkInvariants(sorted: Bool = true, sourceLocation: SourceLocation = #_sourceLocation) {
+        for id in allIDs {
+            let node = self[id]
+            let children = children(of: id)
+            #expect(node.allocated >= 0 && node.logical >= 0, sourceLocation: sourceLocation)
+            for child in children { #expect(parent(of: child) == id, sourceLocation: sourceLocation) }
+            guard node.isDirectory, !node.flags.contains(.mountPoint) else { continue }
+            let real = children.filter { !self[$0].flags.contains(.synthetic) }
+            #expect(node.allocated == real.reduce(0) { $0 + self[$1].allocated }, sourceLocation: sourceLocation)
+            #expect(node.logical == real.reduce(0) { $0 + self[$1].logical }, sourceLocation: sourceLocation)
+            #expect(node.fileCount == real.reduce(0) { $0 + self[$1].fileCount }, sourceLocation: sourceLocation)
+            if sorted {
+                #expect(zip(real, real.dropFirst()).allSatisfy { self[$0].allocated >= self[$1].allocated },
+                    sourceLocation: sourceLocation)
+            }
+        }
+    }
+}

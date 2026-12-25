@@ -1,0 +1,164 @@
+import Foundation
+import Testing
+
+@testable import InventoryCore
+
+@Suite struct TreeTests {
+    let tree = FileTree([
+        .folder("Users", [
+            .folder("ada", [.file("movie.mov", 900), .file("photo.JPG", 50), .file("notes.txt", 7, logical: 3)]),
+            .folder("bob", [.file("song.mp3", 40), .folder("Tool.app", [.file("Tool", 30), .file("icon.icns", 5)])]),
+        ]),
+        .file("swapfile", 100),
+        .folder("empty", []),
+    ])
+
+    private func canRemove(_ id: NodeID, from tree: FileTree) -> Bool {
+        var copy = tree
+        return copy.remove(id) != nil
+    }
+
+    @Test func namesAndPaths() throws {
+        tree.checkInvariants()
+        #expect(tree.path(of: .root) == "/scan")
+        #expect(tree.name(of: .root) == "scan")
+        let photo = try tree.id("Users/ada/photo.JPG")
+        #expect(tree.name(of: photo) == "photo.JPG")
+        #expect(tree.path(of: photo) == "/scan/Users/ada/photo.JPG")
+        #expect(tree.url(of: photo) == URL(fileURLWithPath: "/scan/Users/ada/photo.JPG"))
+        #expect(tree.ancestors(of: photo).map(tree.name) == ["scan", "Users", "ada"])
+        #expect(tree.isInside(photo, try tree.id("Users")))
+        #expect(tree.isInside(photo, photo))
+        #expect(!tree.isInside(photo, try tree.id("Users/bob")))
+    }
+
+    @Test func pathsOnTheStartupVolume() throws {
+        let tree = FileTree(root: "/", [.folder("Users", [.file("a", 1)])])
+        #expect(tree.name(of: .root) == "/")
+        #expect(tree.path(of: .root) == "/")
+        let file = try #require(tree.node(atPath: "/Users/a"))
+        #expect(tree.path(of: file) == "/Users/a")
+        #expect(tree.node(atPath: "/") == .root)
+    }
+
+    @Test func lookingUpPaths() {
+        #expect(tree.node(atPath: "/scan") == .root)
+        #expect(tree.node(atPath: "/scan/") == .root)
+        #expect(tree.node(atPath: "/scan/Users/") != nil)
+        for missing in ["/scanner", "/scan/users", "/scan/Users/ada/movie", "/", "", "/scan/swapfile/x"] {
+            #expect(tree.node(atPath: missing) == nil, "\(missing)")
+        }
+    }
+
+    @Test func childrenAreSortedBySize() throws {
+        #expect(tree.children(of: .root).map(tree.name) == ["Users", "swapfile", "empty"])
+        #expect(tree.children(of: try tree.id("Users/ada")).map(tree.name) == ["movie.mov", "photo.JPG", "notes.txt"])
+    }
+
+    @Test func packages() throws {
+        let app = try tree.id("Users/bob/Tool.app")
+        #expect(tree[app].flags.contains(.package))
+        #expect(tree.isExpandable(app, opensPackages: true))
+        #expect(!tree.isExpandable(app, opensPackages: false))
+        #expect(tree.isExpandable(try tree.id("Users"), opensPackages: false))
+        #expect(!tree.isExpandable(try tree.id("empty"), opensPackages: true))
+        #expect(!tree.isExpandable(try tree.id("swapfile"), opensPackages: true))
+    }
+
+    @Test func removingAndRestoring() throws {
+        var changed = tree
+        let ada = try tree.id("Users/ada")
+        let removed = changed.remove(ada)
+        let removal = try #require(removed)
+        changed.checkInvariants(sorted: false)
+        #expect(changed[.root].allocated == tree[.root].allocated - 957)
+        #expect(changed[.root].logical == tree[.root].logical - 953)
+        #expect(changed[.root].fileCount == tree[.root].fileCount - 3)
+        #expect(changed.children(of: try tree.id("Users")).map(changed.name) == ["bob"])
+        #expect(changed.node(atPath: "/scan/Users/ada") == nil)
+        #expect(!canRemove(ada, from: changed), "Something can only be removed once")
+        #expect(!canRemove(.root, from: changed))
+
+        changed.restore(removal)
+        changed.checkInvariants()
+        #expect(changed[.root].allocated == tree[.root].allocated)
+        #expect(changed[ada].allocated == 957)
+        #expect(changed.children(of: ada).count == 3)
+        changed.restore(removal)
+        #expect(changed[.root].allocated == tree[.root].allocated, "Restoring twice has no effect")
+    }
+
+    @Test func replacingContents() throws {
+        var changed = tree
+        let users = try tree.id("Users")
+        let bob = try tree.id("Users/bob")
+        let swapfile = try tree.id("swapfile")
+        let fresh = FileTree(
+            root: "/scan/Users/bob",
+            [.folder("Music", [.file("song.mp3", 40), .file("live.flac", 2_000)]), .file("new.xyzzy", 1)])
+        changed.replaceContents(of: bob, with: fresh)
+
+        changed.checkInvariants(sorted: false)
+        #expect(changed[bob].allocated == 2_041)
+        #expect(changed[.root].allocated == tree[.root].allocated - 75 + 2_041)
+        #expect(changed.path(of: try changed.id("Users/bob/Music/live.flac")) == "/scan/Users/bob/Music/live.flac")
+        #expect(changed.node(atPath: "/scan/Users/bob/song.mp3") == nil)
+        // Items elsewhere are still the same ones.
+        #expect(changed.name(of: users) == "Users")
+        #expect(changed.name(of: swapfile) == "swapfile")
+        // Kinds from both scans end up in one table.
+        #expect(changed.kind(of: try changed.id("Users/bob/new.xyzzy")).fileExtension == "xyzzy")
+        #expect(changed.kind(of: try changed.id("Users/bob/Music/live.flac")).category == .audio)
+        #expect(changed.kind(of: try changed.id("Users/ada/movie.mov")).category == .video)
+        for (number, kind) in changed.kinds.enumerated() { #expect(Int(kind.id) == number) }
+        let song = changed.kind(of: try changed.id("Users/bob/Music/song.mp3"))
+        #expect(changed.kinds.filter { $0.fileExtension == "mp3" } == [song])
+    }
+
+    @Test func replacingContentsWithNothing() throws {
+        var changed = tree
+        changed.replaceContents(of: try tree.id("Users/ada"), with: FileTree(root: "/scan/Users/ada", []))
+        changed.checkInvariants(sorted: false)
+        #expect(changed.children(of: try tree.id("Users/ada")).isEmpty)
+        #expect(changed[.root].allocated == tree[.root].allocated - 957)
+    }
+
+    @Test func volumeSpace() throws {
+        var changed = tree
+        changed.setVolumeSpace(free: 5_000, other: 700)
+        changed.checkInvariants()
+        #expect(changed[.root].allocated == tree[.root].allocated, "Free space isn't part of the total")
+        #expect(changed.children(of: .root).count == 5)
+        #expect(changed.syntheticNodes.map { changed[$0].allocated } == [5_000, 700])
+        #expect(changed.syntheticNodes.map(changed.name) == ["Free space", "System & hidden space"])
+        #expect(changed.path(of: try changed.id("Users/ada/movie.mov")) == "/scan/Users/ada/movie.mov")
+
+        let before = changed.nodes.count
+        changed.setVolumeSpace(free: 4_000, other: -1)
+        #expect(changed.nodes.count == before)
+        #expect(changed.syntheticNodes.map { changed[$0].allocated } == [4_000, 0])
+        #expect(!canRemove(changed.syntheticNodes[0], from: changed))
+
+        // Editing still works afterwards.
+        _ = changed.remove(try changed.id("Users/ada"))
+        changed.checkInvariants(sorted: false)
+    }
+
+    @Test func randomEditsKeepTotalsRight() {
+        var generator = SeededGenerator(seed: 5)
+        var tree = FileTree.random(seed: 5)
+        tree.checkInvariants()
+        let original = tree[.root].allocated
+        var removals: [FileTree.Removal] = []
+        for id in tree.allIDs.shuffled(using: &generator).prefix(60) {
+            // Something inside an item that's already gone can't be removed separately in the app either.
+            guard !tree.ancestors(of: id).contains(where: { tree[$0].flags.contains(.removed) }) else { continue }
+            if let removal = tree.remove(id) { removals.append(removal) }
+        }
+        #expect(removals.count > 10)
+        tree.checkInvariants(sorted: false)
+        for removal in removals.reversed() { tree.restore(removal) }
+        tree.checkInvariants()
+        #expect(tree[.root].allocated == original)
+    }
+}
