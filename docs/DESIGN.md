@@ -15,7 +15,7 @@ The original goes through a disk one file after another, on one thread. `DiskSca
   of them are busy, more would make it slower, because they would wait for each other inside the kernel. But what macOS
   hasn't read recently has to come from the disk, and then most threads just wait for that. So `ThreadPlan` checks every
   20 ms how many cores are busy and how much is being read, and lets up to 24 threads work while the disk is the reason
-  for waiting. When it no longer is, they go away little by little.
+  for waiting.
 - **No object per file.** Threads append to preallocated memory without locks. The result is one flat array, where the
   contents of a folder are next to each other and the largest come first.
 

@@ -122,9 +122,8 @@ import Glibc
         // There's a limit.
         #expect(count(after: 12, busyCores: 2, readsPerSecond: 40_000) == 24)
         #expect(count(after: 24, busyCores: 0, readsPerSecond: 40_000) == 24)
-        // When the disk pauses, most of them stay. But maybe the rest was read recently, and it's all in memory.
-        #expect(count(after: 24, busyCores: 11, readsPerSecond: 0) == 21)
-        #expect((1...15).reduce(24) { threads, _ in count(after: threads, busyCores: 11, readsPerSecond: 0) } == 6)
+        // The rest was read recently, so it's all in memory.
+        #expect(count(after: 24, busyCores: 11, readsPerSecond: 0) == 6)
         // They wait, but not for the disk.
         #expect(count(after: 6, busyCores: 2, readsPerSecond: 100) == 6)
         // Some efficiency cores help out.
