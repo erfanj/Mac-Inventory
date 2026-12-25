@@ -1,0 +1,213 @@
+diff --git a/App/Browsing/BrowserView.swift b/App/Browsing/BrowserView.swift
+index 99a4b7e..6b191e3 100644
+--- a/App/Browsing/BrowserView.swift
++++ b/App/Browsing/BrowserView.swift
+@@ -9,19 +9,47 @@ struct BrowserView: View {
+     var body: some View {
+         NavigationSplitView {
+             Sidebar(browser: browser)
+-                .navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 520)
++                .unless("sidebarwidth") { $0.navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 520) }
+         } detail: {
+-            MapPane(browser: browser)
+-                .frame(minWidth: 360, minHeight: 300)
+-                .inspector(isPresented: $showsInspector) {
+-                    InspectorView(browser: browser)
+-                        .inspectorColumnWidth(min: 230, ideal: 270, max: 420)
++            if Experiment.without("inspectorplace") {
++                HStack(spacing: 0) {
++                    MapPane(browser: browser)
++                        .frame(minWidth: 360, minHeight: 300)
++                    if showsInspector {
++                        Divider()
++                        InspectorView(browser: browser)
++                            .frame(width: 270)
++                    }
+                 }
+                 .toolbar { toolbarButtons }
++            } else {
++                MapPane(browser: browser)
++                    .unless("mapmin") { $0.frame(minWidth: 360, minHeight: 300) }
++                    .unless("inspector") { $0.unless("inspectorinside") { inspected($0) } }
++                    .unless("toolbar") { $0.toolbar { toolbarButtons } }
++            }
++        }
++        .unless(Experiment.without("inspectorinside") ? "" : "inspectoroutside") {
++            if Experiment.without("inspectorinside") { inspected($0) } else { $0 }
++        }
++        .unless("search") {
++            $0.searchable(text: $browser.searchText, placement: .sidebar, prompt: "Find by Name")
++        }
++        .unless("title") {
++            $0.navigationTitle(title)
++                .navigationSubtitle(subtitle)
++        }
++    }
++
++    private func inspected(_ view: some View) -> some View {
++        view.inspector(isPresented: $showsInspector) {
++            if Experiment.without("inspectorcontents") {
++                Text("Inspector")
++            } else {
++                InspectorView(browser: browser)
++                    .unless("inspectorwidth") { $0.inspectorColumnWidth(min: 230, ideal: 270, max: 420) }
++            }
+         }
+-        .searchable(text: $browser.searchText, placement: .sidebar, prompt: "Find by Name")
+-        .navigationTitle(title)
+-        .navigationSubtitle(subtitle)
+     }
+ 
+     private var title: String {
+@@ -93,8 +121,8 @@ private struct Sidebar: View {
+         ZStack {
+             // Stays there during a search, so that open folders are still open afterwards.
+             VStack(spacing: 4) {
+-                header
+-                FileOutline(browser: browser)
++                if !Experiment.without("header") { header }
++                if Experiment.without("outline") { Color.clear } else { FileOutline(browser: browser) }
+             }
+             .opacity(browser.isSearching ? 0 : 1)
+             .disabled(browser.isSearching)
+@@ -146,7 +174,7 @@ private struct MapPane: View {
+ 
+     var body: some View {
+         VStack(spacing: 0) {
+-            TreemapView(browser: browser)
++            Group { if Experiment.without("map") { Color.gray } else { TreemapView(browser: browser) } }
+                 .clipShape(.rect(cornerRadius: 6))
+                 .padding(.horizontal, 8)
+                 .overlay {
+@@ -155,16 +183,18 @@ private struct MapPane: View {
+                     }
+                 }
+                 .overlay(alignment: .bottom) {
+-                    if browser.isScanning {
++                    if browser.isScanning, !Experiment.without("status") {
+                         ScanStatus(browser: browser)
+                             .padding(24)
+                             .transition(.move(edge: .bottom).combined(with: .opacity))
+                     }
+                 }
+                 .animation(.smooth, value: browser.isScanning)
+-            PathBar(browser: browser)
++            if !Experiment.without("pathbar") { PathBar(browser: browser) }
+         }
+         // The gaps between the largest folders have this colour. This way there's no visible edge around the map.
+-        .background(Color(TreemapShading.standard(dark: colorScheme == .dark).background))
++        .unless("background") {
++            $0.background(Color(TreemapShading.standard(dark: colorScheme == .dark).background))
++        }
+     }
+ }
+diff --git a/App/Browsing/FileOutline.swift b/App/Browsing/FileOutline.swift
+index 6fd729d..f39785f 100644
+--- a/App/Browsing/FileOutline.swift
++++ b/App/Browsing/FileOutline.swift
+@@ -56,7 +56,7 @@ struct FileOutline: View {
+             scrollView.documentView = context.coordinator.outline
+             scrollView.hasVerticalScroller = true
+             scrollView.drawsBackground = false
+-            scrollView.automaticallyAdjustsContentInsets = true
++            scrollView.automaticallyAdjustsContentInsets = !Experiment.without("insets")
+             return scrollView
+         }
+ 
+diff --git a/App/Experiment.swift b/App/Experiment.swift
+new file mode 100644
+index 0000000..41625dd
+--- /dev/null
++++ b/App/Experiment.swift
+@@ -0,0 +1,64 @@
++import InventoryCore
++import SwiftUI
++
++/// Only for finding the layout loop. Never part of the app.
++enum Experiment {
++    static let environment = ProcessInfo.processInfo.environment
++    static let off = Set((environment["MI_OFF"] ?? "").split(separator: ",").map(String.init))
++    static func without(_ name: String) -> Bool { off.contains(name) }
++
++    static func step(_ name: String) { FileHandle.standardOutput.write(Data((name + " ").utf8)) }
++
++    @MainActor
++    static func drive(_ browser: Browser) async {
++        guard let pictures = environment["MI_DRIVE"] else { return }
++        func wait(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
++        while browser.tree == nil || browser.isPreview { await wait(50) }
++        step("scanned")
++        await wait(700)
++        step("settled")
++        if let name = environment["MI_NAME"] {
++            let capture = Process()
++            capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
++            capture.arguments = ["-x", "\(pictures)/\(name).png"]
++            try? capture.run()
++            capture.waitUntilExit()
++        }
++        guard let tree = browser.tree else { return }
++        let folder = tree.children(of: .root).max { tree[$0].allocated < tree[$1].allocated }!
++        browser.display(folder)
++        await wait(450)
++        step("zoomed")
++        browser.goBack()
++        await wait(350)
++        step("back")
++        browser.select(tree.children(of: folder).first)
++        await wait(300)
++        step("selected")
++        browser.searchText = "invoice"
++        await wait(350)
++        step("searched")
++        browser.searchText = ""
++        await wait(300)
++        for width in [860, 960, 1060, 1160, 1260, 1400] as [CGFloat] {
++            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { break }
++            window.setContentSize(CGSize(width: width, height: 640))
++            await wait(130)
++            step("\(Int(window.frame.width))")
++        }
++        UserDefaults.standard.set(false, forKey: "showsInspector")
++        await wait(350)
++        step("closed")
++        UserDefaults.standard.set(true, forKey: "showsInspector")
++        await wait(350)
++        step("opened")
++        exit(0)
++    }
++}
++
++extension View {
++    @ViewBuilder
++    func unless(_ name: String, @ViewBuilder _ change: (Self) -> some View) -> some View {
++        if Experiment.without(name) { self } else { change(self) }
++    }
++}
+diff --git a/App/MainWindow.swift b/App/MainWindow.swift
+index 3c48a03..dbaa7ea 100644
+--- a/App/MainWindow.swift
++++ b/App/MainWindow.swift
+@@ -10,7 +10,7 @@ struct MainWindow: View {
+ 
+     var body: some View {
+         contents
+-            .frame(minWidth: 860, minHeight: 540)
++            .unless("minwindow") { $0.frame(minWidth: 860, minHeight: 540) }
+             .overlay { if isDropTarget { DropHint() } }
+             .dropDestination(for: URL.self) { urls, _ in
+                 guard let folder = urls.first(where: \.isFolder) else { return false }
+@@ -22,7 +22,12 @@ struct MainWindow: View {
+             .onOpenURL { browser.open($0) }
+             // A window that already shows something leaves folders opened in Finder to a new window.
+             .handlesExternalEvents(preferring: isFree ? ["*"] : [], allowing: isFree ? ["*"] : [])
+-            .task { if let folder = LaunchArguments.takeFolder() { browser.open(folder) } }
++            .task {
++                if let folder = LaunchArguments.takeFolder() {
++                    browser.open(folder)
++                    await Experiment.drive(browser)
++                }
++            }
+             .onChange(of: undoManager, initial: true) { browser.undoManager = undoManager }
+             .onDisappear { browser.close() }
+             .focusedSceneValue(browser)

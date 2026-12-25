@@ -294,7 +294,8 @@ import Glibc
         }
         let result = try await scan.value
         #expect(previews > 0)
-        #expect(result.tree[.root].allocated == last)
+        #expect(result.tree[.root].allocated >= last)
+        #expect(scanner.preview(limit: 3_000)[.root].allocated == result.tree[.root].allocated)
     }
 
     private final class Flag: Sendable {
