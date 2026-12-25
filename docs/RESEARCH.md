@@ -23,7 +23,7 @@ What it can do, and where that is in Mac Inventory:
 | Selection list: all files of a kind, with search | Highlighting on the map, largest files, search across everything |
 | Information about an item | Info panel, including what deleting it would really free |
 | Physical or logical size, contents of packages, free space, other space | All in the View menu and the toolbar |
-| Move to Trash, with a warning on network volumes | The same, and ⌘Z puts things back |
+| Move to Trash, with a warning on network volumes | ⌘Z puts things back. Not offered on network volumes, which have no Trash |
 | Show in Finder, open, scan again (all or one folder) | The same, plus Quick Look and copying the path |
 | "Open in Disk Inventory X" in Finder's menu, after installing a plug-in | "Scan with Mac Inventory" in Finder's menu, or drop a folder on the app's icon |
 | English, German, French and Spanish | English only so far |
