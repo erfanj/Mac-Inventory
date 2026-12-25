@@ -110,10 +110,7 @@ private struct VolumeCard: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Image(nsImage: volume.icon)
-                .resizable()
-                .frame(width: 52, height: 52)
-                .accessibilityHidden(true)
+            FileIcon(folder: volume.url, size: 52)
             VStack(alignment: .leading, spacing: 7) {
                 Text(volume.name)
                     .font(.headline)

@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 /// A mounted disk.
 struct Volume: Identifiable, Hashable {
@@ -9,7 +9,6 @@ struct Volume: Identifiable, Hashable {
     let free: Int64
     /// What Finder calls available. Includes files that macOS deletes by itself when it needs the space.
     let available: Int64
-    let icon: NSImage
 
     var id: URL { url }
     var isStartupVolume: Bool { url.filePath == "/" }
@@ -29,7 +28,6 @@ struct Volume: Identifiable, Hashable {
         name = values.volumeLocalizedName ?? url.lastPathComponent
         free = Int64(values.volumeAvailableCapacity ?? 0)
         available = max(free, values.volumeAvailableCapacityForImportantUsage ?? 0)
-        icon = NSWorkspace.shared.icon(forFile: url.filePath)
     }
 
     /// All volumes that Finder would show, the startup volume first.

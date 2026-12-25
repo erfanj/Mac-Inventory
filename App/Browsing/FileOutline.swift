@@ -272,6 +272,7 @@ private final class FileCell: NSTableCellView {
     private let bar = NSView()
     private var share: CGFloat = 0
     private var category: FileCategory?
+    private var iconSources: [FileIcons.Source] = []
     private var loading: Task<Void, Never>?
 
     /// Whether the map currently shows this folder.
@@ -301,7 +302,8 @@ private final class FileCell: NSTableCellView {
     func show(_ id: NodeID, in tree: FileTree, metric: SizeMetric) {
         let node = tree[id]
         let bytes = node.size(metric)
-        showIcon(for: id, in: tree)
+        iconSources = FileIcons.sources(for: id, in: tree)
+        showIcon()
         name.stringValue = tree.name(of: id)
         size.stringValue = bytes.asFileSize
         let whole = tree.parent(of: id).map { tree[$0].size(metric) } ?? 0
@@ -312,16 +314,25 @@ private final class FileCell: NSTableCellView {
         needsDisplay = true
     }
 
-    private func showIcon(for id: NodeID, in tree: FileTree) {
-        let (image, path) = FileIcons.icon(for: id, in: tree)
+    private func showIcon() {
+        let look = FileIcons.Look(size: 18, isDark: isDark)
+        let (image, missing) = FileIcons.best(of: iconSources, look: look)
         icon.image = image
         loading?.cancel()
-        loading = path.map { path in
-            Task { [weak self] in
-                guard let image = await FileIcons.loadIcon(forFile: path), !Task.isCancelled else { return }
+        guard !missing.isEmpty else { return }
+        loading = Task { [weak self] in
+            for source in missing {
+                guard let image = await FileIcons.load(source, look: look), !Task.isCancelled else { return }
                 self?.icon.image = image
             }
         }
+    }
+
+    private var isDark: Bool { effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        showIcon()
     }
 
     override func layout() {
@@ -339,7 +350,6 @@ private final class FileCell: NSTableCellView {
     }
 
     override func updateLayer() {
-        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let color = category.map { NSColor($0.color(dark: isDark)) } ?? NSColor(white: 0.5, alpha: 0.45)
         bar.layer?.backgroundColor = color.cgColor
         bar.isHidden = share == 0

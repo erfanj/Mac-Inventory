@@ -5,66 +5,102 @@ import UniformTypeIdentifiers
 
 /// The icon of an item.
 struct FileIcon: View {
-    private let icon: NSImage
-    private let path: String?
+    private let sources: [FileIcons.Source]
     private let size: CGFloat
-    /// The item's own icon, once it's loaded.
-    @State private var own: (path: String, icon: NSImage)?
+    /// The last icon that was loaded, and what it was loaded for.
+    @State private var loaded: (request: Request, icon: NSImage)?
+    @Environment(\.colorScheme) private var colorScheme
+
+    private struct Request: Equatable {
+        let sources: [FileIcons.Source]
+        let look: FileIcons.Look
+    }
 
     init(id: NodeID, tree: FileTree, size: CGFloat) {
-        (icon, path) = FileIcons.icon(for: id, in: tree)
+        sources = FileIcons.sources(for: id, in: tree)
         self.size = size
     }
 
     init(folder: URL, size: CGFloat) {
-        icon = FileIcons.loadedIcon(forFile: folder.filePath) ?? NSWorkspace.shared.icon(for: .folder)
-        path = folder.filePath
+        sources = [.item(path: folder.filePath)]
         self.size = size
     }
 
     var body: some View {
-        Image(nsImage: current)
-            .resizable()
-            .scaledToFit()
+        let request = Request(sources: sources, look: FileIcons.Look(size: size, isDark: colorScheme == .dark))
+        Color.clear
             .frame(width: size, height: size)
+            .overlay { if let icon = icon(for: request) { Image(nsImage: icon) } }
             .accessibilityHidden(true)
-            .task(id: path) {
-                if let path, let icon = await FileIcons.loadIcon(forFile: path) { own = (path, icon) }
-            }
+            .task(id: request) { await load(request) }
     }
 
-    private var current: NSImage {
+    private func icon(for request: Request) -> NSImage? {
         // This view may have shown another item before.
-        if let own, own.path == path { own.icon } else { icon }
+        if let loaded, loaded.request == request { return loaded.icon }
+        return FileIcons.best(of: request.sources, look: request.look).icon
+    }
+
+    private func load(_ request: Request) async {
+        let (icon, missing) = FileIcons.best(of: request.sources, look: request.look)
+        if let icon { loaded = (request, icon) }
+        for source in missing {
+            guard let icon = await FileIcons.load(source, look: request.look) else { return }
+            loaded = (request, icon)
+        }
     }
 }
 
 /// The icons that Finder shows.
 ///
-/// Files have the icon of their type, which is always there. Folders, apps and disks can have their own. Reading that
-/// takes a moment, or much longer if the disk is asleep or on the network, so the app never waits for it.
+/// macOS only draws an icon when it's about to be shown. The first time, that can take a tenth of a second, and much
+/// longer if the disk is asleep or on the network. So it happens in the background, and the app never waits for it.
 @MainActor
 enum FileIcons {
-    private static var byType: [String: NSImage] = [:]
-    private static let freeSpace = symbol("square.dashed")
-    private static let otherSpace = symbol("gearshape")
-    private static let loaded = NSCache<NSString, NSImage>()
-    private static let loader = Loader()
+    enum Source: Hashable {
+        case symbol(String)
+        case type(UTType)
+        /// Folders, apps and disks can have their own icon.
+        case item(path: String)
 
-    /// The best icon that's available right now, and the path of the item if it can have its own.
-    static func icon(for id: NodeID, in tree: FileTree) -> (icon: NSImage, path: String?) {
+        var isItem: Bool { if case .item = self { true } else { false } }
+    }
+
+    struct Look: Hashable {
+        /// In points.
+        let size: CGFloat
+        let isDark: Bool
+    }
+
+    private struct Key: Hashable {
+        let source: Source
+        let look: Look
+    }
+
+    private static var ready: [Key: NSImage] = [:]
+    private static var types: [String: UTType] = [:]
+    // Icons of types shouldn't have to wait for those of items on a slow disk.
+    private static let typeArtist = Artist()
+    private static let itemArtist = Artist()
+
+    /// Where the icon of an item can come from. The last one is the best.
+    static func sources(for id: NodeID, in tree: FileTree) -> [Source] {
         let node = tree[id]
         let kind = tree.kind(of: id)
-        if node.flags.contains(.synthetic) { return (kind.isFreeSpace ? freeSpace : otherSpace, nil) }
-        let path = node.isDirectory ? tree.path(of: id) : nil
-        if let path, let icon = loadedIcon(forFile: path) { return (icon, path) }
+        if node.flags.contains(.synthetic) { return [.symbol(kind.isFreeSpace ? "square.dashed" : "gearshape")] }
+        let type = Source.type(contentType(of: node, kind))
+        return node.isDirectory ? [type, .item(path: tree.path(of: id))] : [type]
+    }
 
+    private static func contentType(of node: FileTree.Node, _ kind: FileKind) -> UTType {
+        let fileExtension = kind.fileExtension
         // An extension can stand for files as well as for packages.
-        let key = (node.isDirectory ? "folder/" : "file/") + (kind.fileExtension.isEmpty ? kind.name : kind.fileExtension)
-        if let icon = byType[key] { return (icon, path) }
-        let type: UTType? =
-            if !kind.fileExtension.isEmpty {
-                UTType(filenameExtension: kind.fileExtension, conformingTo: node.isDirectory ? .package : .data)
+        let key = (node.isDirectory ? "folder/" : "file/") + (fileExtension.isEmpty ? kind.name : fileExtension)
+        if let type = types[key] { return type }
+        let known = UTType(filenameExtension: fileExtension, conformingTo: node.isDirectory ? .package : .data)
+        let type: UTType =
+            if !fileExtension.isEmpty, let known, !known.isDynamic {
+                known
             } else if node.isDirectory {
                 .folder
             } else if node.flags.contains(.symbolicLink) {
@@ -72,31 +108,67 @@ enum FileIcons {
             } else {
                 kind.category == .apps ? .unixExecutable : .data
             }
-        let icon = NSWorkspace.shared.icon(for: type ?? .data)
-        byType[key] = icon
-        return (icon, path)
+        types[key] = type
+        return type
     }
 
-    static func loadedIcon(forFile path: String) -> NSImage? { loaded.object(forKey: path as NSString) }
+    /// The best icon that can be shown right now, and where to load better ones from.
+    static func best(of sources: [Source], look: Look) -> (icon: NSImage?, missing: ArraySlice<Source>) {
+        for index in sources.indices.reversed() {
+            if let icon = ready[Key(source: sources[index], look: look)] { return (icon, sources[(index + 1)...]) }
+        }
+        return (nil, sources[...])
+    }
 
-    /// Loads the icon of a folder, an app or a disk. Returns nil if the task was cancelled.
-    static func loadIcon(forFile path: String) async -> NSImage? {
-        if let icon = loadedIcon(forFile: path) { return icon }
-        guard let icon = await loader.icon(forFile: path) else { return nil }
-        loaded.setObject(icon, forKey: path as NSString)
+    /// Loads one icon. Returns nil if the task was cancelled.
+    static func load(_ source: Source, look: Look) async -> NSImage? {
+        let key = Key(source: source, look: look)
+        if let icon = ready[key] { return icon }
+        guard let icon = await (source.isItem ? itemArtist : typeArtist).draw(source, look) else { return nil }
+        // There can be a lot of folders.
+        if ready.count >= 1000 { ready = ready.filter { !$0.key.source.isItem } }
+        ready[key] = icon
         return icon
     }
 
-    private static func symbol(_ name: String) -> NSImage {
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-        return image?.withSymbolConfiguration(.init(hierarchicalColor: .secondaryLabelColor)) ?? NSImage()
-    }
-
-    /// Loads one icon after another, away from the main thread.
-    private actor Loader {
-        func icon(forFile path: String) -> NSImage? {
+    /// Draws one icon after another, away from the main thread.
+    private actor Artist {
+        func draw(_ source: Source, _ look: Look) -> NSImage? {
             // By now, the item may have been scrolled away.
-            Task.isCancelled ? nil : NSWorkspace.shared.icon(forFile: path)
+            if Task.isCancelled { return nil }
+            var size = look.size
+            let icon: NSImage?
+            switch source {
+            case .type(let type): icon = NSWorkspace.shared.icon(for: type)
+            case .item(let path): icon = NSWorkspace.shared.icon(forFile: path)
+            case .symbol(let name):
+                icon = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(hierarchicalColor: .secondaryLabelColor))
+                // The other icons have some space around them.
+                size *= 0.75
+            }
+
+            // Two pixels per point are enough for every display.
+            let pixels = Int(look.size * 2)
+            guard
+                let icon,
+                let context = CGContext(
+                    data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return nil }
+            context.scaleBy(x: 2, y: 2)
+            let scale = size / max(icon.size.width, icon.size.height)
+            let (width, height) = (icon.size.width * scale, icon.size.height * scale)
+            let frame = CGRect(x: (look.size - width) / 2, y: (look.size - height) / 2, width: width, height: height)
+
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            NSAppearance(named: look.isDark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                icon.draw(in: frame)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            return context.makeImage().map { NSImage(cgImage: $0, size: CGSize(width: look.size, height: look.size)) }
         }
     }
 }
