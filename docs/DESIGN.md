@@ -48,8 +48,11 @@ replaced: zooming, deleting, scanning again, and even the first scan, where the 
 animation only needs one new number. `TreemapImage` draws the same picture on the CPU. It's there so that a test can
 compare the two.
 
-Titles and names are ordinary layers on top of the tiles. A frame of the map becomes visible in the same Core Animation
-transaction as the layers' new places, so that text never slides over its tile. Nothing is drawn while nothing changes.
+Titles and names are ordinary layers on top of the tiles. So that text never slides over its tile, both have to change on
+screen at the same moment. That's why the tiles aren't drawn into a `CAMetalLayer`, but into memory that then becomes the
+contents of an ordinary layer (`TreemapBuffers`), in the Core Animation transaction that also moves the text. With the
+Metal layer, the main thread could be stuck for a second while the window server was busy, and old tiles sometimes stayed
+on screen afterwards. Nothing is drawn while nothing changes.
 
 ## Colours
 

@@ -1,9 +1,13 @@
 name: CI
 
+# Minutes on Macs are expensive in private repositories, so not every branch gets a run.
 on:
   push:
-    branches: ["claude/**"]
+    branches: [main]
     paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,85 +21,41 @@ jobs:
     name: Build and test
     runs-on: xcode-27
     timeout-minutes: 20
-    env:
-      XCODE: -project MacInventory.xcodeproj -scheme MacInventory -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Test the engine
+        run: swift test --package-path Core -c release -Xswiftc -enable-testing
       - name: Build the app
         id: build
-        run: |
-          set -o pipefail; mkdir -p build
-          xcodebuild build-for-testing $XCODE ONLY_ACTIVE_ARCH=YES 2>&1 | tee build/app.log \
-            | grep -E "(error|warning): |^\*\* " | sort -u
-      - name: Test the engine
         if: ${{ !cancelled() }}
         run: |
-          set -o pipefail
-          mkdir -p build/attachments
-          swift test --package-path Core -c release -Xswiftc -enable-testing --attachments-path "$PWD/build/attachments" 2>&1 \
-            | tee build/core.log \
-            | grep -vE "^\[|^◇|passed after|started\.$"
+          Scripts/build-app.sh
+          ditto -c -k --keepParent "build/Mac Inventory.app" "build/Mac Inventory.zip"
       - name: Test the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          set -o pipefail
-          defaults write com.apple.CrashReporter DialogType none
-          # The runner asks for less motion. Animations should be tested, too.
-          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write \
-            ~/Library/Preferences/com.apple.universalaccess reduceMotion -bool false || true
+          # This Mac asks apps for less motion. The animations should be tested, too.
+          defaults write com.apple.universalaccess reduceMotion -bool false
           defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
-          trap 'kill $(jobs -p) 2>/dev/null' EXIT
-          clang -fobjc-arc -framework Cocoa -o build/retina-display .github/scripts/retina-display.m
-          swiftc -o build/check-display .github/scripts/check-display.swift
-          build/retina-display > build/display.log 2>&1 &
-          log stream --level debug --style compact \
-            --predicate 'subsystem == "io.github.erfanj.MacInventory"' > build/messages.log 2>&1 &
-          # What the app and the window server do while a whole disk is being scanned.
-          (until pid=$(pgrep -f "Mac Inventory --scan /( |$)"); do sleep 0.2; done
-           sudo spindump $pid 22 10 -onlyTarget -proc WindowServer -sampleWithoutTarget \
-             -o "$PWD/build/spindump.txt" > build/spindump.log 2>&1
-           sudo spindump -i "$PWD/build/spindump.txt" -timeline -noBinary \
-             -o "$PWD/build/spindump-timeline.txt" >> build/spindump.log 2>&1) &
-          sleep 4; cat build/display.log; build/check-display
-          sed -i '' 's/<TestAction/<TestAction systemAttachmentLifetime = "keepAlways"/' \
-            MacInventory.xcodeproj/xcshareddata/xcschemes/MacInventory.xcscheme
-          status=0
-          xcodebuild test-without-building $XCODE -resultBundlePath build/ui.xcresult 2>&1 | tee build/ui.log \
-            | grep -E "error: |^Test Case .*(passed|failed|skipped)|^\*\* " || status=1
-
-          echo "== Window sizes"
-          APP="$PWD/build/DerivedData/Build/Products/Release/Mac Inventory.app"
-          ask() { perl -e 'alarm 10; exec @ARGV' osascript -e "$1" 2>&1 || true; }
-          window() { ask "tell application \"System Events\" to tell process \"Mac Inventory\" to $1 of window 1$2"; }
-          defaults read io.github.erfanj.MacInventory | cut -c1-200 || true
-          open "$APP"; sleep 3; window "get size"
-          window "set size" " to {900, 640}"; sleep 1; window "get size"
-          ask 'tell application "Mac Inventory" to quit'; sleep 2
-          defaults read io.github.erfanj.MacInventory | grep -i "window" | cut -c1-200 || true
-          open "$APP"; sleep 3; window "get size"
-          ask 'tell application "Mac Inventory" to quit'
-          exit $status
-      - name: Collect screenshots
+          xcodebuild test -quiet -project MacInventory.xcodeproj -scheme MacInventory \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
+            -resultBundlePath build/ui.xcresult
+      - name: Pack the test report
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          python3 .github/scripts/collect-attachments.py build/ui.xcresult build/screenshots
-          cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots/ 2>/dev/null || true
-          ls -la build
-      - name: Pack the app
+        run: ditto -c -k --keepParent build/ui.xcresult build/ui.xcresult.zip
+      - name: Keep the app
+        uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          APP="build/DerivedData/Build/Products/Release/Mac Inventory.app"
-          test -d "$APP" && ditto -c -k --keepParent "$APP" "build/Mac Inventory.zip"
-          ls -la "$APP/Contents/Resources" build; plutil -p "$APP/Contents/Info.plist" | head -60
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
         with:
-          name: results
-          path: |
-            build/screenshots
-            build/attachments
-            build/*.log
-            build/*.txt
-            build/*.zip
-          retention-days: 3
+          path: build/Mac Inventory.zip
+          archive: false
+          retention-days: 7
+      # Open it with Xcode. It has screenshots of every step.
+      - name: Keep the test report
+        uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          path: build/ui.xcresult.zip
+          archive: false
+          retention-days: 7

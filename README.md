@@ -6,7 +6,7 @@ Mac Inventory shows a disk or folder as a map in which every file is a tile. The
 It's a new app in the spirit of [Disk Inventory X](https://www.derlien.com), which was last updated in 2019 and only
 exists for Intel Macs. This one is written from scratch in Swift for current Macs.
 
-![Mac Inventory showing a folder, with its files on the left and the map next to them](docs/images/map-light.png)
+![Mac Inventory showing a folder, with its files on the left and the map next to them](docs/images/map-light.webp)
 
 ## What it does
 
@@ -25,11 +25,26 @@ exists for Intel Macs. This one is written from scratch in Swift for current Mac
   they do elsewhere on the Mac. To start from Finder, right-click a folder and choose **Scan with Mac Inventory**, or
   drop the folder on the app's icon.
 
-![The same folder in dark mode, with only images highlighted](docs/images/highlight-dark.png)
+![The same folder in dark mode, with only images highlighted](docs/images/highlight-dark.webp)
+
+## How fast is it?
+
+Reading a folder with 137,005 files, the inside of Xcode:
+
+| | |
+|---|---|
+| Mac Inventory | 1.2 s |
+| Mac Inventory, limited to one thread | 2.7 s |
+| One file after another, like Disk Inventory X | 4.6 s |
+| `du` | 5.2 s |
+
+This was measured on a virtual Mac at GitHub (five performance cores of an M2 Pro, macOS 27.0). All of them profit from a
+first scan before, because macOS remembers what was read recently. To compare them on your own Mac, use
+`Scripts/compare-speed.sh /Applications`.
 
 ## Install
 
-You need a Mac with macOS 15 or later, and Xcode 27 to build the app. There's no download yet.
+You need a Mac with Apple silicon and macOS 15 or later, and Xcode 27 to build the app. There's no download yet.
 
 ```sh
 git clone https://github.com/erfanj/Mac-Inventory.git
