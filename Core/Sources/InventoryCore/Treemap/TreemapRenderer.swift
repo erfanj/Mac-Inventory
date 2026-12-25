@@ -63,39 +63,43 @@ public final class TreemapRenderer {
         let shading = TreemapShading.standard(dark: dark)
         let categoryColors = FileCategory.allCases.map { TreemapImage.linear($0.color(dark: dark)) }
 
-        func instance(_ tile: TreemapTransition.Tile) -> Instance {
-            let picture = tile.change == .leaves ? old : new
-            let cell = picture.layout.cells[tile.cell]
-            let emphasis = picture.emphasis.isEmpty ? 1 : picture.emphasis[tile.cell]
-            var instance = Instance(
-                from: tile.from.vector, to: tile.to.vector, fromSlopes: tile.fromSlopes, toSlopes: tile.toSlopes,
-                color: .zero, emphasis: SIMD2(emphasis, emphasis), style: 0, change: UInt32(tile.change.rawValue))
-            if let oldCell = tile.oldCell { instance.emphasis.x = old.emphasis.isEmpty ? 1 : old.emphasis[oldCell] }
-
-            guard let appearance = shading.appearance(of: cell) else {
-                (instance.from, instance.to) = (.zero, .zero)
-                return instance
-            }
-            instance.style = appearance.style.rawValue
+        func look(_ index: Int, in picture: Picture) -> Look? {
+            let cell = picture.layout.cells[index]
+            guard let appearance = shading.appearance(of: cell) else { return nil }
             if appearance.style == .cushion {
-                let category = picture.kinds[Int(cell.tint)].category
-                instance.color = SIMD4(categoryColors[Int(category.rawValue)], 0)
-            } else {
-                instance.color = SIMD4(TreemapImage.linear(appearance.color), cell.cornerRadius)
-                let inset = SIMD4(cell.inset, cell.inset, -cell.inset, -cell.inset)
-                instance.from += inset
-                instance.to += inset
-                instance.emphasis = SIMD2(1, 1)
+                let color = categoryColors[Int(picture.kinds[Int(cell.tint)].category.rawValue)]
+                let emphasis = picture.emphasis.isEmpty ? 1 : picture.emphasis[index]
+                return Look(style: .cushion, color: SIMD4(color, 0), inset: 0, emphasis: emphasis)
             }
-            return instance
+            let color = SIMD4(TreemapImage.linear(appearance.color), cell.cornerRadius)
+            return Look(style: appearance.style, color: color, inset: cell.inset, emphasis: 1)
         }
 
-        let instances = transition.tiles.map(instance)
+        func instance(_ tile: TreemapTransition.Tile) -> Instance? {
+            let after = look(tile.cell, in: tile.change == .leaves ? old : new)
+            let before = tile.oldCell.map { look($0, in: old) } ?? after
+            // A folder may only be visible on one side, because its depth changes when zooming.
+            guard let start = before ?? after, let end = after ?? before else { return nil }
+            return Instance(
+                from: tile.from.vector + SIMD4(1, 1, -1, -1) * start.inset,
+                to: tile.to.vector + SIMD4(1, 1, -1, -1) * end.inset,
+                fromSlopes: tile.fromSlopes, toSlopes: tile.toSlopes, fromColor: start.color, toColor: end.color,
+                emphasis: SIMD2(start.emphasis, end.emphasis), style: end.style.rawValue,
+                change: UInt32(tile.change.rawValue))
+        }
+
+        var instances = ContiguousArray<Instance>()
+        instances.reserveCapacity(transition.tiles.count)
+        var staying = 0..<0
+        for (index, tile) in transition.tiles.enumerated() {
+            if index == transition.staying.lowerBound { staying = instances.count..<instances.count }
+            if let instance = instance(tile) { instances.append(instance) }
+            if index == transition.staying.upperBound - 1 { staying = staying.lowerBound..<instances.count }
+        }
         let buffer = instances.withUnsafeBytes { bytes in
             bytes.isEmpty ? nil : device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count)
         }
-        return Scene(
-            buffer: buffer, count: buffer == nil ? 0 : instances.count, staying: transition.staying, shading: shading)
+        return Scene(buffer: buffer, count: instances.count, staying: staying, shading: shading)
     }
 
     // MARK: Drawing
@@ -163,13 +167,21 @@ public final class TreemapRenderer {
         encoder.endEncoding()
     }
 
+    private struct Look {
+        var style: TreemapShading.Style
+        var color: SIMD4<Float>
+        var inset: Float
+        var emphasis: Float
+    }
+
     /// Has to match `Tile` in the shader.
     private struct Instance {
         var from: SIMD4<Float>
         var to: SIMD4<Float>
         var fromSlopes: SIMD4<Float>
         var toSlopes: SIMD4<Float>
-        var color: SIMD4<Float>
+        var fromColor: SIMD4<Float>
+        var toColor: SIMD4<Float>
         var emphasis: SIMD2<Float>
         var style: UInt32
         var change: UInt32
@@ -198,7 +210,8 @@ private let treemapShaderSource = """
         float4 to;
         float4 fromSlopes;  // Slope of the surface at the left, right, top and bottom edge.
         float4 toSlopes;
-        float4 color;       // Linear red, green and blue, then the corner radius.
+        float4 fromColor;   // Linear red, green and blue, then the corner radius.
+        float4 toColor;
         float2 emphasis;    // Before and after. 1 is normal, 0 is dimmed.
         uint style;         // 0 is a cushion, 1 is flat, 2 is striped.
         uint change;        // 0 moves, 1 appears, 2 leaves.
@@ -217,7 +230,7 @@ private let treemapShaderSource = """
         float2 slope;
         float2 fromCenter;
         float2 halfSize [[flat]];
-        float4 color [[flat]];
+        float4 color [[flat]];  // Like in Tile.
         float emphasis [[flat]];
         float opacity [[flat]];
         uint style [[flat]];
@@ -239,7 +252,7 @@ private let treemapShaderSource = """
         out.slope = float2(mix(slopes.x, slopes.y, unit.x), mix(slopes.z, slopes.w, unit.y));
         out.halfSize = (rect.zw - rect.xy) / 2;
         out.fromCenter = (unit * 2 - 1) * out.halfSize;
-        out.color = tile.color;
+        out.color = mix(tile.fromColor, tile.toColor, t);
         out.emphasis = mix(tile.emphasis.x, tile.emphasis.y, t);
         // New tiles are there before old ones start to fade, so the background never shines through.
         out.opacity = tile.change == 1 ? smoothstep(0.0, 0.4, t) : tile.change == 2 ? 1 - smoothstep(0.4, 1.0, t) : 1;
@@ -262,7 +275,8 @@ private let treemapShaderSource = """
         color = mix(frame.backdrop.rgb, color, mix(0.14, 1.0, in.emphasis));
         float3 encoded = select(1.055 * pow(color, 1 / 2.4) - 0.055, color * 12.92, color <= 0.0031308);
 
-        if (in.style == 2 && int((in.position.x + in.position.y) / frame.stripeWidth) % 2 == 0) {
+        float2 pixel = floor(in.position.xy);
+        if (in.style == 2 && int((pixel.x + pixel.y) / frame.stripeWidth) % 2 == 0) {
             encoded *= \(TreemapShading.stripeBrightness);
         }
         float radius = in.color.w;
@@ -273,7 +287,7 @@ private let treemapShaderSource = """
         }
         if (in.style == 0) {
             // Noise of less than one step hides the bands that large smooth areas would otherwise show.
-            float noise = fract(52.9829189 * fract(dot(floor(in.position.xy), float2(0.06711056, 0.00583715))));
+            float noise = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
             encoded += (noise - 0.5) / 255;
         }
         return float4(encoded * opacity, opacity);

@@ -36,9 +36,21 @@ struct RendererTests {
             to: .init(layout: new, kinds: tree.kinds), dark: dark)
         let gpu = renderer.image(of: scene, progress: progress, scale: 2, width: size.width, height: size.height)
         let cpu = TreemapImage(layout: expected, tree: tree, dark: dark).pixels
-        return stride(from: 0, to: cpu.count, by: 4).count { offset in
+        let count = stride(from: 0, to: cpu.count, by: 4).count { offset in
             (0..<3).contains { abs(Int(gpu[offset + $0]) - Int(cpu[offset + 2 - $0])) > 3 }
         }
+        if count > 0 {
+            // Shows what's wrong. The files end up where `swift test --attachments-path` says.
+            keep(gpu, channels: [2, 1, 0], as: "gpu.ppm")
+            keep(cpu, channels: [0, 1, 2], as: "cpu.ppm")
+        }
+        return count
+    }
+
+    private func keep(_ pixels: [UInt8], channels: [Int], as name: String) {
+        var file = Array("P6\n\(size.width) \(size.height)\n255\n".utf8)
+        for offset in stride(from: 0, to: pixels.count, by: 4) { file += channels.map { pixels[offset + $0] } }
+        Attachment.record(file, named: name)
     }
 
     @Test(arguments: [false, true])

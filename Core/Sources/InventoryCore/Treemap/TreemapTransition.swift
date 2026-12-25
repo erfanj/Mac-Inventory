@@ -25,8 +25,8 @@ public struct TreemapTransition: Sendable {
         public var change: Change
     }
 
-    /// All tiles in the order they have to be drawn. Leaving folders are at the bottom, because tiles that stay
-    /// may have been on top of them. Leaving files are at the top, so that they hide what's about to appear.
+    /// All tiles in the order they have to be drawn, so that the first picture is exactly the old layout and the
+    /// last one exactly the new layout.
     public let tiles: ContiguousArray<Tile>
     /// The part of `tiles` that stays, in the same order as the new layout's cells.
     public let staying: Range<Int>
@@ -37,7 +37,8 @@ public struct TreemapTransition: Sendable {
 
         // How the two displayed folders relate decides the direction things move in. The old one doesn't fill the
         // view if it was still moving.
-        let oldBounds = old.cells.first?.rect ?? TreemapRect(minX: 0, minY: 0, maxX: Float(old.width), maxY: Float(old.height))
+        let oldBounds =
+            old.cells.first?.rect ?? TreemapRect(minX: 0, minY: 0, maxX: Float(old.width), maxY: Float(old.height))
         let newBounds = TreemapRect(minX: 0, minY: 0, maxX: Float(new.width), maxY: Float(new.height))
         var newRootStart = newBounds
         var oldRootEnd = oldBounds
@@ -75,6 +76,11 @@ public struct TreemapTransition: Sendable {
             if isFolder(cell) { parents.append(index) }
         }
 
+        // What leaves is on top and hides what's about to appear. The exception are folders that things inside
+        // may come out of. Those are at the bottom. Inside a folder that stays, everything that goes goes as a
+        // whole, and has to be on top of that folder.
+        var below = ContiguousArray<Tile>()
+        var above = ContiguousArray<Tile>()
         // Every old cell needs its destination, because the ones inside it may depend on that.
         var leaving = ContiguousArray<Tile>()
         leaving.reserveCapacity(old.cells.count)
@@ -92,15 +98,19 @@ public struct TreemapTransition: Sendable {
                 tile.to = cell.rect.mapped(from: leaving[parent].from, to: leaving[parent].to)
             }
             leaving.append(tile)
+            if tile.change == .leaves {
+                if isFolder(cell), !parents.contains(where: { leaving[$0].change == .moves }) {
+                    below.append(tile)
+                } else {
+                    above.append(tile)
+                }
+            }
             if isFolder(cell) { parents.append(index) }
         }
 
-        let gone = leaving.filter { $0.change == .leaves }
-        let folders = gone.filter { isFolder(old.cells[$0.cell]) }
-        tiles = folders + arriving + gone.filter { !isFolder(old.cells[$0.cell]) }
-        staying = folders.count..<folders.count + arriving.count
+        tiles = below + arriving + above
+        staying = below.count..<below.count + arriving.count
     }
-
 }
 
 extension FileTree {
@@ -122,7 +132,8 @@ extension FileTree {
             if let parent = parents.last {
                 // No file can be called "/", so a remainder can't be mistaken for one.
                 let isRemainder = cell.role == .remainder
-                keys.append(isRemainder ? Self.hash("/".utf8, seed: keys[parent]) : key(cell.node.index, in: keys[parent]))
+                keys.append(
+                    isRemainder ? Self.hash("/".utf8, seed: keys[parent]) : key(cell.node.index, in: keys[parent]))
             } else {
                 keys.append(path.last!)
             }

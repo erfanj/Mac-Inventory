@@ -90,13 +90,16 @@ private struct Sidebar: View {
     let browser: Browser
 
     var body: some View {
-        if browser.isSearching {
-            SearchResults(browser: browser)
-        } else {
+        ZStack {
+            // Stays there during a search, so that open folders are still open afterwards.
             VStack(spacing: 4) {
                 header
                 FileOutline(browser: browser)
             }
+            .opacity(browser.isSearching ? 0 : 1)
+            .disabled(browser.isSearching)
+            .accessibilityHidden(browser.isSearching)
+            if browser.isSearching { SearchResults(browser: browser) }
         }
     }
 

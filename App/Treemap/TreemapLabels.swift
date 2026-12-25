@@ -87,7 +87,7 @@ private final class Label {
         static func plain(isDark: Bool) -> Style { Style(white: isDark ? 1 : 0) }
 
         /// White looks best on strong colours. On light ones, it would be hard to read.
-        static func onColor(_ color: RGBColor) -> Style {
+        static func onColor(_ color: SRGBColor) -> Style {
             1.05 / (color.luminance + 0.05) >= 2.9 ? Style(white: 1, hasShadow: true) : Style(white: 0)
         }
     }
@@ -206,7 +206,7 @@ private final class TextLayer: CALayer {
     }
 }
 
-extension RGBColor {
+extension SRGBColor {
     /// How bright the colour looks, from 0 to 1.
     fileprivate var luminance: Double {
         func linear(_ value: Float) -> Double {

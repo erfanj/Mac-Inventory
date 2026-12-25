@@ -39,7 +39,7 @@ private struct HoverBackground: ViewModifier {
 }
 
 extension Color {
-    init(_ color: RGBColor) {
+    init(_ color: SRGBColor) {
         self.init(.sRGB, red: Double(color.red), green: Double(color.green), blue: Double(color.blue))
     }
 }

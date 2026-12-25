@@ -89,7 +89,8 @@ import Testing
 
     @Test func findingCellsAtPoints() {
         let tree = FileTree.random(seed: 4)
-        let layout = TreemapLayout(tree: tree, root: .root, width: 300, height: 200, options: options(gap: 2, title: 16))
+        let options = options(gap: 2, title: 16)
+        let layout = TreemapLayout(tree: tree, root: .root, width: 300, height: 200, options: options)
         for y in stride(from: Float(0.5), to: 200, by: 7) {
             for x in stride(from: Float(0.5), to: 300, by: 7) {
                 // Later cells are inside earlier ones, so the last hit is the innermost.
@@ -182,7 +183,7 @@ import Testing
             let image = TreemapImage(layout: layout, tree: tree, dark: dark)
             #expect(image.pixels.count == 400 * 200 * 4)
             func pixel(_ x: Int, _ y: Int) -> [Int] { (0..<3).map { Int(image.pixels[(y * 400 + x) * 4 + $0]) } }
-            func bytes(_ color: RGBColor) -> [Int] { [color.red, color.green, color.blue].map { Int($0 * 255 + 0.5) } }
+            func bytes(_ color: SRGBColor) -> [Int] { [color.red, color.green, color.blue].map { Int($0 * 255 + 0.5) } }
             func distance(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).map { abs($0 - $1) }.max()! }
             // In the middle of a tile the surface is nearly flat, so it has nearly the pure colour.
             #expect(distance(pixel(100, 110), bytes(FileCategory.video.color(dark: dark))) < 12)
@@ -215,11 +216,19 @@ import Testing
             #expect(tile.from.width >= 0 && tile.from.height >= 0 && tile.to.width >= 0 && tile.to.height >= 0)
             #expect([tile.from, tile.to].allSatisfy { $0.minX.isFinite && $0.maxX.isFinite && $0.minY.isFinite && $0.maxY.isFinite })
         }
-        // Folders that go are drawn first and files that go are drawn last.
-        let firstStaying = transition.tiles.firstIndex { $0.change != .leaves }!
-        let lastStaying = transition.tiles.lastIndex { $0.change != .leaves }!
+        // Everything has to be drawn after the folder it's in, or that would cover it. For tiles that stay, this
+        // follows from the order of the new cells.
+        var order = [Int](repeating: -1, count: old.cells.count)
+        for (position, tile) in transition.tiles.enumerated() where tile.change != .appears {
+            order[tile.oldCell ?? tile.cell] = position
+        }
+        #expect(!order.contains(-1))
+        for (index, cell) in old.cells.enumerated() {
+            #expect(!order[index..<Int(cell.end)].contains { $0 < order[index] })
+        }
+        // Files that go hide what appears.
         for (index, tile) in transition.tiles.enumerated() where tile.change == .leaves {
-            #expect(old.cells[tile.cell].role == .folder ? index < firstStaying : index > lastStaying)
+            #expect(old.cells[tile.cell].role == .folder || index >= transition.staying.upperBound)
         }
         return transition
     }
@@ -286,6 +295,20 @@ import Testing
         #expect(zoomIn.tiles.first { $0.change != .leaves }?.from == big)
         let zoomOut = check(layout(tree, tiny), outside)
         #expect(zoomOut.tiles.first { $0.change == .leaves }?.to == big)
+    }
+
+    @Test func foldersThatGetTooSmall() throws {
+        // In "a", "b" is large enough to show what's in it. From further away, only "a" itself can be seen.
+        let tree = FileTree([
+            .folder("a", [.folder("b", [.file("x", 2_500), .file("y", 1_500)]), .file("c", 900_000)]),
+            .file("d", 170_000_000),
+        ])
+        let (outside, inside) = (layout(tree), layout(tree, try tree.id("a")))
+        let small = try tree.id("a/b")
+        #expect(inside.cells.contains { $0.node == small && $0.role == .folder })
+        #expect(!outside.cells.contains { $0.node == small } && outside.cells.count { $0.role == .folder } == 2)
+        _ = check(inside, outside)
+        _ = check(outside, inside)
     }
 
     @Test func unrelatedFolders() throws {

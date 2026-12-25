@@ -327,7 +327,7 @@ private final class FileCell: NSTableCellView {
 }
 
 extension NSColor {
-    convenience init(_ color: RGBColor) {
+    convenience init(_ color: SRGBColor) {
         self.init(srgbRed: CGFloat(color.red), green: CGFloat(color.green), blue: CGFloat(color.blue), alpha: 1)
     }
 }

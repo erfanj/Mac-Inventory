@@ -111,10 +111,7 @@ import Glibc
 
     @Test func firmlinksAreFollowed() throws {
         // /usr is on the sealed system volume, but /usr/local is really on the data volume.
-        var outside = stat()
-        var inside = stat()
-        try #require(lstat("/usr", &outside) == 0 && lstat("/usr/local", &inside) == 0)
-        try #require(outside.st_dev != inside.st_dev, "This test needs /usr/local to be a firmlink")
+        try #require(volume(of: "/usr") != volume(of: "/usr/local"), "This test needs /usr/local to be a firmlink")
         let tree = try DiskScanner(path: "/usr").runBlocking().tree
         let local = try #require(tree.node(atPath: "/usr/local"))
         #expect(!tree[local].flags.contains(.mountPoint))
@@ -177,16 +174,22 @@ import Glibc
         #expect(result.tree[.root].fileCount == 1)
     }
 
+    private func volume(of path: String) -> dev_t? {
+        var info = stat()
+        var flags = AT_SYMLINK_NOFOLLOW
+        #if canImport(Darwin)
+        flags |= AT_REALDEV  // Without this, the system and data volumes look like one.
+        #endif
+        return fstatat(AT_FDCWD, path, &info, flags) == 0 ? info.st_dev : nil
+    }
+
     @Test func otherVolumesAreListedButNotEntered() throws {
         #if canImport(Darwin)
         let (parent, mount) = ("/System/Volumes", "/System/Volumes/Data")
         #else
         let (parent, mount) = ("/dev", "/dev/shm")
         #endif
-        var outside = stat()
-        var inside = stat()
-        try #require(lstat(parent, &outside) == 0 && lstat(mount, &inside) == 0)
-        try #require(outside.st_dev != inside.st_dev, "This test needs a mounted volume at \(mount)")
+        try #require(volume(of: parent) != volume(of: mount), "This test needs a mounted volume at \(mount)")
         let tree = try DiskScanner(path: parent).runBlocking().tree
         let id = try #require(tree.node(atPath: mount))
         #expect(tree[id].flags.contains(.mountPoint))

@@ -16,7 +16,7 @@ public struct TreemapImage: Sendable {
 
         var pixels = [UInt8](repeating: 255, count: width * height * 4)
         pixels.withUnsafeMutableBufferPointer { pixels in
-            func fill(_ rect: TreemapRect, _ color: RGBColor, radius: Float = 0, isStriped: Bool = false) {
+            func fill(_ rect: TreemapRect, _ color: SRGBColor, radius: Float = 0, isStriped: Bool = false) {
                 let bytes = SIMD3(color.red, color.green, color.blue) * 255
                 for y in Int(rect.minY)..<Int(rect.maxY) {
                     for x in Int(rect.minX)..<Int(rect.maxX) {
@@ -70,7 +70,7 @@ public struct TreemapImage: Sendable {
         return min(max(0.5 - (outside + min(max(dx, dy), 0) - radius), 0), 1)
     }
 
-    static func linear(_ color: RGBColor) -> SIMD3<Float> {
+    static func linear(_ color: SRGBColor) -> SIMD3<Float> {
         func decode(_ value: Float) -> Float {
             value <= 0.04045 ? value / 12.92 : Float(pow((Double(value) + 0.055) / 1.055, 2.4))
         }

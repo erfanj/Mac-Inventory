@@ -23,7 +23,7 @@ public enum FileCategory: UInt8, CaseIterable, Sendable, Codable, Identifiable {
 }
 
 /// A colour with components in the range 0...1, in the sRGB colour space.
-public struct RGBColor: Sendable, Hashable {
+public struct SRGBColor: Sendable, Hashable {
     public var red: Float
     public var green: Float
     public var blue: Float
@@ -48,17 +48,17 @@ extension FileCategory {
     /// Any two tiles can touch in a treemap, so these were chosen by search so that every pair (not only
     /// neighbours in the list) stays distinguishable, including with red-green colour blindness.
     /// `docs/DESIGN.md` records the measured distances. Re-measure before changing a value.
-    public func color(dark: Bool) -> RGBColor {
+    public func color(dark: Bool) -> SRGBColor {
         switch self {
-        case .video: RGBColor(hex: dark ? 0xE37783 : 0xF85C75)
-        case .images: RGBColor(hex: dark ? 0xC29600 : 0xE1AD21)
-        case .audio: RGBColor(hex: dark ? 0xA22269 : 0x97016B)
-        case .documents: RGBColor(hex: dark ? 0x0486F3 : 0x3E90FF)
-        case .apps: RGBColor(hex: dark ? 0x6B42C1 : 0x443DBB)
-        case .archives: RGBColor(hex: dark ? 0x8A4E00 : 0x7F5200)
-        case .code: RGBColor(hex: dark ? 0x548841 : 0x329700)
-        case .data: RGBColor(hex: dark ? 0x16B1B6 : 0x38CFC4)
-        case .other: RGBColor(hex: dark ? 0x7C7F86 : 0x9A9DA4)
+        case .video: SRGBColor(hex: dark ? 0xE37783 : 0xF85C75)
+        case .images: SRGBColor(hex: dark ? 0xC29600 : 0xE1AD21)
+        case .audio: SRGBColor(hex: dark ? 0xA22269 : 0x97016B)
+        case .documents: SRGBColor(hex: dark ? 0x0486F3 : 0x3E90FF)
+        case .apps: SRGBColor(hex: dark ? 0x6B42C1 : 0x443DBB)
+        case .archives: SRGBColor(hex: dark ? 0x8A4E00 : 0x7F5200)
+        case .code: SRGBColor(hex: dark ? 0x548841 : 0x329700)
+        case .data: SRGBColor(hex: dark ? 0x16B1B6 : 0x38CFC4)
+        case .other: SRGBColor(hex: dark ? 0x73767D : 0x979AA1)
         }
     }
 }
