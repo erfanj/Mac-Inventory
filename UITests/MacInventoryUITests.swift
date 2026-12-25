@@ -18,7 +18,8 @@ final class MacInventoryUITests: XCTestCase {
     @MainActor
     private func launch(_ arguments: String...) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = arguments
+        // Starts with the standard view options, whatever was used last.
+        app.launchArguments = arguments + ["-viewOptions", "standard"]
         app.launch()
         return app
     }
@@ -219,7 +220,8 @@ final class MacInventoryUITests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 3))
 
         // The same size again after a new start.
-        app.terminate()
+        app.typeKey("q", modifierFlags: .command)
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launch()
         XCTAssertTrue(map.buttons["Holiday in Norway.mov"].waitForExistence(timeout: 10))
         XCTAssertLessThan(window.frame.width, 900)

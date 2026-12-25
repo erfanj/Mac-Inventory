@@ -57,7 +57,6 @@ private struct LargestFilesView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .scrollContentBackground(.hidden)
     }
 
     private var folderName: String {

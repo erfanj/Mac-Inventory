@@ -12,9 +12,9 @@ final class Browser {
         /// Set if it's a whole volume and not a folder.
         var volume: Volume?
 
-        init(url: URL) {
+        init(url: URL, volume: Volume?) {
             self.url = url
-            volume = Volume(url: url)
+            self.volume = volume
             name = volume?.name ?? FileManager.default.displayName(atPath: url.filePath)
         }
     }
@@ -91,12 +91,18 @@ final class Browser {
 
     // MARK: Scanning
 
+    func open(_ volume: Volume) { open(Target(url: volume.url, volume: volume)) }
+
     /// Scans a folder or volume and shows it in this window.
     func open(_ url: URL) {
+        let volume = Volume(url: url)
+        if volume == nil { RecentFolders.add(url) }
+        open(Target(url: url, volume: volume))
+    }
+
+    private func open(_ target: Target) {
         close()
-        let target = Target(url: url)
         self.target = target
-        if target.volume == nil { RecentFolders.add(url) }
         startScan(showsPreviews: true) { [self] result in
             issues = result.issues
             scanDuration = result.duration
@@ -176,6 +182,10 @@ final class Browser {
         progress = ScanProgress()
         isScanning = true
         scanTask = Task {
+            // Without this, macOS slows the scan down as soon as other windows cover this app's.
+            let activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Scanning")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             let updates = Task { await follow(scanner, showsPreviews: showsPreviews) }
             defer { updates.cancel() }
             do {

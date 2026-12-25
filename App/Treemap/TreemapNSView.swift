@@ -36,8 +36,8 @@ final class TreemapNSView: NSView {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "map")
 
     private let browser: Browser
-    private let canvas = LayerView(CAMetalLayer())
-    private let overlay = LayerView(CALayer())
+    private let canvas = LayerView()
+    private let overlay = LayerView()
     /// Holds everything that's drawn on top of the tiles. In here, y goes down.
     private let board = CALayer()
     private let labels = TreemapLabels()
@@ -47,6 +47,7 @@ final class TreemapNSView: NSView {
     private var content: Content?
     private var picture: TreemapRenderer.Picture?
     private var scene: TreemapRenderer.Scene?
+    private let buffers = TreemapNSView.renderer.map { TreemapBuffers(device: $0.device) }
     private var transition: TreemapTransition?
     private var progress = 1.0
     /// Set during a transition. Its clock starts with the first frame.
@@ -60,10 +61,6 @@ final class TreemapNSView: NSView {
     init(browser: Browser) {
         self.browser = browser
         super.init(frame: .zero)
-        canvas.content.device = Self.renderer?.device
-        canvas.content.pixelFormat = TreemapRenderer.pixelFormat
-        canvas.content.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        canvas.content.presentsWithTransaction = true
         canvas.content.isOpaque = true
         overlay.content.masksToBounds = true
         overlay.content.addSublayer(board)
@@ -73,8 +70,6 @@ final class TreemapNSView: NSView {
             addSubview(view)
         }
         layerContentsRedrawPolicy = .onSetNeedsDisplay
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(drawAgain), name: NSWorkspace.screensDidWakeNotification, object: nil)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityIdentifier("map")
@@ -141,18 +136,8 @@ final class TreemapNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        let visibility = NSWindow.didChangeOcclusionStateNotification
-        NotificationCenter.default.removeObserver(self, name: visibility, object: nil)
-        guard let window else { return stopAnimation() }
-        NotificationCenter.default.addObserver(self, selector: #selector(drawAgain), name: visibility, object: window)
+        guard window != nil else { return stopAnimation() }
         needsLayout = true
-        needsDisplay = true
-    }
-
-    /// What was drawn while the window couldn't be seen, for example because the display was asleep, may never appear.
-    @objc private func drawAgain(_ notification: Notification) {
-        Self.logger.debug(
-            "TEMP \(notification.name.rawValue, privacy: .public), visible: \(self.window?.occlusionState.contains(.visible) == true)")
         needsDisplay = true
     }
 
@@ -191,13 +176,10 @@ final class TreemapNSView: NSView {
         } else {
             stopAnimation()
             needsDisplay = true
-            startTimer()  // TEMP
         }
 
         withoutImplicitAnimations {
             (canvas.isHidden, overlay.isHidden) = (false, false)
-            canvas.content.contentsScale = scale
-            canvas.content.drawableSize = CGSize(width: width, height: height)
             labels.update(
                 from: old.layout, to: new.layout, transition: transition, emphasis: new.emphasis, content: content,
                 isDark: isDark, scale: scale)
@@ -228,13 +210,18 @@ final class TreemapNSView: NSView {
 
     /// Draws one frame. However much has changed, AppKit calls this only once before it updates the screen.
     override func updateLayer() {
-        guard let renderer = Self.renderer, let scene else { return }
+        guard let renderer = Self.renderer, let scene, let layout = picture?.layout else { return }
+        guard let texture = buffers?.next(width: layout.width, height: layout.height) else {
+            // The labels wait as well, so that they stay in step with the tiles.
+            Self.logger.debug("All buffers are in use, so the next frame has to wait")
+            return startTimer()
+        }
+        let start = CACurrentMediaTime()  // TEMP
+        renderer.draw(scene, progress: Float(progress), scale: Float(scale), into: texture)
+        let time = (CACurrentMediaTime() - start) * 1000  // TEMP
+        if time > 20 { Self.logger.debug("TEMP the GPU needed \(time) ms") }  // TEMP
         withoutImplicitAnimations {
-            guard renderer.draw(scene, progress: Float(progress), scale: Float(scale), in: canvas.content) else {
-                // Labels wait for the tiles, so that they stay in step.
-                Self.logger.error("All buffers were in use, so a frame has to wait")
-                return startTimer()
-            }
+            canvas.content.contents = texture.iosurface
             frameCount += 1
             placeOverlay()
             if animation == nil { finishTransition() }
@@ -275,10 +262,7 @@ final class TreemapNSView: NSView {
     /// Called whenever the display is about to show something new.
     @objc private func prepareNextFrame(_ timer: CADisplayLink) {
         needsDisplay = true
-        guard let animation else {
-            Self.logger.debug("TEMP refresh, next frame in \((timer.targetTimestamp - CACurrentMediaTime()) * 1000) ms")
-            return stopTimer()
-        }
+        guard let animation else { return stopTimer() }
         // Getting here can take a while after a big change. Nothing of the transition should be skipped then.
         let start = animation.start ?? CACurrentMediaTime()
         self.animation?.start = start
@@ -489,12 +473,11 @@ final class TreemapNSView: NSView {
     }
 }
 
-/// A view that shows a layer of a certain type.
-private final class LayerView<Content: CALayer>: NSView {
-    let content: Content
+/// A view that leaves its layer to someone else.
+private final class LayerView: NSView {
+    let content = CALayer()
 
-    init(_ content: Content) {
-        self.content = content
+    init() {
         super.init(frame: .zero)
         layer = content
         wantsLayer = true

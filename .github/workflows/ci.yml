@@ -40,6 +40,10 @@ jobs:
         run: |
           set -o pipefail
           defaults write com.apple.CrashReporter DialogType none
+          # The runner asks for less motion. Animations should be tested, too.
+          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write \
+            ~/Library/Preferences/com.apple.universalaccess reduceMotion -bool false || true
+          defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
           trap 'kill $(jobs -p) 2>/dev/null' EXIT
           clang -fobjc-arc -framework Cocoa -o build/retina-display .github/scripts/retina-display.m
@@ -47,47 +51,37 @@ jobs:
           build/retina-display > build/display.log 2>&1 &
           log stream --level debug --style compact \
             --predicate 'subsystem == "io.github.erfanj.MacInventory"' > build/messages.log 2>&1 &
-          # Shows where the time goes during a scan of the whole disk.
-          (until pid=$(pgrep -f "Mac Inventory --scan /( |$)"); do sleep 0.3; done
-           for n in 01 02 03 04 05 06 07 08 09 10 11 12; do
-             sudo sample $pid 4 5 -mayDie -file build/profile-$n.txt > /dev/null 2>&1 &
-             sleep 3
-           done; wait) &
-          sleep 4; cat build/display.log
-          pmset -g custom; build/check-display
+          # What the app and the window server do while a whole disk is being scanned.
+          (until pid=$(pgrep -f "Mac Inventory --scan /( |$)"); do sleep 0.2; done
+           sudo spindump $pid 22 10 -onlyTarget -proc WindowServer -sampleWithoutTarget \
+             -o "$PWD/build/spindump.txt" > build/spindump.log 2>&1
+           sudo spindump -i "$PWD/build/spindump.txt" -timeline -noBinary \
+             -o "$PWD/build/spindump-timeline.txt" >> build/spindump.log 2>&1) &
+          sleep 4; cat build/display.log; build/check-display
           sed -i '' 's/<TestAction/<TestAction systemAttachmentLifetime = "keepAlways"/' \
             MacInventory.xcodeproj/xcshareddata/xcschemes/MacInventory.xcscheme
-          run() {
-            xcodebuild test-without-building $XCODE "$@" 2>&1 | tee -a build/ui.log \
-              | grep -E "error: |^Test Case .*(passed|failed|skipped)|^\*\* "
-          }
           status=0
-          echo "== The way this Mac is set up"
-          run -resultBundlePath build/ui-1.xcresult \
-            -only-testing:MacInventoryUITests/MacInventoryUITests/testScanningTheWholeDisk || status=1
-          echo "== With motion"
-          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write \
-            ~/Library/Preferences/com.apple.universalaccess reduceMotion -bool false || true
-          defaults write com.apple.Accessibility ReduceMotionEnabled -int 0 || true
-          build/check-display
-          run -resultBundlePath build/ui-2.xcresult || status=1
-          pmset -g log | grep -iE "display is turned|user is active|UserIsActive" | tail -40 > build/display-power.log || true
-          cat build/display-power.log | tail -15
+          xcodebuild test-without-building $XCODE -resultBundlePath build/ui.xcresult 2>&1 | tee build/ui.log \
+            | grep -E "error: |^Test Case .*(passed|failed|skipped)|^\*\* " || status=1
+
+          echo "== Window sizes"
+          APP="$PWD/build/DerivedData/Build/Products/Release/Mac Inventory.app"
+          ask() { perl -e 'alarm 10; exec @ARGV' osascript -e "$1" 2>&1 || true; }
+          window() { ask "tell application \"System Events\" to tell process \"Mac Inventory\" to $1 of window 1$2"; }
+          defaults read io.github.erfanj.MacInventory | cut -c1-200 || true
+          open "$APP"; sleep 3; window "get size"
+          window "set size" " to {900, 640}"; sleep 1; window "get size"
+          ask 'tell application "Mac Inventory" to quit'; sleep 2
+          defaults read io.github.erfanj.MacInventory | grep -i "window" | cut -c1-200 || true
+          open "$APP"; sleep 3; window "get size"
+          ask 'tell application "Mac Inventory" to quit'
           exit $status
       - name: Collect screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          for n in 1 2; do python3 .github/scripts/collect-attachments.py build/ui-$n.xcresult build/screenshots-$n; done
-          cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots-2/ 2>/dev/null || true
-      - name: Measure scan speed
-        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[measure]') }}
-        run: |
-          Scripts/compare-speed.sh /Applications/Xcode_27.1.app
-          sysctl kern.maxvnodes hw.memsize
-          sw_vers; sysctl -n machdep.cpu.brand_string hw.perflevel0.physicalcpu
-      - name: Look for data races
-        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[races]') }}
-        run: swift test --package-path Core --scratch-path build/races --sanitize thread --filter ScannerTests 2>&1 | tail -40
+          python3 .github/scripts/collect-attachments.py build/ui.xcresult build/screenshots
+          cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots/ 2>/dev/null || true
+          ls -la build
       - name: Pack the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -99,8 +93,7 @@ jobs:
         with:
           name: results
           path: |
-            build/screenshots-1
-            build/screenshots-2
+            build/screenshots
             build/attachments
             build/*.log
             build/*.txt

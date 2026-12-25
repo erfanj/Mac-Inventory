@@ -16,6 +16,9 @@ struct FileList<Header: View>: View {
                 header
             }
         }
+        // In the style of a sidebar, small text is too faint to read.
+        .listStyle(.inset)
+        .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: NodeID.self) { selection in
             if let id = selection.first { ItemMenu(browser: browser, id: id) }
         } primaryAction: { selection in

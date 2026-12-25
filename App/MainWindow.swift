@@ -1,4 +1,5 @@
 import InventoryCore
+import OSLog
 import QuickLook
 import SwiftUI
 
@@ -11,6 +12,7 @@ struct MainWindow: View {
     var body: some View {
         contents
             .frame(minWidth: 860, minHeight: 540)
+            .background(FrameMemory())
             .overlay { if isDropTarget { DropHint() } }
             .dropDestination(for: URL.self) { urls, _ in
                 guard let folder = urls.first(where: \.isFolder) else { return false }
@@ -44,6 +46,29 @@ struct MainWindow: View {
 
     private var hasProblem: Binding<Bool> {
         Binding { browser.problem != nil } set: { if !$0 { browser.problem = nil } }
+    }
+}
+
+/// Gives a window the size and position it had when the app was used last.
+private struct FrameMemory: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Anchor() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            let before = "“\(window.frameAutosaveName)” \(window.frame), restorable: \(window.isRestorable)"  // TEMP
+            if window.frameAutosaveName.isEmpty { window.setFrameAutosaveName("Main Window") }
+            let after = "“\(window.frameAutosaveName)” \(window.frame)"  // TEMP
+            let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "window")  // TEMP
+            logger.debug("TEMP window \(before, privacy: .public) → \(after, privacy: .public)")
+            Task {  // TEMP
+                try? await Task.sleep(for: .seconds(1))
+                let later = "“\(window.frameAutosaveName)” \(window.frame)"
+                logger.debug("TEMP window later: \(later, privacy: .public)")
+            }
+        }
     }
 }
 

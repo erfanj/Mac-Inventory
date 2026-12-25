@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 
 /// A mounted disk.
 struct Volume: Identifiable, Hashable {
@@ -16,6 +17,12 @@ struct Volume: Identifiable, Hashable {
 
     /// Returns nil if the location isn't the top level of a volume.
     init?(url: URL) {
+        let start = ContinuousClock.now  // TEMP
+        defer {  // TEMP
+            let time = "\(start.duration(to: .now))\(Thread.isMainThread ? " on the main thread" : "")"
+            Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "volume").debug(
+                "TEMP looked up volume in \(time, privacy: .public)")
+        }
         var url = url
         url.removeAllCachedResourceValues()
         // The rest takes longer, and most of the time it isn't needed.

@@ -11,11 +11,13 @@ import UniformTypeIdentifiers
 @MainActor @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "This needs a GPU"))
 struct RendererTests {
     let renderer: TreemapRenderer
+    let buffers: TreemapBuffers
     let tree: FileTree
     let size = (width: 700, height: 500)
 
     init() throws {
         renderer = try TreemapRenderer(device: MTLCreateSystemDefaultDevice()!)
+        buffers = TreemapBuffers(device: renderer.device)
         var tree = FileTree.random(seed: 31)
         tree.setVolumeSpace(free: tree[.root].allocated / 5, other: tree[.root].allocated / 6)
         self.tree = tree
@@ -29,11 +31,18 @@ struct RendererTests {
     }
 
     /// Lets the GPU draw one frame of a transition. Returns blue, green, red and alpha of each pixel.
-    private func draw(from old: TreemapLayout, to new: TreemapLayout, progress: Float, dark: Bool = false) -> [UInt8] {
+    private func draw(
+        from old: TreemapLayout, to new: TreemapLayout, progress: Float, dark: Bool = false
+    ) throws -> [UInt8] {
         let scene = renderer.makeScene(
             TreemapTransition(from: old, to: new), from: .init(layout: old, kinds: tree.kinds),
             to: .init(layout: new, kinds: tree.kinds), dark: dark)
-        return renderer.image(of: scene, progress: progress, scale: 2, width: size.width, height: size.height)
+        let texture = try #require(buffers.next(width: size.width, height: size.height))
+        renderer.draw(scene, progress: progress, scale: 2, into: texture)
+        var pixels = [UInt8](repeating: 0, count: size.width * size.height * 4)
+        texture.getBytes(
+            &pixels, bytesPerRow: size.width * 4, from: MTLRegionMake2D(0, 0, size.width, size.height), mipmapLevel: 0)
+        return pixels
     }
 
     /// Checks a picture against one that the CPU has drawn.
@@ -59,22 +68,36 @@ struct RendererTests {
     }
 
     @Test(arguments: [false, true])
-    func matchesTheReferenceImage(dark: Bool) {
+    func matchesTheReferenceImage(dark: Bool) throws {
         let layout = layout(of: .root)
-        expect(draw(from: layout, to: layout, progress: 1, dark: dark), toShow: layout, dark: dark)
+        expect(try draw(from: layout, to: layout, progress: 1, dark: dark), toShow: layout, dark: dark)
     }
 
     @Test func transitionsStartAndEndWithTheRightPicture() throws {
         let folder = try #require(tree.children(of: .root).first { tree.children(of: $0).count > 3 })
         let (outside, inside) = (layout(of: .root), layout(of: folder))
         for (old, new) in [(outside, inside), (inside, outside)] {
-            let start = draw(from: old, to: new, progress: 0)
-            let middle = draw(from: old, to: new, progress: 0.5)
+            let start = try draw(from: old, to: new, progress: 0)
+            let middle = try draw(from: old, to: new, progress: 0.5)
             expect(start, toShow: old)
             let changed = zip(start, middle).count { abs(Int($0.0) - Int($0.1)) > 3 }
             #expect(changed > 30_000)
-            expect(draw(from: old, to: new, progress: 1), toShow: new)
+            expect(try draw(from: old, to: new, progress: 1), toShow: new)
         }
+    }
+
+    /// Core Animation only notices a new picture if it's in other memory than the last one.
+    @Test func buffersTakeTurns() throws {
+        var used: [ObjectIdentifier] = []
+        for _ in 0..<12 {
+            let buffer = try #require(buffers.next(width: 64, height: 48))
+            used.append(ObjectIdentifier(buffer))
+        }
+        for index in 2..<used.count { #expect(Set(used[(index - 2)...index]).count == 3) }
+        #expect(Set(used).count == 3)
+
+        let larger = try #require(buffers.next(width: 80, height: 48))
+        #expect(larger.width == 80 && larger.height == 48)
     }
 }
 

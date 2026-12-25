@@ -63,11 +63,18 @@ struct InfoView: View {
                 }
                 Section {
                     ForEach([ItemAction.quickLook, .showInFinder, .copyPath, .moveToTrash]) { action in
-                        Button(action.title, systemImage: action.symbol) { browser.perform(action, on: id) }
-                            .disabled(!browser.isAvailable(action, for: id))
+                        Button {
+                            browser.perform(action, on: id)
+                        } label: {
+                            Label(action.title, systemImage: action.symbol)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(.rect)
+                        }
+                        .disabled(!browser.isAvailable(action, for: id))
                     }
                 }
-                .buttonStyle(.borderless)
+                // A borderless button in a form has a grey title, as if it couldn't be used.
+                .buttonStyle(.plain)
                 .labelStyle(AlignedLabelStyle())
             }
 

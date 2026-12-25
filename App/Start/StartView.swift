@@ -27,7 +27,7 @@ struct StartView: View {
 
                 VStack(spacing: 12) {
                     ForEach(volumes) { volume in
-                        VolumeCard(volume: volume) { browser.open(volume.url) }
+                        VolumeCard(volume: volume) { browser.open(volume) }
                     }
                 }
 

@@ -1,9 +1,7 @@
 #if canImport(Metal)
 import Foundation
-import IOSurface
 import Metal
 import OSLog
-import QuartzCore
 
 /// Draws treemaps with the GPU.
 ///
@@ -106,45 +104,17 @@ public final class TreemapRenderer {
 
     // MARK: Drawing
 
-    /// Draws into a layer. The picture appears together with other changes made in the same Core Animation
-    /// transaction, which keeps labels and window resizing in step with it.
+    /// Draws one frame and waits until it's complete, which takes a millisecond or two.
     ///
     /// - Parameter progress: How far the transition is, from 0 to 1.
-    /// - Returns: Whether it worked. It doesn't if all of the layer's buffers are still in use.
-    public func draw(_ scene: Scene, progress: Float, scale: Float, in layer: CAMetalLayer) -> Bool {
-        let start = CACurrentMediaTime()  // TEMP
-        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return false }
-        let surface = drawable.texture.iosurface.map { (IOSurfaceGetID($0), IOSurfaceIsInUse($0)) } ?? (0, false)
-        let wait = CACurrentMediaTime() - start
-        encode(scene, progress: progress, scale: scale, to: drawable.texture, with: commands)
-        commands.addCompletedHandler { @Sendable commands in
-            let time = CACurrentMediaTime() - start
-            logger.debug("TEMP surface \(surface.0), in use: \(surface.1), waited \(wait * 1000) ms, done after \(time * 1000) ms")
-            guard let error = commands.error else { return }
-            logger.error("The GPU couldn't draw the map: \(error.localizedDescription, privacy: .public)")
-        }
-        commands.commit()
-        commands.waitUntilScheduled()
-        drawable.present()
-        return true
-    }
-
-    /// Draws into memory and returns blue, green, red and alpha for each pixel.
-    func image(of scene: Scene, progress: Float, scale: Float, width: Int, height: Int) -> [UInt8] {
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: Self.pixelFormat, width: width, height: height, mipmapped: false)
-        descriptor.usage = .renderTarget
-        descriptor.storageMode = .shared
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        guard let texture = device.makeTexture(descriptor: descriptor), let commands = queue.makeCommandBuffer() else {
-            return bytes
-        }
+    public func draw(_ scene: Scene, progress: Float, scale: Float, into texture: MTLTexture) {
+        guard let commands = queue.makeCommandBuffer() else { return }
         encode(scene, progress: progress, scale: scale, to: texture, with: commands)
         commands.commit()
         commands.waitUntilCompleted()
-        texture.getBytes(
-            &bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        return bytes
+        if let error = commands.error {
+            logger.error("The GPU couldn't draw the map: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private func encode(
