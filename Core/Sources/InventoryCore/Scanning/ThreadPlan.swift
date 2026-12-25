@@ -22,7 +22,8 @@ struct ThreadPlan: Sendable {
     /// What macOS hasn't read recently comes from the disk in many small pieces, and a thread has to wait for each one.
     /// With more threads, the others can go on in the meantime.
     static func automatic(cores: Int = coreCount) -> ThreadPlan {
-        ThreadPlan(start: cores) { count, load in
+        let isHasty = ProcessInfo.processInfo.environment["TEMP_HASTY"] != nil  // TEMP
+        return ThreadPlan(start: cores) { count, load in
             // An SSD answers in less than a millisecond. If there are too few reads to explain why threads are waiting,
             // they're waiting for each other, and more of them would make that worse.
             let waiting = min(Double(count) - load.busyCores, load.readsPerSecond / 1000)
@@ -30,6 +31,7 @@ struct ThreadPlan: Sendable {
             let enough = Int((Double(cores * count) / working).rounded())
             // Disks sometimes pause for a moment. So there can be many more threads at once, but they only go away
             // little by little.
+            if isHasty { return min(max(enough, cores), max(cores, 24)) }  // TEMP
             return min(max(enough, count - max(count / 8, 1), cores), max(cores, 24))
         }
     }
