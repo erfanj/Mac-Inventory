@@ -26,7 +26,7 @@ final class MacInventoryUITests: XCTestCase {
     @MainActor
     private func launchWithDemoFolder(dark: Bool = false) -> XCUIApplication {
         let app = launch("--scan", Self.demoFolder, dark: dark)
-        XCTAssertTrue(app.groups["map"].buttons["Holiday in Norway.mov"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.groups["map"].buttons["Holiday in Norway.mov"].waitForExistence(timeout: 10))
         return app
     }
 

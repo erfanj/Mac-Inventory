@@ -32,32 +32,34 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build/attachments
-          swift test --package-path Core -c release -Xswiftc -enable-testing --attachments-path build/attachments 2>&1 \
+          swift test --package-path Core -c release -Xswiftc -enable-testing --attachments-path "$PWD/build/attachments" 2>&1 \
             | tee build/core.log \
             | grep -vE "^\[|^◇|passed after|started\.$"
+      - name: Use the app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          ditto "build/DerivedData/Build/Products/Release/Mac Inventory.app" "/Applications/Mac Inventory.app"
+          mkdir -p build/pictures
+          swift .github/scripts/use-app.swift "/Applications/Mac Inventory.app" "/Users/Shared/Mac Inventory Demo" build/pictures
+          /System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -B4 -A14 "Mac Inventory" | head -40 || true
+          rm -rf "/Applications/Mac Inventory.app"
       - name: Test the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
-          swift .github/scripts/use-large-display.swift
-          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          clang -fobjc-arc -framework Cocoa -o build/retina-display .github/scripts/retina-display.m
+          build/retina-display > build/display.log 2>&1 &
+          sleep 4; cat build/display.log
           xcodebuild test-without-building $XCODE -resultBundlePath build/ui.xcresult 2>&1 | tee build/ui.log \
             | grep -E "error: |^Test Case .*(passed|failed|skipped)|^\*\* "
       - name: Collect screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          test -d build/ui.xcresult || exit 0
-          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/screenshots
-          python3 - <<'PY'
-          import json, os
-          folder = "build/screenshots"
-          for test in json.load(open(f"{folder}/manifest.json")):
-              for a in test["attachments"]:
-                  name = a["suggestedHumanReadableName"].rsplit("_", 2)[0]
-                  os.rename(f"{folder}/{a['exportedFileName']}", f"{folder}/{name}{os.path.splitext(a['exportedFileName'])[1]}")
-          print(sorted(os.listdir(folder)))
-          PY
+          python3 .github/scripts/collect-attachments.py build/ui.xcresult build/screenshots
           cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots/ 2>/dev/null || true
+          log show --last 5m --style compact --predicate 'process == "Mac Inventory"' \
+            | grep -iE "window|restor|error|fault" | tail -300 > build/system.log || true
       - name: Measure scan speed
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[measure]') }}
         run: |
@@ -66,6 +68,8 @@ jobs:
             echo "$threads threads"; Core/.build/release/inventory /Applications --threads $threads --runs 3 | sed -n 2,4p
           done
           echo "du"; time du -skx /Applications
+          swiftc -O -o build/measure-enumerator .github/scripts/measure-enumerator.swift
+          echo "FileManager, like the original"; build/measure-enumerator /Applications; build/measure-enumerator /Applications
       - name: Pack the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -78,6 +82,7 @@ jobs:
           name: results
           path: |
             build/screenshots
+            build/pictures
             build/attachments
             build/*.log
             build/*.zip
