@@ -11,8 +11,11 @@ The original goes through a disk one file after another, on one thread. `DiskSca
 - **Bulk reads.** `getattrlistbulk` returns the names and sizes of many files in one call, so there's much less switching
   between the app and the kernel.
 - **Several threads.** Each folder is a piece of work. Threads keep the folders they find for themselves and only share
-  them when another thread has nothing to do. There is one thread per performance core, up to eight. More would make it
-  slower, because the threads would wait for each other inside the kernel.
+  them when another thread has nothing to do. A scan starts with one thread per performance core, up to eight. When all
+  of them are busy, more would make it slower, because they would wait for each other inside the kernel. But what macOS
+  hasn't read recently has to come from the disk, and then most threads just wait for that. So `ThreadPlan` checks every
+  20 ms how many cores are busy and how much is being read, and lets up to 24 threads work while the disk is the reason
+  for waiting. When it no longer is, they go away little by little.
 - **No object per file.** Threads append to preallocated memory without locks. The result is one flat array, where the
   contents of a folder are next to each other and the largest come first.
 

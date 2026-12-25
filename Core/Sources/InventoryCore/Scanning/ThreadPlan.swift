@@ -28,7 +28,9 @@ struct ThreadPlan: Sendable {
             let waiting = min(Double(count) - load.busyCores, load.readsPerSecond / 1000)
             let working = max(Double(count) - waiting, 1)
             let enough = Int((Double(cores * count) / working).rounded())
-            return min(max(enough, cores), max(cores, 24))
+            // Disks sometimes pause for a moment. So there can be many more threads at once, but they only go away
+            // little by little.
+            return min(max(enough, count - max(count / 8, 1), cores), max(cores, 24))
         }
     }
 
