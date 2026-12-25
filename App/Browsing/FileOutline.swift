@@ -219,7 +219,8 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         let identifier = NSUserInterfaceItemIdentifier("file")
         let cell = outlineView.makeView(withIdentifier: identifier, owner: nil) as? FileCell ?? FileCell()
         cell.identifier = identifier
-        cell.show(id, in: content.tree, metric: content.options.metric)
+        cell.show(
+            id, in: content.tree, metric: content.options.metric, scale: outline.window?.backingScaleFactor ?? 2)
         cell.isDisplayed = id == content.displayed
         return cell
     }
@@ -273,6 +274,7 @@ private final class FileCell: NSTableCellView {
     private var share: CGFloat = 0
     private var category: FileCategory?
     private var iconSources: [FileIcons.Source] = []
+    private var iconScale: CGFloat = 2
     private var loading: Task<Void, Never>?
 
     /// Whether the map currently shows this folder.
@@ -299,10 +301,11 @@ private final class FileCell: NSTableCellView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ id: NodeID, in tree: FileTree, metric: SizeMetric) {
+    func show(_ id: NodeID, in tree: FileTree, metric: SizeMetric, scale: CGFloat) {
         let node = tree[id]
         let bytes = node.size(metric)
         iconSources = FileIcons.sources(for: id, in: tree)
+        iconScale = scale
         showIcon()
         name.stringValue = tree.name(of: id)
         size.stringValue = bytes.asFileSize
@@ -315,7 +318,7 @@ private final class FileCell: NSTableCellView {
     }
 
     private func showIcon() {
-        let look = FileIcons.Look(size: 18, isDark: isDark)
+        let look = FileIcons.Look(size: 18, scale: iconScale, isDark: isDark)
         let (image, missing) = FileIcons.best(of: iconSources, look: look)
         icon.image = image
         loading?.cancel()
@@ -332,6 +335,13 @@ private final class FileCell: NSTableCellView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        showIcon()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        guard let window else { return }
+        iconScale = window.backingScaleFactor
         showIcon()
     }
 

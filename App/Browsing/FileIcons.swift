@@ -10,6 +10,7 @@ struct FileIcon: View {
     /// The last icon that was loaded, and what it was loaded for.
     @State private var loaded: (request: Request, icon: NSImage)?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
     private struct Request: Equatable {
         let sources: [FileIcons.Source]
@@ -27,7 +28,8 @@ struct FileIcon: View {
     }
 
     var body: some View {
-        let request = Request(sources: sources, look: FileIcons.Look(size: size, isDark: colorScheme == .dark))
+        let look = FileIcons.Look(size: size, scale: displayScale, isDark: colorScheme == .dark)
+        let request = Request(sources: sources, look: look)
         Color.clear
             .frame(width: size, height: size)
             .overlay { if let icon = icon(for: request) { Image(nsImage: icon) } }
@@ -45,7 +47,7 @@ struct FileIcon: View {
         let (icon, missing) = FileIcons.best(of: request.sources, look: request.look)
         if let icon { loaded = (request, icon) }
         for source in missing {
-            guard let icon = await FileIcons.load(source, look: request.look) else { return }
+            guard let icon = await FileIcons.load(source, look: request.look), !Task.isCancelled else { return }
             loaded = (request, icon)
         }
     }
@@ -69,6 +71,8 @@ enum FileIcons {
     struct Look: Hashable {
         /// In points.
         let size: CGFloat
+        /// How many pixels a point has.
+        let scale: CGFloat
         let isDark: Bool
     }
 
@@ -77,8 +81,9 @@ enum FileIcons {
         let look: Look
     }
 
-    private static var ready: [Key: NSImage] = [:]
     private static var types: [String: UTType] = [:]
+    private static var ready: [Key: NSImage] = [:]
+    private static var typeIcons: [Key: Task<NSImage?, Never>] = [:]
     // Icons of types shouldn't have to wait for those of items on a slow disk.
     private static let typeArtist = Artist()
     private static let itemArtist = Artist()
@@ -124,7 +129,16 @@ enum FileIcons {
     static func load(_ source: Source, look: Look) async -> NSImage? {
         let key = Key(source: source, look: look)
         if let icon = ready[key] { return icon }
-        guard let icon = await (source.isItem ? itemArtist : typeArtist).draw(source, look) else { return nil }
+        let icon: NSImage?
+        if source.isItem {
+            icon = await itemArtist.draw(source, look)
+        } else {
+            // Many files can be waiting for the same icon.
+            let drawing = typeIcons[key] ?? Task { await typeArtist.draw(source, look) }
+            typeIcons[key] = drawing
+            icon = await drawing.value
+        }
+        guard let icon else { return nil }
         // There can be a lot of folders.
         if ready.count >= 1000 { ready = ready.filter { !$0.key.source.isItem } }
         ready[key] = icon
@@ -136,20 +150,16 @@ enum FileIcons {
         func draw(_ source: Source, _ look: Look) -> NSImage? {
             // By now, the item may have been scrolled away.
             if Task.isCancelled { return nil }
-            var size = look.size
-            let icon: NSImage?
-            switch source {
-            case .type(let type): icon = NSWorkspace.shared.icon(for: type)
-            case .item(let path): icon = NSWorkspace.shared.icon(forFile: path)
-            case .symbol(let name):
-                icon = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                    .withSymbolConfiguration(.init(hierarchicalColor: .secondaryLabelColor))
-                // The other icons have some space around them.
-                size *= 0.75
-            }
+            let icon: NSImage? =
+                switch source {
+                case .type(let type): NSWorkspace.shared.icon(for: type)
+                case .item(let path): NSWorkspace.shared.icon(forFile: path)
+                case .symbol(let name):
+                    NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                        .withSymbolConfiguration(.init(hierarchicalColor: .secondaryLabelColor))
+                }
 
-            // Two pixels per point are enough for every display.
-            let pixels = Int(look.size * 2)
+            let pixels = Int(look.size * look.scale)
             guard
                 let icon,
                 let context = CGContext(
@@ -157,8 +167,8 @@ enum FileIcons {
                     space: CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB(),
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return nil }
-            context.scaleBy(x: 2, y: 2)
-            let scale = size / max(icon.size.width, icon.size.height)
+            context.scaleBy(x: look.scale, y: look.scale)
+            let scale = look.size / max(icon.size.width, icon.size.height)
             let (width, height) = (icon.size.width * scale, icon.size.height * scale)
             let frame = CGRect(x: (look.size - width) / 2, y: (look.size - height) / 2, width: width, height: height)
 
