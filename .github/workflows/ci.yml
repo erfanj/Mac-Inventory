@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/**"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine
+        run: |
+          sw_vers; xcodebuild -version; swift --version; sysctl -n machdep.cpu.brand_string hw.ncpu hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu hw.memsize
+          ulimit -n; df -h / /System/Volumes/Data; cat /usr/share/firmlinks
+          csrutil status || true; ls ~/Library/Mail 2>&1 | head -2
+      - name: SDK signatures used by the app
+        run: |
+          S=$(xcrun --show-sdk-path)/System/Library/Frameworks
+          for a in 'func glassEffect' 'struct GlassEffectContainer' 'struct ToolbarSpacer' 'func scrollEdgeEffectStyle' 'func safeAreaBar' 'func backgroundExtensionEffect' 'func inspector<' 'func inspectorColumnWidth' 'func visibilityPriority' 'func containerBackground' 'func pointerStyle' 'func quickLookPreview' 'func windowToolbarStyle' 'func restorationBehavior' 'func defaultLaunchBehavior' 'func searchFocused' 'static var glassProminent'; do
+            echo "## $a"; grep -hF -B3 "$a" $S/SwiftUI.framework/Modules/SwiftUI.swiftmodule/arm64e-apple-macos.swiftinterface $S/SwiftUICore.framework/Modules/SwiftUICore.swiftmodule/arm64e-apple-macos.swiftinterface $S/QuickLook*/Modules/*.swiftmodule/arm64e-apple-macos.swiftinterface 2>/dev/null | grep -vE '^--$' | cut -c1-260 | head -9
+          done
+      - name: Render and capture a Metal + SwiftUI window
+        run: |
+          mkdir -p out; swiftc -O -swift-version 5 -target arm64-apple-macos15.0 .github/probe/Probe.swift -o probe
+          ./probe > out/probe.log 2>&1 & sleep 6
+          screencapture -x out/full.png || echo "full capture failed"
+          W=$(awk '/^window:/{print $2}' out/probe.log); screencapture -x -o -l "$W" out/window.png || echo "window capture failed"
+          cat out/probe.log; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe, path: out, retention-days: 1 }
