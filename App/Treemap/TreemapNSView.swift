@@ -36,6 +36,8 @@ final class TreemapNSView: NSView {
     private let browser: Browser
     private let canvas = LayerView(CAMetalLayer())
     private let overlay = LayerView(CALayer())
+    /// Holds everything that's drawn on top of the tiles. In here, y goes down.
+    private let board = CALayer()
     private let labels = TreemapLabels()
     private let selectionMarker = TreemapMarker(style: .selection)
     private let hoverMarker = TreemapMarker(style: .hover)
@@ -58,9 +60,9 @@ final class TreemapNSView: NSView {
         canvas.content.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         canvas.content.presentsWithTransaction = true
         canvas.content.isOpaque = true
-        overlay.content.isGeometryFlipped = true
         overlay.content.masksToBounds = true
-        for layer in [labels.layer, hoverMarker.layer, selectionMarker.layer] { overlay.content.addSublayer(layer) }
+        overlay.content.addSublayer(board)
+        for layer in [labels.layer, hoverMarker.layer, selectionMarker.layer] { board.addSublayer(layer) }
         addSubview(canvas)
         addSubview(overlay)
         setAccessibilityElement(true)
@@ -107,6 +109,11 @@ final class TreemapNSView: NSView {
         super.layout()
         canvas.frame = bounds
         overlay.frame = bounds
+        withoutImplicitAnimations {
+            board.frame = CGRect(origin: .zero, size: bounds.size)
+            // Whether y already goes down depends on what AppKit did to the layers around this one.
+            if !board.contentsAreFlipped() { board.isGeometryFlipped.toggle() }
+        }
         let (width, height) = pixelSize
         if picture?.layout.width != width || picture?.layout.height != height { update(over: 0) }
     }

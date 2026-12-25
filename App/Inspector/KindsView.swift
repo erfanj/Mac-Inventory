@@ -65,7 +65,7 @@ struct KindsView: View {
                     }
                     ShareBar(share: share, category: usage.category)
                     HStack {
-                        Text("\(usage.files.formatted()) files")
+                        Text(usage.files.asFileCount)
                         Spacer(minLength: 4)
                         Text(share, format: .percent.precision(.fractionLength(share < 0.1 ? 1 : 0)))
                     }
@@ -114,7 +114,7 @@ struct KindsView: View {
         }
         .buttonStyle(.plain)
         .hoverBackground(isOn: browser.highlight == .kind(usage.kind))
-        .help("\(usage.files.formatted()) files")
+        .help(usage.files.asFileCount)
     }
 
     private func toggle(_ highlight: Highlight) {

@@ -13,32 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  experiment:
-    if: contains(github.event.head_commit.message, '[experiment]')
-    runs-on: xcode-27
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build
-        run: |
-          set -o pipefail; mkdir -p build
-          git apply .github/experiment/layout.patch
-          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo" &
-          clang -fobjc-arc -framework Cocoa -o build/retina-display .github/scripts/retina-display.m
-          xcodebuild build -project MacInventory.xcodeproj -scheme MacInventory -destination platform=macOS,arch=arm64 \
-            -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES 2>&1 | tee build/app.log \
-            | grep -E "(error|warning): |^\*\* " | sort -u
-          wait
-      - name: Try variants
-        run: .github/experiment/run.sh
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: results
-          path: build/pictures
-          retention-days: 3
   mac:
-    if: ${{ !contains(github.event.head_commit.message, '[experiment]') }}
     name: Build and test
     runs-on: xcode-27
     timeout-minutes: 20
@@ -63,6 +38,7 @@ jobs:
       - name: Use the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
+          defaults write com.apple.CrashReporter DialogType none
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
           ditto "build/DerivedData/Build/Products/Release/Mac Inventory.app" "/Applications/Mac Inventory.app"
           mkdir -p build/pictures

@@ -37,7 +37,7 @@ struct TrashDialog: ViewModifier {
 
     private func explanation(_ id: NodeID) -> String {
         guard let node = browser.tree?[id] else { return "" }
-        let contents = node.isDirectory ? "It contains \(Int(node.fileCount).formatted()) files and" : "It"
+        let contents = node.isDirectory ? "It contains \(Int(node.fileCount).asFileCount) and" : "It"
         return "\(contents) uses \(node.allocated.asFileSize). That space becomes free when you empty the Trash."
     }
 }

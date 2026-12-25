@@ -10,7 +10,7 @@ struct ScanStatus: View {
         HStack(spacing: 20) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text("\(progress.files.formatted()) files")
+                    Text(progress.files.asFileCount)
                     Spacer()
                     Text(progress.allocated.asFileSize)
                 }

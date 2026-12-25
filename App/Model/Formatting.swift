@@ -5,6 +5,11 @@ extension Int64 {
     var asFileSize: String { formatted(.byteCount(style: .file, spellsOutZero: false)) }
 }
 
+extension Int {
+    /// For example "1 file" or "2,503 files".
+    var asFileCount: String { self == 1 ? "1 file" : "\(formatted()) files" }
+}
+
 extension URL {
     /// The path as people write it: without percent encoding, and without a slash at the end.
     var filePath: String {

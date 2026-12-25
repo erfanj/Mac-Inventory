@@ -36,7 +36,11 @@ final class Browser {
     /// identifiers in every preview, so they can't be selected.
     private(set) var isPreview = false
 
-    private(set) var isScanning = false
+    private(set) var isScanning = false {
+        didSet { if !isScanning { showsProgress = false } }
+    }
+    /// Whether a scan has been running for a moment. Most folders are done before anyone could read how far it is.
+    private(set) var showsProgress = false
     private(set) var progress = ScanProgress()
     private(set) var issues: [ScanIssue] = []
     private(set) var scanDuration: Duration?
@@ -198,6 +202,7 @@ final class Browser {
             self.progress = progress
             if let preview, preview[.root].allocated > 0 { replaceTree(with: preview, isPreview: true) }
             try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { showsProgress = true }
         }
     }
 

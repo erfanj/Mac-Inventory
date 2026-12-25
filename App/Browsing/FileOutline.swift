@@ -55,6 +55,7 @@ struct FileOutline: View {
             let scrollView = NSScrollView()
             scrollView.documentView = context.coordinator.outline
             scrollView.hasVerticalScroller = true
+            scrollView.autohidesScrollers = true
             scrollView.drawsBackground = false
             scrollView.automaticallyAdjustsContentInsets = true
             return scrollView
@@ -310,8 +311,11 @@ private final class FileCell: NSTableCellView {
         icon.frame = CGRect(x: 1, y: (bounds.height - 18) / 2, width: 18, height: 18)
         let sizeWidth = min(size.intrinsicContentSize.width, bounds.width / 2)
         let textHeight = name.intrinsicContentSize.height
-        size.frame = CGRect(x: bounds.width - sizeWidth, y: 4.5, width: sizeWidth, height: textHeight)
-        name.frame = CGRect(x: left - 2, y: 4, width: max(0, bounds.width - left - sizeWidth - 4), height: textHeight)
+        // Text fields draw their text a little inside their frame.
+        size.frame = size.frame(
+            forAlignmentRect: CGRect(x: bounds.width - sizeWidth, y: 4.5, width: sizeWidth, height: textHeight))
+        let nameWidth = max(0, bounds.width - left - sizeWidth - 10)
+        name.frame = name.frame(forAlignmentRect: CGRect(x: left, y: 4, width: nameWidth, height: textHeight))
         bar.frame = CGRect(x: left, y: bounds.height - 7, width: max(2, (bounds.width - left) * share), height: 3)
     }
 

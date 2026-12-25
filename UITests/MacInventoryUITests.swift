@@ -41,7 +41,8 @@ final class MacInventoryUITests: XCTestCase {
 
     @MainActor
     private func waitForTitle(_ title: String, in app: XCUIApplication) {
-        XCTAssertTrue(app.windows[title].waitForExistence(timeout: 5), "The window should be called \(title)")
+        let window = app.windows.matching(NSPredicate(format: "title == %@", title)).firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5), "The window should be called \(title)")
     }
 
     // MARK: Tests
@@ -133,6 +134,33 @@ final class MacInventoryUITests: XCTestCase {
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
         XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+    }
+
+    /// Layout in a narrow window once was an endless loop, which made macOS stop the app.
+    @MainActor
+    func testNarrowWindow() {
+        let app = launchWithDemoFolder()
+        let window = app.windows.firstMatch
+        let map = app.groups["map"]
+        let picker = app.radioGroups["inspectorTabs"]
+        XCTAssertTrue(picker.exists)
+
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3)))
+        XCTAssertLessThan(window.frame.width, 900)
+        XCTAssertTrue(map.exists)
+        keepScreenshot(of: app, "narrow")
+
+        app.typeKey("i", modifierFlags: [.command, .option])
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 3))
+        keepScreenshot(of: app, "narrow without inspector")
+        app.typeKey("i", modifierFlags: [.command, .option])
+        XCTAssertTrue(picker.waitForExistence(timeout: 3))
+
+        // The same size again after a new start.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(map.buttons["Holiday in Norway.mov"].waitForExistence(timeout: 10))
     }
 
     @MainActor

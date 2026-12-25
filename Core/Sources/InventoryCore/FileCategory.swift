@@ -14,7 +14,7 @@ public enum FileCategory: UInt8, CaseIterable, Sendable, Codable, Identifiable {
         case .audio: "Audio"
         case .documents: "Documents"
         case .apps: "Apps & System"
-        case .archives: "Archives & Disk Images"
+        case .archives: "Archives"
         case .code: "Code"
         case .data: "Data"
         case .other: "Other"

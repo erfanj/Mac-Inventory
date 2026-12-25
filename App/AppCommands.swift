@@ -4,6 +4,7 @@ import SwiftUI
 /// The menu bar. Commands act on the window in front.
 struct AppCommands: Commands {
     @FocusedValue(Browser.self) private var browser
+    @AppStorage("showsInspector") private var showsInspector = true
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
@@ -18,6 +19,12 @@ struct AppCommands: Commands {
         CommandGroup(before: .toolbar) {
             if let browser { ViewOptionsMenu(browser: browser) }
             Divider()
+        }
+        SidebarCommands()
+        CommandGroup(after: .sidebar) {
+            Button(showsInspector ? "Hide Inspector" : "Show Inspector") { showsInspector.toggle() }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(browser?.target == nil)
         }
 
         CommandMenu("Go") {
