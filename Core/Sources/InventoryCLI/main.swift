@@ -59,7 +59,6 @@ while let argument = arguments.next() {
         guard parts.count == 2, parts.allSatisfy({ (1...16_384).contains($0) }) else { fail(usage) }
         imageSize = (parts[0], parts[1])
     case "--dark": isDark = true
-    case "--temp": break
     case "--zoom": zoom = value()
     case "--logical": options.metric = .logical
     case "--help", "-h":
