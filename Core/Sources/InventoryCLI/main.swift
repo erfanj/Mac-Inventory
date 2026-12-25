@@ -111,6 +111,8 @@ if let image {
     print(String(format: "  %d cells laid out in %.1f ms, drawn in %.1f ms", layout.cells.count, layoutTime, drawTime))
     var file = Data("P6\n\(picture.width) \(picture.height)\n255\n".utf8)
     file.reserveCapacity(picture.width * picture.height * 3 + 32)
-    for offset in stride(from: 0, to: picture.pixels.count, by: 4) { file.append(contentsOf: picture.pixels[offset..<offset + 3]) }
+    for offset in stride(from: 0, to: picture.pixels.count, by: 4) {
+        file.append(contentsOf: picture.pixels[offset..<offset + 3])
+    }
     do { try file.write(to: URL(fileURLWithPath: image)) } catch { fail("Couldn't write \(image): \(error)") }
 }

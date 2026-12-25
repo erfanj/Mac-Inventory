@@ -17,6 +17,20 @@ public struct TreemapRect: Sendable, Hashable {
     public var area: Float { width * height }
 
     public func contains(x: Float, y: Float) -> Bool { x >= minX && x < maxX && y >= minY && y < maxY }
+
+    public mutating func inset(by amount: Float) {
+        minX += amount
+        minY += amount
+        maxX -= amount
+        maxY -= amount
+    }
+
+    /// A rectangle on the way from this one (`progress` is 0) to another (`progress` is 1).
+    public func moved(towards other: TreemapRect, by progress: Float) -> TreemapRect {
+        TreemapRect(
+            minX: minX + (other.minX - minX) * progress, minY: minY + (other.minY - minY) * progress,
+            maxX: maxX + (other.maxX - maxX) * progress, maxY: maxY + (other.maxY - maxY) * progress)
+    }
 }
 
 /// One rectangle of a treemap.
@@ -38,6 +52,9 @@ public struct TreemapCell: Sendable {
     public internal(set) var end: UInt32
     /// Height of the title bar at the top of a folder, or zero if it has none.
     public var titleHeight: Float = 0
+    /// Folders are drawn this much smaller than `rect` on each side, to separate them from each other.
+    public var inset: Float = 0
+    public var cornerRadius: Float = 0
     /// The kind that decides the colour.
     public var tint: UInt16
     /// How many folders lie between this cell and the displayed folder.
@@ -64,8 +81,9 @@ public struct TreemapLayout: Sendable {
         public var showsOtherSpace = false
         /// Items that would cover fewer pixels than this are merged into one tile.
         public var minimumTileArea = 14.0
-        /// Space around the outermost folders, in pixels. Folders inside them get half.
-        public var folderGap = 2.0
+        /// Space between the edge of the outermost folders and their contents, in pixels. Folders inside them
+        /// get half.
+        public var folderGap = 3.0
         /// Height of the title bar on large folders, in pixels. Zero leaves out titles.
         public var titleHeight = 0.0
         /// How steep the cushion of a single tile is.
@@ -81,9 +99,9 @@ public struct TreemapLayout: Sendable {
     public let width: Int
     public let height: Int
     /// All cells. Each folder is directly followed by the cells inside it.
-    public let cells: ContiguousArray<TreemapCell>
+    public private(set) var cells: ContiguousArray<TreemapCell>
     /// Identifies each cell in a way that also holds for other scans of the same folder.
-    let keys: [UInt64]
+    public let keys: [UInt64]
     /// The keys of the displayed folder and the folders around it, outermost first.
     let pathKeys: [UInt64]
 
@@ -102,6 +120,17 @@ public struct TreemapLayout: Sendable {
             return builder.cells
         }
         (pathKeys, keys) = tree.treemapKeys(root: root, cells: cells)
+    }
+
+    /// This layout with every cell where it is at some point of a transition to it. When a transition is
+    /// interrupted, the next one starts from there, so that nothing jumps.
+    public func stopped(at progress: Float, of transition: TreemapTransition) -> TreemapLayout {
+        var layout = self
+        for (index, tile) in transition.tiles[transition.staying].enumerated() {
+            layout.cells[index].rect = tile.from.moved(towards: tile.to, by: progress)
+            layout.cells[index].slopes = tile.fromSlopes + (tile.toSlopes - tile.fromSlopes) * progress
+        }
+        return layout
     }
 
     // MARK: Finding cells
@@ -210,7 +239,13 @@ private struct Builder {
         // Gaps and titles are only worth their space on folders large enough to be looked at as a group.
         var content = box
         let gap = depth == 1 ? options.folderGap : depth == 2 ? (options.folderGap / 2).rounded(.down) : 0
-        if gap > 0, min(box.width, box.height) > 16 * gap { content = box.inset(by: gap) }
+        if gap > 0, min(box.width, box.height) > 12 * gap {
+            content = box.inset(by: gap)
+            // The largest radius for which the contents' square corners stay inside the rounded ones.
+            let inset = (gap / 3).rounded()
+            cells[position].inset = Float(inset)
+            cells[position].cornerRadius = Float((gap - inset) * 3)
+        }
         if options.titleHeight > 0, (1...3).contains(depth) {
             let room = [5.0, 7.0, 11.0][depth - 1] * options.titleHeight
             if box.width >= room, box.height >= room {
@@ -223,6 +258,8 @@ private struct Builder {
         if cells.count == position + 1 {  // Nothing inside has a size.
             cells[position].role = .item
             cells[position].titleHeight = 0
+            cells[position].inset = 0
+            cells[position].cornerRadius = 0
             cells[position].slopes = SIMD4<Float>(raise(surface, by: options.tileRidge))
         }
         cells[position].end = UInt32(cells.count)

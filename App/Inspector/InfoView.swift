@@ -1,0 +1,134 @@
+import InventoryCore
+import SwiftUI
+
+/// Details about one item.
+struct InfoView: View {
+    let browser: Browser
+    let tree: FileTree
+    let id: NodeID
+
+    private enum Reclaimable: Equatable {
+        case measuring, unknown
+        case bytes(Int64)
+    }
+
+    @State private var reclaimable = Reclaimable.unknown
+
+    var body: some View {
+        let node = tree[id]
+        Form {
+            Section {
+                HStack(spacing: 12) {
+                    Image(nsImage: FileIcons.icon(for: id, in: tree))
+                        .resizable()
+                        .frame(width: 48, height: 48)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(id == .root ? browser.target?.name ?? "" : tree.name(of: id))
+                            .font(.headline)
+                            .lineLimit(3)
+                            .textSelection(.enabled)
+                        Text(tree.kind(of: id).name)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let note = note(about: node) {
+                    Label(note, systemImage: "info.circle")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Section {
+                LabeledContent("Size on disk", value: node.allocated.asFileSize)
+                if !node.flags.contains(.synthetic) {
+                    LabeledContent("Size of contents", value: node.logical.asFileSize)
+                    reclaimableRow(node)
+                    if node.isDirectory {
+                        LabeledContent("Files", value: Int(node.fileCount).formatted())
+                    }
+                    if node.modified > 0 {
+                        let date = Date(timeIntervalSince1970: TimeInterval(node.modified))
+                        LabeledContent(
+                            node.isDirectory ? "Newest file" : "Modified",
+                            value: date.formatted(date: .abbreviated, time: .shortened))
+                    }
+                }
+            }
+
+            if !node.flags.contains(.synthetic) {
+                Section("Where") {
+                    Text(tree.path(of: id))
+                        .font(.callout)
+                        .textSelection(.enabled)
+                }
+                Section {
+                    ForEach([ItemAction.quickLook, .showInFinder, .copyPath, .moveToTrash]) { action in
+                        Button(action.title, systemImage: action.symbol) { browser.perform(action, on: id) }
+                            .disabled(!browser.isAvailable(action, for: id))
+                    }
+                }
+                .buttonStyle(.borderless)
+            }
+
+            if id == .root, let duration = browser.scanDuration {
+                Section("Scan") {
+                    let format = Duration.UnitsFormatStyle.units(
+                        allowed: [.minutes, .seconds], fractionalPart: .show(length: 1))
+                    LabeledContent("Time needed", value: duration.formatted(format))
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .task(id: Subject(id: id, revision: browser.revision)) { await measure() }
+    }
+
+    /// What to measure again when it changes.
+    private struct Subject: Hashable {
+        let id: NodeID
+        let revision: Int
+    }
+
+    private func measure() async {
+        let node = tree[id]
+        guard node.allocated > 0, !node.flags.contains(.synthetic) else {
+            reclaimable = .unknown
+            return
+        }
+        reclaimable = .measuring
+        let (tree, id) = (tree, id)
+        let bytes = await inBackground { ReclaimableSpace.measure(id, in: tree) }
+        if !Task.isCancelled { reclaimable = bytes.map(Reclaimable.bytes) ?? .unknown }
+    }
+
+    /// Only shown if deleting the item frees less than its size, because it shares data with a copy or a snapshot.
+    @ViewBuilder
+    private func reclaimableRow(_ node: FileTree.Node) -> some View {
+        switch reclaimable {
+        case .bytes(let bytes) where Double(bytes) < Double(node.allocated) * 0.98:
+            LabeledContent("Freed by deleting", value: "at least \(bytes.asFileSize)")
+                .help("The rest is shared with copies or snapshots. It stays on disk until all of them are gone.")
+        case .measuring where node.fileCount > 1000:
+            LabeledContent("Freed by deleting") { ProgressView().controlSize(.small) }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func note(about node: FileTree.Node) -> String? {
+        if node.flags.contains(.synthetic) {
+            return tree.kind(of: id).isFreeSpace
+                ? "Space that nothing uses."
+                : "Used space that isn’t in any file found by the scan. This includes other parts of macOS, local "
+                    + "Time Machine snapshots, purgeable files, and folders that can’t be read."
+        }
+        if node.flags.contains(.mountPoint) { return "This is another disk. It isn’t part of this scan." }
+        if node.flags.contains(.unreadable) { return "This folder couldn’t be read, so its size isn’t complete." }
+        if node.flags.contains(.cloudOnly) { return "Its contents are in the cloud. They take up no space on this Mac." }
+        if node.flags.contains(.hardLink) {
+            return "This is another name for a file that’s already counted elsewhere. It takes up no space of its own."
+        }
+        if node.flags.contains(.systemProtected) { return "macOS protects this item. It can’t be deleted." }
+        return nil
+    }
+}

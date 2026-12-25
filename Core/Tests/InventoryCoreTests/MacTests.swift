@@ -1,0 +1,92 @@
+#if canImport(Darwin)
+import Darwin
+import Foundation
+import Metal
+import Testing
+
+@testable import InventoryCore
+
+/// The GPU has to draw what the CPU draws. That one is simple enough to trust.
+@MainActor @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "This needs a GPU"))
+struct RendererTests {
+    let renderer: TreemapRenderer
+    let tree: FileTree
+    let size = (width: 700, height: 500)
+
+    init() throws {
+        renderer = try TreemapRenderer(device: MTLCreateSystemDefaultDevice()!)
+        var tree = FileTree.random(seed: 31)
+        tree.setVolumeSpace(free: tree[.root].allocated / 5, other: tree[.root].allocated / 6)
+        self.tree = tree
+    }
+
+    private func layout(of root: NodeID) -> TreemapLayout {
+        var options = TreemapLayout.Options()
+        (options.folderGap, options.titleHeight) = (6, 40)
+        (options.showsFreeSpace, options.showsOtherSpace) = (true, true)
+        return TreemapLayout(tree: tree, root: root, width: size.width, height: size.height, options: options)
+    }
+
+    /// Draws a transition and returns how many of the pixels clearly differ from a layout drawn by the CPU.
+    private func differences(
+        from old: TreemapLayout, to new: TreemapLayout, progress: Float, expected: TreemapLayout, dark: Bool
+    ) -> Int {
+        let scene = renderer.makeScene(
+            TreemapTransition(from: old, to: new), from: .init(layout: old, kinds: tree.kinds),
+            to: .init(layout: new, kinds: tree.kinds), dark: dark)
+        let gpu = renderer.image(of: scene, progress: progress, scale: 2, width: size.width, height: size.height)
+        let cpu = TreemapImage(layout: expected, tree: tree, dark: dark).pixels
+        return stride(from: 0, to: cpu.count, by: 4).count { offset in
+            (0..<3).contains { abs(Int(gpu[offset + $0]) - Int(cpu[offset + 2 - $0])) > 3 }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func matchesTheReferenceImage(dark: Bool) {
+        let layout = layout(of: .root)
+        #expect(differences(from: layout, to: layout, progress: 1, expected: layout, dark: dark) == 0)
+    }
+
+    @Test func transitionsStartAndEndWithTheRightPicture() throws {
+        let folder = try #require(tree.children(of: .root).first { tree.children(of: $0).count > 3 })
+        let (outside, inside) = (layout(of: .root), layout(of: folder))
+        for (old, new) in [(outside, inside), (inside, outside)] {
+            #expect(differences(from: old, to: new, progress: 0, expected: old, dark: false) == 0)
+            #expect(differences(from: old, to: new, progress: 1, expected: new, dark: false) == 0)
+            let halfway = differences(from: old, to: new, progress: 0.5, expected: old, dark: false)
+            #expect(halfway > 10_000)
+        }
+    }
+}
+
+@Suite struct ReclaimableSpaceTests {
+    @Test func copiesOnlyFreeWhatTheyDoNotShare() throws {
+        let folder = try TemporaryFolder()
+        try folder.makeFile("original.bin", bytes: 3_000_000)
+        try folder.makeFile("separate.bin", bytes: 1_000_000)
+        var tree = try DiskScanner(path: folder.path).runBlocking().tree
+        let alone = try #require(ReclaimableSpace.measure(.root, in: tree))
+        #expect(alone == tree[.root].allocated)
+
+        // A clone shares all its data until one of the two is changed.
+        try #require(clonefile(folder.absolute("original.bin"), folder.absolute("clone.bin"), 0) == 0)
+        tree = try DiskScanner(path: folder.path).runBlocking().tree
+        #expect(tree[.root].logical == 7_000_000)
+        let shared = try #require(ReclaimableSpace.measure(try tree.id("original.bin"), in: tree))
+        #expect(shared < 100_000)
+        let separate = try tree.id("separate.bin")
+        #expect(ReclaimableSpace.measure(separate, in: tree) == tree[separate].allocated)
+    }
+}
+
+@Suite struct SystemKindTests {
+    @Test func usesNamesAndTypesFromTheSystem() {
+        let movie = KindCatalog.kind(id: 16, fileExtension: "mov")
+        #expect(movie.name != "MOV file")
+        #expect(movie.category == .video)
+        #expect(KindCatalog.kind(id: 16, fileExtension: "xyzzy").name == "XYZZY file")
+        // Not in the built-in list, so this comes from the system.
+        #expect(KindCatalog.kind(id: 16, fileExtension: "jp2").category == .images)
+    }
+}
+#endif

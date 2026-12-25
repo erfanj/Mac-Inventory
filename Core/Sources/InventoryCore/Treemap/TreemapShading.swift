@@ -14,6 +14,9 @@ public struct TreemapShading: Sendable, Hashable {
     /// Colour of titles and gaps, for folders one, two and three levels down.
     public var folders: [RGBColor]
 
+    /// How much darker every other stripe of a striped area is.
+    static let stripeBrightness: Float = 0.94
+
     public static func standard(dark: Bool) -> TreemapShading {
         TreemapShading(
             light: normalized(SIMD3(-0.42, -0.58, 1)), ambient: dark ? 0.08 : 0.12, highlight: dark ? 3.5 : 4.5,
@@ -21,9 +24,21 @@ public struct TreemapShading: Sendable, Hashable {
             folders: (dark ? [0x2D2D31, 0x3A3A3F, 0x47474D] : [0xE2E3E9, 0xD3D5DD, 0xC5C8D2]).map(RGBColor.init(hex:)))
     }
 
-    /// The flat colour behind a folder's contents. Nil if all of it is covered.
-    public func folderColor(_ cell: TreemapCell) -> RGBColor? {
-        cell.role == .folder && (1...folders.count).contains(Int(cell.depth)) ? folders[Int(cell.depth) - 1] : nil
+    /// What a cell looks like, apart from its shape.
+    enum Style: UInt32 {
+        case cushion, flat, striped
+    }
+
+    /// How to draw a cell, or nil if nothing of it is visible.
+    func appearance(of cell: TreemapCell) -> (style: Style, color: RGBColor)? {
+        if cell.role == .folder {
+            guard (1...folders.count).contains(Int(cell.depth)) else { return nil }
+            return (.flat, folders[Int(cell.depth) - 1])
+        }
+        // Space that isn't used by files shouldn't look like a file.
+        if cell.tint == BuiltInKind.freeSpace.rawValue { return (.flat, folders[0]) }
+        if cell.tint == BuiltInKind.otherSpace.rawValue { return (.striped, folders[1]) }
+        return (.cushion, RGBColor(hex: 0))
     }
 
     private static func normalized(_ v: SIMD3<Float>) -> SIMD3<Float> { v / (v * v).sum().squareRoot() }
@@ -34,8 +49,8 @@ public struct TreemapShading: Sendable, Hashable {
         // Light wraps around the surface ("half Lambert"), so that even the steepest parts still have shape.
         let length = (slopeX * slopeX + slopeY * slopeY + 1).squareRoot()
         let facing = 0.5 + 0.5 * (-slopeX * light.x - slopeY * light.y + light.z) / length
-        let flat = 0.5 + 0.5 * light.z
-        let brightness = ambient + (1 - ambient) * (facing * facing) / (flat * flat)
+        let level = 0.5 + 0.5 * light.z
+        let brightness = ambient + (1 - ambient) * (facing * facing) / (level * level)
         // Squaring makes the highlight fade in smoothly instead of starting with a visible edge.
         let glow = max(0, brightness - 1)
         return color * brightness + SIMD3<Float>(repeating: glow * glow * highlight)

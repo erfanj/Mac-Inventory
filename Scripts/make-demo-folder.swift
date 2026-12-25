@@ -1,0 +1,95 @@
+// Makes a folder with made-up files of many kinds, for the UI tests and for screenshots.
+//
+// The files take up real space on disk but are never written, so this only takes a few seconds.
+//
+//     swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo" [scale]
+//
+// With a scale of 1, the folder takes up about 19 GB.
+import Foundation
+
+let arguments = CommandLine.arguments
+guard arguments.count > 1 else { fatalError("Tell me where to put the folder.") }
+let root = arguments[1]
+let scale = arguments.count > 2 ? Double(arguments[2])! : 1
+
+/// Always gives the same numbers, so that every run makes the same folder.
+struct FixedGenerator: RandomNumberGenerator {
+    var state: UInt64 = 7
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+var random = FixedGenerator()
+
+func file(_ path: String, megabytes: Double) {
+    let path = "\(root)/\(path)"
+    let folder = (path as NSString).deletingLastPathComponent
+    try! FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    let size = Int64(megabytes * scale * 1_000_000)
+    let descriptor = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0o644)
+    guard descriptor >= 0 else { fatalError("Can't create \(path): \(String(cString: strerror(errno)))") }
+    var request = fstore_t(
+        fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: size, fst_bytesalloc: 0)
+    if size > 0, fcntl(descriptor, F_PREALLOCATE, &request) != 0 {
+        fatalError("Not enough space for \(path): \(String(cString: strerror(errno)))")
+    }
+    ftruncate(descriptor, size)
+    close(descriptor)
+}
+
+/// Makes files with numbers in their names, for example "IMG_0001.heic". Sizes are spread evenly over a range.
+func files(_ pattern: String, _ count: Int, megabytes: ClosedRange<Double>) {
+    for number in 1...count {
+        let name = pattern.replacingOccurrences(of: "#", with: String(format: "%04d", number))
+        file(name, megabytes: Double.random(in: megabytes, using: &random))
+    }
+}
+
+file("Movies/Holiday in Norway.mov", megabytes: 2100)
+file("Movies/Anna’s Wedding.mp4", megabytes: 1250)
+file("Movies/Short Film.fcpbundle/Original Media/Take 1.mov", megabytes: 620)
+file("Movies/Short Film.fcpbundle/Original Media/Take 2.mov", megabytes: 480)
+file("Movies/Short Film.fcpbundle/Render Files/Final.mov", megabytes: 350)
+files("Movies/Screen Recordings/Screen Recording #.mov", 9, megabytes: 30...190)
+
+files("Pictures/Photos Library.photoslibrary/originals/IMG_#.heic", 420, megabytes: 1...4)
+files("Pictures/Photos Library.photoslibrary/originals/IMG_#.mov", 14, megabytes: 20...90)
+files("Pictures/RAW/DSC_#.dng", 44, megabytes: 22...34)
+files("Pictures/Exports/Print #.tiff", 6, megabytes: 60...130)
+files("Pictures/Exports/Web #.jpg", 60, megabytes: 1...6)
+
+file("Music/Podcast/Episode 12.wav", megabytes: 540)
+file("Music/Podcast/Episode 12 Session.logicx/Media/Audio Files/Vocals.aif", megabytes: 380)
+files("Music/Albums/Northern Lights/Track #.flac", 12, megabytes: 24...48)
+files("Music/Albums/Late Summer/Track #.m4a", 14, megabytes: 6...14)
+files("Music/Audiobooks/Part #.m4b", 5, megabytes: 40...110)
+
+file("Documents/Scans/House Papers.pdf", megabytes: 410)
+files("Documents/Invoices/Invoice #.pdf", 90, megabytes: 0.2...3)
+files("Documents/Presentations/Quarter #.key", 6, megabytes: 25...120)
+file("Documents/Thesis.pages", megabytes: 85)
+file("Documents/Backup 2023.zip", megabytes: 780)
+file("Documents/Finances.numbers", megabytes: 12)
+
+file("Applications/Studio.app/Contents/MacOS/Studio", megabytes: 310)
+file("Applications/Studio.app/Contents/Resources/Assets.car", megabytes: 260)
+files("Applications/Studio.app/Contents/Frameworks/Engine#.dylib", 8, megabytes: 20...80)
+file("Applications/Notebook.app/Contents/MacOS/Notebook", megabytes: 140)
+
+file("Developer/Virtual Machines/Linux.utm/Data/disk.qcow2", megabytes: 2300)
+file("Developer/Models/assistant-7b.gguf", megabytes: 1450)
+files("Developer/Website/node_modules/package-#/index.js", 1600, megabytes: 0.01...0.25)
+files("Developer/Website/public/hero-#.webp", 24, megabytes: 1...5)
+files("Developer/Weather/Sources/File#.swift", 60, megabytes: 0.005...0.06)
+files("Developer/Weather/.build/debug/Module#.o", 90, megabytes: 1...9)
+file("Developer/Weather/.build/index.db", megabytes: 240)
+
+file("Downloads/Installer.dmg", megabytes: 860)
+file("Downloads/Dataset.csv", megabytes: 330)
+file("Downloads/Old Phone Backup.tar", megabytes: 690)
+files("Downloads/Receipt #.pdf", 20, megabytes: 0.1...1)
+file("Downloads/Notes without extension", megabytes: 95)

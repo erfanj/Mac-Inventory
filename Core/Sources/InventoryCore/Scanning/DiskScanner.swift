@@ -13,6 +13,8 @@ public struct ScanProgress: Sendable {
     public var allocated: Int64 = 0
     /// A folder that was being read a moment ago.
     public var currentPath = ""
+
+    public init() {}
 }
 
 /// A folder that couldn't be read.
@@ -85,11 +87,12 @@ public final class DiskScanner: Sendable {
 
     public var progress: ScanProgress {
         let path = live.pathBytes(ofDirectory: currentDirectory.load(ordering: .acquiring))
-        return ScanProgress(
-            files: Int(live.directories.base[0].files.load(ordering: .relaxed)),
-            folders: live.directories.count,
-            allocated: live.directories.base[0].allocated.load(ordering: .relaxed),
-            currentPath: String(decoding: path, as: UTF8.self))
+        var progress = ScanProgress()
+        progress.files = Int(live.directories.base[0].files.load(ordering: .relaxed))
+        progress.folders = live.directories.count
+        progress.allocated = live.directories.base[0].allocated.load(ordering: .relaxed)
+        progress.currentPath = String(decoding: path, as: UTF8.self)
+        return progress
     }
 
     /// The largest items found so far, as a tree that can be displayed while the scan goes on.

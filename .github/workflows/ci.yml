@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: ["claude/**"]
-    paths: [".github/**"]
+    paths-ignore: ["**.md", "docs/**"]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -13,29 +13,67 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  mac:
+    name: Build and test
     runs-on: xcode-27
-    timeout-minutes: 8
+    timeout-minutes: 20
+    env:
+      XCODE: -project MacInventory.xcodeproj -scheme MacInventory -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData
     steps:
       - uses: actions/checkout@v4
-      - name: Machine
+      - name: Build the app
         run: |
-          sw_vers; xcodebuild -version; swift --version; sysctl -n machdep.cpu.brand_string hw.ncpu hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu hw.memsize
-          ulimit -n; df -h / /System/Volumes/Data; cat /usr/share/firmlinks
-          csrutil status || true; ls ~/Library/Mail 2>&1 | head -2
-      - name: SDK signatures used by the app
+          set -o pipefail; mkdir -p build
+          xcodebuild build-for-testing $XCODE ONLY_ACTIVE_ARCH=YES 2>&1 | tee build/app.log \
+            | grep -E "(error|warning): |^\*\* " | sort -u
+      - name: Test the engine
+        if: ${{ !cancelled() }}
         run: |
-          S=$(xcrun --show-sdk-path)/System/Library/Frameworks
-          for a in 'func glassEffect' 'struct GlassEffectContainer' 'struct ToolbarSpacer' 'func scrollEdgeEffectStyle' 'func safeAreaBar' 'func backgroundExtensionEffect' 'func inspector<' 'func inspectorColumnWidth' 'func visibilityPriority' 'func containerBackground' 'func pointerStyle' 'func quickLookPreview' 'func windowToolbarStyle' 'func restorationBehavior' 'func defaultLaunchBehavior' 'func searchFocused' 'static var glassProminent'; do
-            echo "## $a"; grep -hF -B3 "$a" $S/SwiftUI.framework/Modules/SwiftUI.swiftmodule/arm64e-apple-macos.swiftinterface $S/SwiftUICore.framework/Modules/SwiftUICore.swiftmodule/arm64e-apple-macos.swiftinterface $S/QuickLook*/Modules/*.swiftmodule/arm64e-apple-macos.swiftinterface 2>/dev/null | grep -vE '^--$' | cut -c1-260 | head -9
+          set -o pipefail
+          swift test --package-path Core -c release -Xswiftc -enable-testing 2>&1 | tee build/core.log \
+            | grep -vE "^\[|^◇|passed after|started\.$"
+      - name: Test the app
+        run: |
+          set -o pipefail
+          swift .github/scripts/use-large-display.swift
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          xcodebuild test-without-building $XCODE -resultBundlePath build/ui.xcresult 2>&1 | tee build/ui.log \
+            | grep -E "error: |^Test Case .*(passed|failed|skipped)|^\*\* "
+      - name: Collect screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          test -d build/ui.xcresult || exit 0
+          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/screenshots
+          python3 - <<'PY'
+          import json, os
+          folder = "build/screenshots"
+          for test in json.load(open(f"{folder}/manifest.json")):
+              for a in test["attachments"]:
+                  name = a["suggestedHumanReadableName"].rsplit("_", 2)[0]
+                  os.rename(f"{folder}/{a['exportedFileName']}", f"{folder}/{name}{os.path.splitext(a['exportedFileName'])[1]}")
+          print(sorted(os.listdir(folder)))
+          PY
+          cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots/ 2>/dev/null || true
+      - name: Measure scan speed
+        if: ${{ !cancelled() }}
+        run: |
+          test -x Core/.build/release/inventory || swift build --package-path Core -c release --product inventory
+          for threads in 1 4 5 8; do
+            echo "$threads threads"; Core/.build/release/inventory /System/Volumes/Data --threads $threads --runs 3 | sed -n 2,4p
           done
-      - name: Render and capture a Metal + SwiftUI window
+          echo "du"; time du -skx /System/Volumes/Data 2>/dev/null
+      - name: Pack the app
+        if: ${{ !cancelled() }}
         run: |
-          mkdir -p out; swiftc -O -swift-version 5 -target arm64-apple-macos15.0 .github/probe/Probe.swift -o probe
-          ./probe > out/probe.log 2>&1 & sleep 6
-          screencapture -x out/full.png || echo "full capture failed"
-          W=$(awk '/^window:/{print $2}' out/probe.log); screencapture -x -o -l "$W" out/window.png || echo "window capture failed"
-          cat out/probe.log; ls -la out
+          APP="build/DerivedData/Build/Products/Release/Mac Inventory.app"
+          test -d "$APP" && ditto -c -k --keepParent "$APP" "build/Mac Inventory.zip"
+          ls -la "$APP/Contents/Resources" build; plutil -p "$APP/Contents/Info.plist" | head -60
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: probe, path: out, retention-days: 1 }
+        if: ${{ !cancelled() }}
+        with:
+          name: results
+          path: |
+            build/screenshots
+            build/*.log
+            build/*.zip
+          retention-days: 3

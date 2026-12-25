@@ -20,19 +20,24 @@ public struct TreemapTransition: Sendable {
         public var toSlopes: SIMD4<Float>
         /// Position in the `cells` of the layout it belongs to.
         public var cell: Int
+        /// For a tile that moves, its position in the old layout's `cells`.
+        public var oldCell: Int?
         public var change: Change
     }
 
     /// All tiles in the order they have to be drawn. Leaving folders are at the bottom, because tiles that stay
     /// may have been on top of them. Leaving files are at the top, so that they hide what's about to appear.
     public let tiles: ContiguousArray<Tile>
+    /// The part of `tiles` that stays, in the same order as the new layout's cells.
+    public let staying: Range<Int>
 
     public init(from old: TreemapLayout, to new: TreemapLayout) {
         let oldCells = Dictionary(zip(old.keys, old.keys.indices), uniquingKeysWith: { first, _ in first })
         let newCells = Dictionary(zip(new.keys, new.keys.indices), uniquingKeysWith: { first, _ in first })
 
-        // How the two displayed folders relate decides the direction things move in.
-        let oldBounds = TreemapRect(minX: 0, minY: 0, maxX: Float(old.width), maxY: Float(old.height))
+        // How the two displayed folders relate decides the direction things move in. The old one doesn't fill the
+        // view if it was still moving.
+        let oldBounds = old.cells.first?.rect ?? TreemapRect(minX: 0, minY: 0, maxX: Float(old.width), maxY: Float(old.height))
         let newBounds = TreemapRect(minX: 0, minY: 0, maxX: Float(new.width), maxY: Float(new.height))
         var newRootStart = newBounds
         var oldRootEnd = oldBounds
@@ -59,7 +64,10 @@ public struct TreemapTransition: Sendable {
             if let match = oldCells[new.keys[index]] {
                 tile.from = old.cells[match].rect
                 tile.fromSlopes = old.cells[match].slopes
-                if isFolder(old.cells[match]) == isFolder(cell) { tile.change = .moves }
+                if isFolder(old.cells[match]) == isFolder(cell) {
+                    tile.change = .moves
+                    tile.oldCell = match
+                }
             } else if let parent = parents.last {
                 tile.from = cell.rect.mapped(from: arriving[parent].to, to: arriving[parent].from)
             }
@@ -88,9 +96,9 @@ public struct TreemapTransition: Sendable {
         }
 
         let gone = leaving.filter { $0.change == .leaves }
-        tiles =
-            gone.filter { isFolder(old.cells[$0.cell]) } + arriving
-            + gone.filter { !isFolder(old.cells[$0.cell]) }
+        let folders = gone.filter { isFolder(old.cells[$0.cell]) }
+        tiles = folders + arriving + gone.filter { !isFolder(old.cells[$0.cell]) }
+        staying = folders.count..<folders.count + arriving.count
     }
 
 }

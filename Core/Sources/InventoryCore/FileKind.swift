@@ -14,6 +14,9 @@ public struct FileKind: Sendable, Hashable, Identifiable {
     public let category: FileCategory
     /// Whether a folder with this extension is shown as a single item, like an app.
     public let isPackage: Bool
+
+    /// Whether this stands for the unused space of a volume and not for files.
+    public var isFreeSpace: Bool { id == BuiltInKind.freeSpace.rawValue }
 }
 
 /// Kinds that don't come from a filename extension.

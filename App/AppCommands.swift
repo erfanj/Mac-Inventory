@@ -1,0 +1,106 @@
+import InventoryCore
+import SwiftUI
+
+/// The menu bar. Commands act on the window in front.
+struct AppCommands: Commands {
+    @FocusedValue(Browser.self) private var browser
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("Scan Folder…", systemImage: "folder.badge.gearshape") { browser?.chooseFolder() }
+                .keyboardShortcut("o")
+                .disabled(browser == nil)
+            Button("Scan Again", systemImage: "arrow.clockwise") { browser?.rescan() }
+                .keyboardShortcut("r")
+                .disabled(browser?.canRescan != true)
+        }
+
+        CommandGroup(before: .toolbar) {
+            if let browser { ViewOptionsMenu(browser: browser) }
+            Divider()
+        }
+
+        CommandMenu("Go") {
+            Button("Back") { browser?.goBack() }
+                .keyboardShortcut("[")
+                .disabled(browser?.canGoBack != true)
+            Button("Forward") { browser?.goForward() }
+                .keyboardShortcut("]")
+                .disabled(browser?.canGoForward != true)
+            Divider()
+            Button("Zoom In") { browser?.zoomIn() }
+                .keyboardShortcut("+")
+                .disabled(browser?.zoomInTarget == nil)
+            Button("Zoom Out") { browser?.zoomOut() }
+                .keyboardShortcut("-")
+                .disabled(browser?.canZoomOut != true)
+            Button("Show Everything") { browser?.display(.root) }
+                .keyboardShortcut("0")
+                .disabled(browser?.canZoomOut != true)
+            Divider()
+            Button("Select Enclosing Folder") { browser?.selectParent() }
+                .keyboardShortcut("u")
+                .disabled(browser?.selection == nil || browser?.selection == .root)
+            Divider()
+            // The same shortcut as for "Computer" in Finder.
+            Button("Disks & Folders") { browser?.close() }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(browser?.target == nil)
+        }
+
+        CommandMenu("Item") {
+            item(.quickLook, "y")
+            item(.open, .downArrow, [.command, .shift])
+            item(.showInFinder, "r", [.command, .shift])
+            Divider()
+            item(.copyPath, "c", [.command, .option])
+            item(.rescan, "r", [.command, .option])
+            Divider()
+            item(.moveToTrash, .delete)
+        }
+    }
+
+    private func item(
+        _ action: ItemAction, _ key: KeyEquivalent, _ modifiers: EventModifiers = .command
+    ) -> some View {
+        Button(action.title, systemImage: action.symbol) {
+            // While someone types, Command-Delete is about the text and not about files.
+            if action == .moveToTrash, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                editor.deleteToBeginningOfLine(nil)
+            } else if let browser, let id = browser.selection {
+                browser.perform(action, on: id)
+            }
+        }
+        .keyboardShortcut(key, modifiers: modifiers)
+        .disabled(!isAvailable(action))
+    }
+
+    private func isAvailable(_ action: ItemAction) -> Bool {
+        guard let browser, let id = browser.selection else { return false }
+        return browser.isAvailable(action, for: id)
+    }
+}
+
+/// How the scan is shown. Appears in the toolbar and in the View menu.
+struct ViewOptionsMenu: View {
+    @Bindable var browser: Browser
+
+    var body: some View {
+        Picker("Measure by", selection: $browser.options.metric) {
+            ForEach(SizeMetric.allCases, id: \.self) { Text($0.title) }
+        }
+        .pickerStyle(.inline)
+        Picker("Sort List by", selection: $browser.options.order) {
+            ForEach(ViewOptions.Order.allCases) { Text($0.title) }
+        }
+        Divider()
+        Toggle("Show Package Contents", isOn: $browser.options.opensPackages)
+        Toggle("Show Folder Names in Map", isOn: $browser.options.showsTitles)
+        Divider()
+        // These only exist after scanning a whole volume.
+        Toggle("Show Free Space", isOn: $browser.options.showsFreeSpace)
+            .disabled(browser.target?.volume == nil)
+        Toggle("Show System & Hidden Space", isOn: $browser.options.showsOtherSpace)
+            .disabled(browser.target?.volume == nil)
+    }
+}

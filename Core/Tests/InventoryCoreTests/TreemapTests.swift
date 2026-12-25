@@ -230,6 +230,25 @@ import Testing
         #expect(transition.tiles.allSatisfy { $0.change == .moves && $0.from == $0.to })
     }
 
+    @Test func interruptedTransitionsContinueWhereTilesAre() throws {
+        let tree = FileTree.random(seed: 3)
+        let folder = try #require(tree.children(of: .root).first { tree.children(of: $0).count > 3 })
+        let (outside, inside) = (layout(tree), layout(tree, folder))
+        for (old, new) in [(outside, inside), (inside, outside)] {
+            let first = check(old, new)
+            let stopped = new.stopped(at: 0.25, of: first)
+            // Going back reverses the way of every tile that's still there.
+            let second = check(stopped, old)
+            let onScreen = Dictionary(uniqueKeysWithValues: zip(new.keys, first.tiles[first.staying]))
+            for (index, tile) in second.tiles[second.staying].enumerated() where tile.change == .moves {
+                let before = try #require(onScreen[old.keys[index]])
+                #expect(tile.from == before.from.moved(towards: before.to, by: 0.25))
+            }
+        }
+        // Also when no transition was going on.
+        #expect(outside.stopped(at: 1, of: check(inside, outside)).cells.map(\.rect) == outside.cells.map(\.rect))
+    }
+
     @Test func zoomingInAndOut() throws {
         let tree = FileTree.random(seed: 3)
         let folder = try #require(tree.children(of: .root).first { tree.children(of: $0).count > 3 })

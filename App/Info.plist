@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Folder or Disk</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.folder</string>
+				<string>public.volume</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSAppDataUsageDescription</key>
+	<string>Mac Inventory measures how much space files take up. It doesn’t send anything anywhere, and it only deletes what you tell it to.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Mac Inventory measures how much space files take up. It doesn’t send anything anywhere, and it only deletes what you tell it to.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Mac Inventory measures how much space files take up. It doesn’t send anything anywhere, and it only deletes what you tell it to.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Mac Inventory measures how much space files take up. It doesn’t send anything anywhere, and it only deletes what you tell it to.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Mac Inventory measures how much space files take up. It doesn’t send anything anywhere, and it only deletes what you tell it to.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Mac Inventory measures how much space files take up. It doesn’t send anything anywhere, and it only deletes what you tell it to.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Mac Inventory measures how much space files take up. It doesn’t send anything anywhere, and it only deletes what you tell it to.</string>
+</dict>
+</plist>

@@ -1,6 +1,7 @@
 import Foundation
 
-/// A treemap drawn by the CPU. Used for exporting, for tests, and where no GPU is available.
+/// A treemap drawn by the CPU. The app draws with the GPU. This is for the command line tool, and for checking
+/// that the GPU gets it right.
 public struct TreemapImage: Sendable {
     public let width: Int
     public let height: Int
@@ -15,20 +16,28 @@ public struct TreemapImage: Sendable {
 
         var pixels = [UInt8](repeating: 255, count: width * height * 4)
         pixels.withUnsafeMutableBufferPointer { pixels in
-            func fill(_ rect: TreemapRect, _ color: RGBColor) {
+            func fill(_ rect: TreemapRect, _ color: RGBColor, radius: Float = 0, isStriped: Bool = false) {
+                let bytes = SIMD3(color.red, color.green, color.blue) * 255
                 for y in Int(rect.minY)..<Int(rect.maxY) {
-                    for offset in stride(from: (y * width + Int(rect.minX)) * 4, to: (y * width + Int(rect.maxX)) * 4, by: 4) {
-                        pixels[offset] = UInt8(color.red * 255 + 0.5)
-                        pixels[offset + 1] = UInt8(color.green * 255 + 0.5)
-                        pixels[offset + 2] = UInt8(color.blue * 255 + 0.5)
+                    for x in Int(rect.minX)..<Int(rect.maxX) {
+                        var bytes = bytes
+                        if isStriped, (x + y) / 8 % 2 == 0 { bytes *= TreemapShading.stripeBrightness }
+                        let coverage = Self.coverage(x: Float(x) + 0.5, y: Float(y) + 0.5, rect, radius: radius)
+                        let offset = (y * width + x) * 4
+                        for channel in 0..<3 {
+                            let below = Float(pixels[offset + channel])
+                            pixels[offset + channel] = UInt8(below + (bytes[channel] - below) * coverage + 0.5)
+                        }
                     }
                 }
             }
             fill(TreemapRect(minX: 0, minY: 0, maxX: Float(width), maxY: Float(height)), shading.background)
             for cell in layout.cells {
-                let rect = cell.rect
-                if cell.role == .folder {
-                    if let color = shading.folderColor(cell) { fill(rect, color) }
+                guard let appearance = shading.appearance(of: cell) else { continue }
+                var rect = cell.rect
+                if appearance.style != .cushion {
+                    rect.inset(by: cell.inset)
+                    fill(rect, appearance.color, radius: cell.cornerRadius, isStriped: appearance.style == .striped)
                     continue
                 }
                 let color = colors[Int(cell.tint)]
@@ -50,6 +59,15 @@ public struct TreemapImage: Sendable {
         self.width = width
         self.height = height
         self.pixels = pixels
+    }
+
+    /// How much of a pixel is inside a rounded rectangle.
+    private static func coverage(x: Float, y: Float, _ rect: TreemapRect, radius: Float) -> Float {
+        guard radius > 0 else { return 1 }
+        let dx = abs(x - (rect.minX + rect.maxX) / 2) - rect.width / 2 + radius
+        let dy = abs(y - (rect.minY + rect.maxY) / 2) - rect.height / 2 + radius
+        let outside = (max(dx, 0) * max(dx, 0) + max(dy, 0) * max(dy, 0)).squareRoot()
+        return min(max(0.5 - (outside + min(max(dx, dy), 0) - radius), 0), 1)
     }
 
     static func linear(_ color: RGBColor) -> SIMD3<Float> {
