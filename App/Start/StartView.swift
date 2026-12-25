@@ -5,7 +5,7 @@ struct StartView: View {
     let browser: Browser
 
     @State private var volumes: [Volume] = []
-    @State private var recentFolders: [URL] = []
+    @State private var recentFolders: [(url: URL, name: String)] = []
     @State private var hasFullDiskAccess = true
 
     var body: some View {
@@ -69,17 +69,15 @@ struct StartView: View {
                 .font(.headline)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
-            ForEach(recentFolders, id: \.self) { folder in
+            ForEach(recentFolders, id: \.url) { folder in
                 Button {
-                    browser.open(folder)
+                    browser.open(folder.url)
                 } label: {
                     HStack(spacing: 10) {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: folder.filePath))
-                            .resizable()
-                            .frame(width: 20, height: 20)
-                        Text(FileManager.default.displayName(atPath: folder.filePath))
+                        FileIcon(folder: folder.url, size: 20)
+                        Text(folder.name)
                         Spacer(minLength: 20)
-                        Text((folder.filePath as NSString).abbreviatingWithTildeInPath)
+                        Text((folder.url.filePath as NSString).abbreviatingWithTildeInPath)
                             .foregroundStyle(.secondary)
                             .truncationMode(.middle)
                     }
@@ -98,7 +96,8 @@ struct StartView: View {
     private func refresh() async {
         // A network volume that doesn't answer can make this take a while.
         (volumes, recentFolders, hasFullDiskAccess) = await inBackground {
-            (Volume.mounted(), RecentFolders.all, FullDiskAccess.isGranted)
+            let recent = RecentFolders.all.map { ($0, FileManager.default.displayName(atPath: $0.filePath)) }
+            return (Volume.mounted(), recent, FullDiskAccess.isGranted)
         }
         // Gets this ready before the first scan.
         _ = TreemapNSView.renderer
@@ -111,7 +110,7 @@ private struct VolumeCard: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: volume.url.filePath))
+            Image(nsImage: volume.icon)
                 .resizable()
                 .frame(width: 52, height: 52)
                 .accessibilityHidden(true)

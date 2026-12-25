@@ -48,7 +48,9 @@ struct InfoView: View {
                         let date = Date(timeIntervalSince1970: TimeInterval(node.modified))
                         LabeledContent(
                             node.isDirectory ? "Newest file" : "Modified",
-                            value: date.formatted(date: .abbreviated, time: .shortened))
+                            value: date.formatted(date: .abbreviated, time: .omitted)
+                        )
+                        .help(date.formatted(date: .complete, time: .shortened))
                     }
                 }
             }
@@ -66,6 +68,7 @@ struct InfoView: View {
                     }
                 }
                 .buttonStyle(.borderless)
+                .labelStyle(AlignedLabelStyle())
             }
 
             if id == .root, let duration = browser.scanDuration {

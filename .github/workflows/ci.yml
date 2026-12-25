@@ -35,46 +35,55 @@ jobs:
           swift test --package-path Core -c release -Xswiftc -enable-testing --attachments-path "$PWD/build/attachments" 2>&1 \
             | tee build/core.log \
             | grep -vE "^\[|^◇|passed after|started\.$"
-      - name: Use the app
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          defaults write com.apple.CrashReporter DialogType none
-          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
-          ditto "build/DerivedData/Build/Products/Release/Mac Inventory.app" "/Applications/Mac Inventory.app"
-          mkdir -p build/pictures
-          swift .github/scripts/use-app.swift "/Applications/Mac Inventory.app" "/Users/Shared/Mac Inventory Demo" build/pictures
-          /System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -B4 -A14 "Mac Inventory" | head -40 || true
-          rm -rf "/Applications/Mac Inventory.app"
       - name: Test the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
+          defaults write com.apple.CrashReporter DialogType none
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
           trap 'kill $(jobs -p) 2>/dev/null' EXIT
           clang -fobjc-arc -framework Cocoa -o build/retina-display .github/scripts/retina-display.m
+          swiftc -o build/check-display .github/scripts/check-display.swift
           build/retina-display > build/display.log 2>&1 &
           log stream --level debug --style compact \
             --predicate 'subsystem == "io.github.erfanj.MacInventory"' > build/messages.log 2>&1 &
           # Shows where the time goes during a scan of the whole disk.
           (until pid=$(pgrep -f "Mac Inventory --scan /( |$)"); do sleep 0.3; done
-           sudo sample $pid 45 4 -mayDie -file build/profile.txt > /dev/null) &
+           for n in 01 02 03 04 05 06 07 08 09 10 11 12; do
+             sudo sample $pid 4 5 -mayDie -file build/profile-$n.txt > /dev/null 2>&1 &
+             sleep 3
+           done; wait) &
           sleep 4; cat build/display.log
-          xcodebuild test-without-building $XCODE -resultBundlePath build/ui.xcresult 2>&1 | tee build/ui.log \
-            | grep -E "error: |^Test Case .*(passed|failed|skipped)|^\*\* "
+          pmset -g custom; build/check-display
+          sed -i '' 's/<TestAction/<TestAction systemAttachmentLifetime = "keepAlways"/' \
+            MacInventory.xcodeproj/xcshareddata/xcschemes/MacInventory.xcscheme
+          run() {
+            xcodebuild test-without-building $XCODE "$@" 2>&1 | tee -a build/ui.log \
+              | grep -E "error: |^Test Case .*(passed|failed|skipped)|^\*\* "
+          }
+          status=0
+          echo "== The way this Mac is set up"
+          run -resultBundlePath build/ui-1.xcresult \
+            -only-testing:MacInventoryUITests/MacInventoryUITests/testScanningTheWholeDisk || status=1
+          echo "== With motion"
+          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write \
+            ~/Library/Preferences/com.apple.universalaccess reduceMotion -bool false || true
+          defaults write com.apple.Accessibility ReduceMotionEnabled -int 0 || true
+          build/check-display
+          run -resultBundlePath build/ui-2.xcresult || status=1
+          pmset -g log | grep -iE "display is turned|user is active|UserIsActive" | tail -40 > build/display-power.log || true
+          cat build/display-power.log | tail -15
+          exit $status
       - name: Collect screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          python3 .github/scripts/collect-attachments.py build/ui.xcresult build/screenshots
-          cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots/ 2>/dev/null || true
+          for n in 1 2; do python3 .github/scripts/collect-attachments.py build/ui-$n.xcresult build/screenshots-$n; done
+          cp ~/Library/Logs/DiagnosticReports/Mac*Inventory* build/screenshots-2/ 2>/dev/null || true
       - name: Measure scan speed
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[measure]') }}
         run: |
-          swift build --package-path Core -c release --product inventory 2>&1 | tail -1
-          swiftc -O -o build/measure-enumerator .github/scripts/measure-enumerator.swift
-          scan="Core/.build/release/inventory /Applications"
-          $scan > /dev/null  # From here on, everything is in the system's cache, for all of them.
-          for threads in 5 1; do echo "== $threads threads"; $scan --threads $threads --runs 3 | sed -n 2,4p; done
-          echo "== du"; time du -skx /Applications
-          echo "== FileManager, like the original"; build/measure-enumerator /Applications
+          Scripts/compare-speed.sh /Applications/Xcode_27.1.app
+          sysctl kern.maxvnodes hw.memsize
           sw_vers; sysctl -n machdep.cpu.brand_string hw.perflevel0.physicalcpu
       - name: Look for data races
         if: ${{ !cancelled() && contains(github.event.head_commit.message, '[races]') }}
@@ -90,8 +99,8 @@ jobs:
         with:
           name: results
           path: |
-            build/screenshots
-            build/pictures
+            build/screenshots-1
+            build/screenshots-2
             build/attachments
             build/*.log
             build/*.txt

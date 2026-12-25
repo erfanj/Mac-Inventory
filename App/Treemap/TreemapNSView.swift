@@ -73,6 +73,8 @@ final class TreemapNSView: NSView {
             addSubview(view)
         }
         layerContentsRedrawPolicy = .onSetNeedsDisplay
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(drawAgain), name: NSWorkspace.screensDidWakeNotification, object: nil)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityIdentifier("map")
@@ -139,12 +141,19 @@ final class TreemapNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
-            stopAnimation()
-        } else {
-            needsLayout = true
-            needsDisplay = true
-        }
+        let visibility = NSWindow.didChangeOcclusionStateNotification
+        NotificationCenter.default.removeObserver(self, name: visibility, object: nil)
+        guard let window else { return stopAnimation() }
+        NotificationCenter.default.addObserver(self, selector: #selector(drawAgain), name: visibility, object: window)
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    /// What was drawn while the window couldn't be seen, for example because the display was asleep, may never appear.
+    @objc private func drawAgain(_ notification: Notification) {
+        Self.logger.debug(
+            "TEMP \(notification.name.rawValue, privacy: .public), visible: \(self.window?.occlusionState.contains(.visible) == true)")
+        needsDisplay = true
     }
 
     /// Lays out the current content and moves everything from where it is now to where it belongs.
@@ -182,6 +191,7 @@ final class TreemapNSView: NSView {
         } else {
             stopAnimation()
             needsDisplay = true
+            startTimer()  // TEMP
         }
 
         withoutImplicitAnimations {
@@ -189,7 +199,8 @@ final class TreemapNSView: NSView {
             canvas.content.contentsScale = scale
             canvas.content.drawableSize = CGSize(width: width, height: height)
             labels.update(
-                from: old.layout, to: new.layout, transition: transition, content: content, isDark: isDark, scale: scale)
+                from: old.layout, to: new.layout, transition: transition, emphasis: new.emphasis, content: content,
+                isDark: isDark, scale: scale)
             chooseSelectedTile()
             hoverMarker.hide()
             placeOverlay()
@@ -264,7 +275,10 @@ final class TreemapNSView: NSView {
     /// Called whenever the display is about to show something new.
     @objc private func prepareNextFrame(_ timer: CADisplayLink) {
         needsDisplay = true
-        guard let animation else { return stopTimer() }
+        guard let animation else {
+            Self.logger.debug("TEMP refresh, next frame in \((timer.targetTimestamp - CACurrentMediaTime()) * 1000) ms")
+            return stopTimer()
+        }
         // Getting here can take a while after a big change. Nothing of the transition should be skipped then.
         let start = animation.start ?? CACurrentMediaTime()
         self.animation?.start = start

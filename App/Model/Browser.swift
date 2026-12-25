@@ -97,7 +97,7 @@ final class Browser {
         let target = Target(url: url)
         self.target = target
         if target.volume == nil { RecentFolders.add(url) }
-        startScan(of: url.filePath, showsPreviews: true) { [self] result in
+        startScan(showsPreviews: true) { [self] result in
             issues = result.issues
             scanDuration = result.duration
             replaceTree(with: result.tree)
@@ -106,9 +106,9 @@ final class Browser {
 
     /// Scans everything again. What's on screen stays there until the new scan is done.
     func rescan() {
-        guard let tree, canRescan else { return }
-        startScan(of: tree.rootPath) { [self] result in
-            guard let tree = self.tree else { return }
+        guard canRescan else { return }
+        startScan { [self] result in
+            guard let tree else { return }
             let displayedPath = tree.path(of: displayed)
             let selectedPath = selection.map(tree.path)
             issues = result.issues
@@ -137,7 +137,7 @@ final class Browser {
             scanRevision += 1
             displayed = self.tree?.node(atPath: displayedPath) ?? id
             (past, future) = ([], [])
-            treeChanged()
+            treeWasEdited()
             select(selectedPath.flatMap { self.tree?.node(atPath: $0) })
         }
     }
@@ -166,10 +166,12 @@ final class Browser {
         replaceTree(with: nil)
     }
 
+    /// - Parameter folder: The path of a folder to scan. Nil stands for everything.
     private func startScan(
-        of path: String, showsPreviews: Bool = false, completion: @escaping @MainActor (ScanResult) -> Void
+        of folder: String? = nil, showsPreviews: Bool = false, completion: @escaping @MainActor (ScanResult) -> Void
     ) {
         guard let target else { return }
+        let path = folder ?? target.url.filePath
         let scanner = DiskScanner(path: path)
         progress = ScanProgress()
         isScanning = true
@@ -177,13 +179,21 @@ final class Browser {
             let updates = Task { await follow(scanner, showsPreviews: showsPreviews) }
             defer { updates.cancel() }
             do {
-                let result = try await scanner.run()
-                var volume: Volume?
-                if target.volume != nil { volume = await inBackground { Volume(url: target.url) } }
+                var result = try await scanner.run()
+                var volume = target.volume
+                if let before = volume {
+                    (result, volume) = await inBackground { [result] in
+                        // How much is free may have changed. Noting that in the tree makes a copy of it.
+                        var result = result
+                        let now = Volume(url: before.url) ?? before
+                        if folder == nil { result.tree.setSpace(of: now) }
+                        return (result, now)
+                    }
+                }
                 guard !Task.isCancelled else { return }
                 updates.cancel()
                 isScanning = false
-                if let volume { self.target?.volume = volume }
+                self.target?.volume = volume
                 completion(result)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -236,12 +246,12 @@ final class Browser {
         treeChanged()
     }
 
+    private func treeWasEdited() {
+        if let volume = target?.volume { tree?.setSpace(of: volume) }
+        treeChanged()
+    }
+
     private func treeChanged() {
-        if let volume = target?.volume, let tree, !isPreview {
-            // Whatever is used but wasn't found belongs to other volumes on the same disk, to snapshots, or to
-            // folders that can't be read.
-            self.tree?.setVolumeSpace(free: volume.free, other: volume.capacity - volume.free - tree[.root].allocated)
-        }
         revision += 1
         updateStatistics()
         updateSearch()
@@ -255,13 +265,13 @@ final class Browser {
         future.removeAll { tree.isInside($0, id) }
         if let selection, tree.isInside(selection, id) { self.selection = nil }
         hover.item = nil
-        treeChanged()
+        treeWasEdited()
         return removal
     }
 
     func returnToTree(_ removal: FileTree.Removal) {
         tree?.restore(removal)
-        treeChanged()
+        treeWasEdited()
         select(removal.id)
     }
 
@@ -374,6 +384,14 @@ final class Browser {
             self.matches = matches
             searchRevision += 1
         }
+    }
+}
+
+extension FileTree {
+    /// Whatever is used but wasn't found belongs to other volumes on the same disk, to snapshots, or to folders that
+    /// can't be read.
+    fileprivate mutating func setSpace(of volume: Volume) {
+        setVolumeSpace(free: volume.free, other: volume.capacity - volume.free - self[.root].allocated)
     }
 }
 

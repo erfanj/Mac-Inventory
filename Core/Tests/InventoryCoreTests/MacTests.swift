@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import Metal
 import Testing
+import UniformTypeIdentifiers
 
 @testable import InventoryCore
 
@@ -74,6 +75,28 @@ struct RendererTests {
             #expect(changed > 30_000)
             expect(draw(from: old, to: new, progress: 1), toShow: new)
         }
+    }
+}
+
+@Suite struct PackageTests {
+    @Test func packagesAreTheSameAsInFinder() throws {
+        let folder = try TemporaryFolder()
+        let extensions = [
+            "app", "bundle", "kext", "pkg", "plugin", "rtfd", "sparsebundle", "xcodeproj",
+            "framework", "js", "lproj", "photos", "txt",
+        ]
+        for name in extensions { try folder.makeFolder("Thing.\(name)") }
+        let tree = try DiskScanner(path: folder.path).runBlocking().tree
+        for name in extensions {
+            let url = URL(filePath: folder.absolute("Thing.\(name)"), directoryHint: .isDirectory)
+            let isPackage = try url.resourceValues(forKeys: [.isPackageKey]).isPackage
+            #expect(tree[try tree.id("Thing.\(name)")].flags.contains(.package) == isPackage, "\(name)")
+        }
+    }
+
+    @Test func typesThatOnlyPackagesHaveAreKnown() {
+        let app = KindCatalog.kind(id: 16, fileExtension: "app")
+        #expect(app.name == UTType.applicationBundle.localizedDescription?.localizedCapitalized)
     }
 }
 

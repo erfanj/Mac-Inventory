@@ -266,6 +266,7 @@ private final class FileCell: NSTableCellView {
     private let bar = NSView()
     private var share: CGFloat = 0
     private var category: FileCategory?
+    private var loading: Task<Void, Never>?
 
     /// Whether the map currently shows this folder.
     var isDisplayed = false {
@@ -294,7 +295,7 @@ private final class FileCell: NSTableCellView {
     func show(_ id: NodeID, in tree: FileTree, metric: SizeMetric) {
         let node = tree[id]
         let bytes = node.size(metric)
-        icon.image = FileIcons.icon(for: id, in: tree)
+        showIcon(for: id, in: tree)
         name.stringValue = tree.name(of: id)
         size.stringValue = bytes.asFileSize
         let whole = tree.parent(of: id).map { tree[$0].size(metric) } ?? 0
@@ -303,6 +304,18 @@ private final class FileCell: NSTableCellView {
         category = node.isDirectory && !node.flags.contains(.package) ? nil : tree.kind(of: id).category
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func showIcon(for id: NodeID, in tree: FileTree) {
+        let (image, path) = FileIcons.icon(for: id, in: tree)
+        icon.image = image
+        loading?.cancel()
+        loading = path.map { path in
+            Task { [weak self] in
+                guard let image = await FileIcons.loadIcon(forFile: path), !Task.isCancelled else { return }
+                self?.icon.image = image
+            }
+        }
     }
 
     override func layout() {

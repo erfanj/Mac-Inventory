@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds "Mac Inventory.app" and puts it into the "build" folder. Needs Xcode 26 or later.
+# Builds "Mac Inventory.app" and puts it into the "build" folder. Needs Xcode 27.
 #
 #     Scripts/build-app.sh              Build for this Mac.
 #     Scripts/build-app.sh --universal  Build for Apple silicon and Intel.

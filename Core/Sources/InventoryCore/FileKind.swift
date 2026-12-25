@@ -49,19 +49,26 @@ enum KindCatalog {
         var isPackage = packages.contains(fileExtension)
 
         #if canImport(UniformTypeIdentifiers)
-        // The system knows localized names, and types that installed apps have declared.
-        if let type = UTType(filenameExtension: fileExtension), !type.isDynamic {
+        // The system knows localized names, and types that installed apps have declared. An extension can stand for files
+        // as well as for packages, such as "pages".
+        let package = type(for: fileExtension, conformingTo: .package)
+        if let type = type(for: fileExtension, conformingTo: .data) ?? package {
             if let description = type.localizedDescription, !description.isEmpty {
                 name = description.prefix(1).uppercased() + description.dropFirst()
             }
             if known == nil { category = self.category(of: type) }
-            if !isPackage { isPackage = type.conforms(to: .package) }
         }
+        isPackage = isPackage || package != nil
         #endif
         return FileKind(id: id, fileExtension: fileExtension, name: name, category: category, isPackage: isPackage)
     }
 
     #if canImport(UniformTypeIdentifiers)
+    /// Nil if neither the system nor an app has declared one.
+    private static func type(for fileExtension: String, conformingTo supertype: UTType) -> UTType? {
+        UTType(filenameExtension: fileExtension, conformingTo: supertype).flatMap { $0.isDynamic ? nil : $0 }
+    }
+
     private static func category(of type: UTType) -> FileCategory {
         let rules: [(UTType, FileCategory)] = [
             (.movie, .video), (.video, .video), (.image, .images), (.audio, .audio),
@@ -77,7 +84,7 @@ enum KindCatalog {
     #endif
 
     private static let packages: Set<String> = [
-        "app", "appex", "band", "bundle", "component", "dsym", "framework", "fcpbundle", "imovielibrary",
+        "app", "appex", "band", "bundle", "component", "dsym", "fcpbundle", "imovielibrary",
         "kext", "key", "logicx", "mdimporter", "musiclibrary", "numbers", "pages", "pkg", "playground",
         "photoslibrary", "plugin", "prefpane", "qlgenerator", "rtfd", "saver", "sparsebundle", "tvlibrary",
         "utm", "vst", "vst3", "workflow", "xcarchive", "xcodeproj", "xcworkspace", "xpc",

@@ -1,5 +1,6 @@
 #if canImport(Metal)
 import Foundation
+import IOSurface
 import Metal
 import OSLog
 import QuartzCore
@@ -111,9 +112,14 @@ public final class TreemapRenderer {
     /// - Parameter progress: How far the transition is, from 0 to 1.
     /// - Returns: Whether it worked. It doesn't if all of the layer's buffers are still in use.
     public func draw(_ scene: Scene, progress: Float, scale: Float, in layer: CAMetalLayer) -> Bool {
+        let start = CACurrentMediaTime()  // TEMP
         guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return false }
+        let surface = drawable.texture.iosurface.map { (IOSurfaceGetID($0), IOSurfaceIsInUse($0)) } ?? (0, false)
+        let wait = CACurrentMediaTime() - start
         encode(scene, progress: progress, scale: scale, to: drawable.texture, with: commands)
         commands.addCompletedHandler { @Sendable commands in
+            let time = CACurrentMediaTime() - start
+            logger.debug("TEMP surface \(surface.0), in use: \(surface.1), waited \(wait * 1000) ms, done after \(time * 1000) ms")
             guard let error = commands.error else { return }
             logger.error("The GPU couldn't draw the map: \(error.localizedDescription, privacy: .public)")
         }

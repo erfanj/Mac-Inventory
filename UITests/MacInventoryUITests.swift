@@ -41,8 +41,10 @@ final class MacInventoryUITests: XCTestCase {
     }
 
     /// Red, green, blue and alpha of each pixel, from 0 to 255.
+    @MainActor
     private func pixels(of screenshot: XCUIScreenshot) throws -> [UInt8] {
-        let image = try XCTUnwrap(screenshot.image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let picture = screenshot.image
+        let image = try XCTUnwrap(picture.cgImage(forProposedRect: nil, context: nil, hints: nil))
         var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
         try pixels.withUnsafeMutableBytes { bytes in
             let context = CGContext(
@@ -55,6 +57,7 @@ final class MacInventoryUITests: XCTestCase {
     }
 
     /// The share of pixels that clearly differ, from 0 to 1.
+    @MainActor
     private func difference(between a: XCUIScreenshot, and b: XCUIScreenshot) throws -> Double {
         let (a, b) = (try pixels(of: a), try pixels(of: b))
         guard a.count == b.count else { return 1 }
@@ -69,6 +72,18 @@ final class MacInventoryUITests: XCTestCase {
         // The title that apps like VoiceOver get to see includes the subtitle.
         let window = app.windows.matching(NSPredicate(format: "title BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 5), "The window should be called \(title)")
+    }
+
+    /// Drags the right edge of a window.
+    @MainActor
+    private func resize(_ window: XCUIElement, toWidth width: CGFloat) {
+        let (before, middle) = (window.frame.width, window.frame.height / 2)
+        let left = window.coordinate(withNormalizedOffset: .zero)
+        // How far from the edge that's possible depends on the version of macOS.
+        for distance in [-1.0, 0, 1, 2, -2] where window.frame.width == before {
+            left.withOffset(CGVector(dx: before + distance, dy: middle))
+                .click(forDuration: 0.2, thenDragTo: left.withOffset(CGVector(dx: width, dy: middle)))
+        }
     }
 
     // MARK: Tests
@@ -171,9 +186,14 @@ final class MacInventoryUITests: XCTestCase {
         confirm.click()
         XCTAssertTrue(tile.waitForNonExistence(timeout: 5))
         XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+        // Selecting the file has opened its folder in the list. It's still open.
+        let files = app.outlines["files"]
+        XCTAssertFalse(files.staticTexts["Installer.dmg"].exists)
+        XCTAssertTrue(files.staticTexts["Dataset.csv"].exists)
 
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertTrue(files.staticTexts["Installer.dmg"].exists)
         XCTAssertTrue(FileManager.default.fileExists(atPath: path))
     }
 
@@ -186,10 +206,8 @@ final class MacInventoryUITests: XCTestCase {
         let picker = app.radioGroups["inspectorTabs"]
         XCTAssertTrue(picker.exists)
 
-        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-        let before = window.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: window.frame.width, dy: window.frame.height / 2))
-        edge.press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
+        let width = window.frame.width
+        resize(window, toWidth: 300)
         XCTAssertLessThan(window.frame.width, 900)
         XCTAssertTrue(map.exists)
         keepScreenshot(of: app, "narrow")
@@ -206,7 +224,8 @@ final class MacInventoryUITests: XCTestCase {
         XCTAssertTrue(map.buttons["Holiday in Norway.mov"].waitForExistence(timeout: 10))
         XCTAssertLessThan(window.frame.width, 900)
         // The next test starts with the size that this one leaves behind.
-        edge.press(forDuration: 0.2, thenDragTo: before)
+        resize(window, toWidth: width)
+        XCTAssertGreaterThan(window.frame.width, 900)
         keepScreenshot(of: app, "wide again")
     }
 
@@ -227,10 +246,11 @@ final class MacInventoryUITests: XCTestCase {
             app.menuBars.menuItems["Show Folder Names in Map"].click()
             Thread.sleep(forTimeInterval: 0.7)
         }
-        XCTAssertLessThan(try difference(between: picture, and: map.screenshot()), 0.001)
+        let change = try difference(between: picture, and: map.screenshot())
 
         app.menuBars.menuItems["Show System & Hidden Space"].click()
         app.menuBars.menuItems["Show Free Space"].click()
         keepScreenshot(of: app, "disk with free space")
+        XCTAssertLessThan(change, 0.001)
     }
 }

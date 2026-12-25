@@ -38,6 +38,18 @@ private struct HoverBackground: ViewModifier {
     }
 }
 
+/// Lines up the titles of labels below each other, although their icons aren't equally wide.
+struct AlignedLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            configuration.title
+        }
+    }
+}
+
 extension Color {
     init(_ color: SRGBColor) {
         self.init(.sRGB, red: Double(color.red), green: Double(color.green), blue: Double(color.blue))

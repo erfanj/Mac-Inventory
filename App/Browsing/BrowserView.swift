@@ -135,9 +135,7 @@ private struct Sidebar: View {
                 browser.display(.root)
             } label: {
                 HStack(spacing: 10) {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: target.url.filePath))
-                        .resizable()
-                        .frame(width: 32, height: 32)
+                    FileIcon(folder: target.url, size: 32)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(target.name)
                             .font(.headline)

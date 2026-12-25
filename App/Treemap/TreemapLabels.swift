@@ -21,9 +21,10 @@ final class TreemapLabels {
         leaving = []
     }
 
+    /// - Parameter emphasis: For each cell, 0 if it's dimmed. Empty if none are.
     func update(
-        from old: TreemapLayout, to new: TreemapLayout, transition: TreemapTransition, content: TreemapNSView.Content,
-        isDark: Bool, scale: CGFloat
+        from old: TreemapLayout, to new: TreemapLayout, transition: TreemapTransition, emphasis: [Float],
+        content: TreemapNSView.Content, isDark: Bool, scale: CGFloat
     ) {
         finishTransition()
         var previous = labels
@@ -38,10 +39,13 @@ final class TreemapLabels {
             let label = existing ?? Label()
             if existing == nil { layer.addSublayer(label.layer) }
             labels[new.keys[position]] = label
+            let isDimmed = !emphasis.isEmpty && emphasis[position] == 0
             label.show(
                 name: content.tree.name(of: cell.node),
                 size: content.tree[cell.node].size(content.options.metric).asFileSize,
-                style: isTitle ? .title(isDark: isDark) : style(of: cell, in: content.tree, isDark: isDark),
+                style: isTitle
+                    ? .title(isDark: isDark)
+                    : isDimmed ? .dimmed(isDark: isDark) : style(of: cell, in: content.tree, isDark: isDark),
                 width: frame.width, scale: scale)
             label.move(from: CGRect(tile.from, scale: scale), to: frame, change: existing == nil ? .appears : .moves)
         }
@@ -82,9 +86,13 @@ private final class Label {
         var isTitle = false
         var white: CGFloat
         var hasShadow = false
+        /// How strong the name and the size are.
+        var alpha: (name: CGFloat, size: CGFloat) = (0.9, 0.75)
 
-        static func title(isDark: Bool) -> Style { Style(isTitle: true, white: isDark ? 1 : 0) }
+        static func title(isDark: Bool) -> Style { Style(isTitle: true, white: isDark ? 1 : 0, alpha: (0.9, 0.6)) }
         static func plain(isDark: Bool) -> Style { Style(white: isDark ? 1 : 0) }
+        /// Dimmed tiles almost have the colour of the background, whatever colour they had before.
+        static func dimmed(isDark: Bool) -> Style { Style(white: isDark ? 1 : 0, alpha: (0.55, 0.45)) }
 
         /// White looks best on strong colours. On light ones, it would be hard to read.
         static func onColor(_ color: SRGBColor) -> Style {
@@ -113,10 +121,10 @@ private final class Label {
     func show(name nameText: String, size sizeText: String, style: Style, width: CGFloat, scale: CGFloat) {
         isTitle = style.isTitle
         name.show(
-            nameText, font: isTitle ? Self.titleFont : Self.nameFont, white: style.white, alpha: 0.9,
+            nameText, font: isTitle ? Self.titleFont : Self.nameFont, white: style.white, alpha: style.alpha.name,
             hasShadow: style.hasShadow, scale: scale)
         size.show(
-            sizeText, font: Self.sizeFont, white: style.white, alpha: isTitle ? 0.6 : 0.75, hasShadow: style.hasShadow,
+            sizeText, font: Self.sizeFont, white: style.white, alpha: style.alpha.size, hasShadow: style.hasShadow,
             scale: scale)
         let room = isTitle ? width - 18 : width - 12
         let roomForName = isTitle ? room - size.naturalSize.width - 10 : room
@@ -157,6 +165,8 @@ private final class TextLayer: CALayer {
         var text: String
         var font: NSFont
         var white: CGFloat
+        var alpha: CGFloat
+        var hasShadow: Bool
         var scale: CGFloat
     }
 
@@ -174,7 +184,7 @@ private final class TextLayer: CALayer {
     }
 
     func show(_ string: String, font: NSFont, white: CGFloat, alpha: CGFloat, hasShadow: Bool, scale: CGFloat) {
-        let new = Content(text: string, font: font, white: white, scale: scale)
+        let new = Content(text: string, font: font, white: white, alpha: alpha, hasShadow: hasShadow, scale: scale)
         guard new != content else { return }
         content = new
         contentsScale = scale
