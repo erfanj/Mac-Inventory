@@ -216,10 +216,7 @@ final class TreemapNSView: NSView {
             Self.logger.debug("All buffers are in use, so the next frame has to wait")
             return startTimer()
         }
-        let start = CACurrentMediaTime()  // TEMP
         renderer.draw(scene, progress: Float(progress), scale: Float(scale), into: texture)
-        let time = (CACurrentMediaTime() - start) * 1000  // TEMP
-        if time > 20 { Self.logger.debug("TEMP the GPU needed \(time) ms") }  // TEMP
         withoutImplicitAnimations {
             canvas.content.contents = texture.iosurface
             frameCount += 1
