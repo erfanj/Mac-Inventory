@@ -102,6 +102,19 @@ final class MacInventoryUITests: XCTestCase {
     }
 
     @MainActor
+    func testAboutPanel() {
+        let app = launch()
+        app.menuBars.menuItems["About Mac Inventory"].click()
+        // Only the version, without the number of the build after it.
+        let version = app.staticTexts.matching(NSPredicate(format: "value MATCHES %@", "Version [0-9.]+")).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.links["@erfanj"].exists)
+        let credits = NSPredicate(format: "value CONTAINS %@", "The Basics Well Made Series")
+        XCTAssertTrue(app.textViews.matching(credits).firstMatch.exists)
+        keepScreenshot(of: app, "about")
+    }
+
+    @MainActor
     func testExploring() {
         let app = launchWithDemoFolder()
         let map = app.groups["map"]
