@@ -47,7 +47,8 @@ function showPath(cell) {
 
 function show(state, duration) {
   map.show(state, duration);
-  showPath();
+  // Without WebGL, there's only a picture, which always shows everything.
+  if (map.renderer) showPath();
 }
 
 /** Goes into a folder or back out of it. */
@@ -185,7 +186,7 @@ const isScanning = () => scan !== null;
 /** Plays what the app shows while it's reading a disk, in the app's own rhythm. It takes as long as in the table. */
 function startScan() {
   stopScan();
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return show({ folder: sample });
+  if (!map.renderer || matchMedia('(prefers-reduced-motion: reduce)').matches) return show({ folder: sample });
   let time = 0;
   const step = () => {
     time += 0.3 / 1.1;
@@ -211,7 +212,7 @@ function stopScan() {
   measure(sample, isThere);
 }
 
-document.querySelector('#scan').append(button('Scan again', startScan));
+if (map.renderer) document.querySelector('#scan').append(button('Scan again', startScan));
 
 // What the map shows next to each part of the text
 
