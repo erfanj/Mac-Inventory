@@ -1,0 +1,56 @@
+name: Temporary
+
+on:
+  push:
+    branches: ["claude/**"]
+
+concurrency:
+  group: temporary-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  app:
+    name: Build the app
+    runs-on: xcode-27
+    timeout-minutes: 15
+    outputs:
+      app: ${{ steps.app.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          Scripts/build-app.sh
+          ditto -c -k --keepParent "build/Mac Inventory.app" "build/Mac Inventory.zip"
+      - id: app
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/Mac Inventory.zip
+          archive: false
+          retention-days: 3
+
+  about:
+    name: About panel on ${{ matrix.system }}
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          TOKEN: ${{ github.token }}
+          URL: ${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/${{ needs.app.outputs.app }}/zip
+        run: |
+          curl -sSfL -H "Authorization: Bearer $TOKEN" -o "$RUNNER_TEMP/app.zip" "$URL"
+          .github/scripts/about.sh "$RUNNER_TEMP/app.zip"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: about-${{ matrix.system }}
+          path: build/about
+          retention-days: 3
