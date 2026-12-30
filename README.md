@@ -52,8 +52,8 @@ You need a Mac with Apple silicon and macOS 15 or later (tested on 15.8, 26.7 an
 1. [Download the disk image](https://github.com/erfanj/Mac-Inventory/releases/latest), open it, and drag **Mac Inventory**
    into **Applications**.
 2. Open the app. It isn't notarized by Apple yet, so macOS stops it the first time. Click **Done**.
-3. In **System Settings › Privacy & Security**, scroll down to the message about Mac Inventory, click **Open Anyway** and
-   confirm. After that, it opens like any other app.
+3. In **System Settings › Privacy & Security**, scroll down to the message about Mac Inventory and click **Open Anyway**.
+   Click it once more when macOS asks, then enter your password. After that, the app opens like any other.
 
 ### Build it yourself
 

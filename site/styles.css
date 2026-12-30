@@ -203,12 +203,13 @@ input:focus { border-bottom-width: 2px; }
 /* Everything else that belongs to it */
 
 .item { display: grid; grid-template-columns: var(--columns); margin-top: 6px; }
-.item .picture { display: grid; place-items: center; min-height: min(84svh, 54vw); padding: 48px 24px; background: var(--field); }
+.item .picture { display: grid; place-items: center; min-height: min(84svh, 54vw); padding: 48px 24px; overflow: hidden; background: var(--field); }
 .item .text { display: grid; align-content: center; gap: 18px; padding: 56px var(--margin); }
 .item h2 { margin-bottom: 4px; }
 .item ul { list-style: none; border-top: 1px solid var(--line); }
 .item ul li { padding: 11px 0; border-bottom: 1px solid var(--line); }
 .item ol { display: grid; gap: 10px; padding-left: 1.25em; }
+.item .note a { white-space: nowrap; }
 .item .download { margin-top: 8px; }
 
 /* A label like the ones inside of clothes, held by four stitches */
@@ -224,7 +225,7 @@ input:focus { border-bottom-width: 2px; }
   text-align: center;
 }
 .woven p:first-child { font-size: 24px; font-weight: 500; letter-spacing: -0.03em; }
-.woven .size { font-size: 76px; font-weight: 500; line-height: 1; letter-spacing: -0.045em; }
+.woven .size { font-size: min(76px, 19vw); font-weight: 500; line-height: 1; letter-spacing: -0.045em; }
 .woven::before, .woven::after {
   content: "";
   position: absolute;
@@ -256,8 +257,8 @@ footer p { padding: 32px var(--margin) 40px; }
   .item .picture { min-height: 0; padding: 72px 24px; }
   .item .text { padding-bottom: 72px; }
   .captions { row-gap: 40px; }
-  footer { grid-template-columns: auto auto; justify-content: space-between; font-size: 15px; }
-  footer p { padding: 28px var(--margin); }
+  footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding: 28px var(--margin); font-size: 15px; }
+  footer p { padding: 0; }
 
   /* Here, the tab hangs from the lower edge of the map. */
   .tab, .series span:first-child { display: none; }
