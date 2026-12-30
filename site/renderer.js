@@ -91,12 +91,12 @@ const attributes = 7;
 const changes = { moves: 0, appears: 1, leaves: 2 };
 
 export class Renderer {
-  /** @returns null if there's no WebGL 2, or if no canvas ever appears on the screen, like in Safari on virtual Macs. */
+  /** @returns null if there's no WebGL 2, or if nothing it draws gets to the screen. */
   static make(canvas, kinds) {
-    const isBroken = document.createElement('canvas').toDataURL() === 'data:,';
-    const options = { alpha: false, antialias: false, powerPreference: 'low-power' };
-    const gl = isBroken ? null : canvas.getContext('webgl2', options);
-    return gl && new Renderer(canvas, gl, kinds);
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' });
+    // In Safari on virtual Macs, WebGL seems to work but stays invisible. This is how to tell.
+    const isVisible = gl && canvas.toDataURL() !== 'data:,';
+    return isVisible ? new Renderer(canvas, gl, kinds) : null;
   }
 
   constructor(canvas, gl, kinds) {

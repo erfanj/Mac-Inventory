@@ -59,24 +59,33 @@ try {
   await goTo('http://localhost:8123/'); await wait(2000); photo('start');
   console.log('window', JSON.stringify(await run('return [innerWidth, innerHeight, devicePixelRatio, document.documentElement.clientWidth]')),
     'map', JSON.stringify(await run('return [...document.querySelector("#map").children].map((child) => child.tagName + " " + (child.querySelector("img")?.currentSrc ?? ""))')));
-  for (const step of ['colours', 'inside', 'speed']) { await scrollTo(step); await wait(900); photo(step); }
+  for (const step of ['colours', 'inside', 'speed']) { await scrollTo(step); await wait(1600); photo(step); }
 
   // What WebGL draws, straight from Safari, even if it never gets to the screen.
   await goTo('http://localhost:8126/');
   await run(`const draw = WebGL2RenderingContext.prototype.drawArraysInstanced;
-    window.frames = 0; window.errors = [];
+    window.errors = [];
     WebGL2RenderingContext.prototype.drawArraysInstanced = function (...all) {
       draw.apply(this, all);
+      if (!window.wanted) return;
       const { width, height } = this.canvas;
-      if (window.pixels?.length !== width * height * 4) window.pixels = new Uint8Array(width * height * 4);
+      window.pixels = new Uint8Array(width * height * 4);
       this.readPixels(0, 0, width, height, this.RGBA, this.UNSIGNED_BYTE, window.pixels);
-      window.size = [width, height]; window.frames++; const error = this.getError(); if (error) window.errors.push(error);
-    };`);
+      window.size = [width, height]; const error = this.getError(); if (error) window.errors.push(error);
+    };
+    const map = document.querySelector('#map');
+    window.points = [map.clientWidth, map.clientHeight];`);
   await wait(2500);
   for (const step of ['everything', 'size', 'colours', 'inside', 'name', 'returns']) {
     if (step !== 'everything') { await scrollTo(step); await wait(1500); }
+    // The map draws again when its size changes. First a little smaller, then as before.
+    for (const less of [1, 0]) {
+      await run('window.wanted = true; document.querySelector("#map").style.setProperty("height", `${window.points[1] - arguments[0]}px`, "important")', less);
+      await wait(700);
+    }
+    await run('window.wanted = false');
     const done = new Promise((resolve) => { arrived = resolve; });
-    console.log(look, step, JSON.stringify(await run('fetch(`http://localhost:8125/${arguments[0]}/${window.size.join("/")}`, { method: "POST", mode: "no-cors", body: window.pixels }); return [window.size, window.frames, window.errors]', step)));
+    console.log(look, step, JSON.stringify(await run('fetch(`http://localhost:8125/${arguments[0]}/${window.size.join("/")}`, { method: "POST", mode: "no-cors", body: window.pixels }); return [window.points, window.size, window.errors]', step)));
     await Promise.race([done, wait(8000)]);
   }
 } finally {
