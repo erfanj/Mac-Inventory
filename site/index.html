@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mac Inventory: everything on your Mac, drawn to size</title>
+<meta name="description" content="Mac Inventory shows a disk or folder as a map in which every file is as large as the space it takes up. A free app for Macs with Apple silicon.">
+<link rel="canonical" href="https://erfanj.github.io/mac-inventory/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://erfanj.github.io/mac-inventory/">
+<meta property="og:site_name" content="The Basics Well Made Series">
+<meta property="og:title" content="Mac Inventory">
+<meta property="og:description" content="Everything on your Mac, drawn to size.">
+<meta property="og:image" content="https://erfanj.github.io/mac-inventory/assets/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A map of coloured tiles, each as large as the file it stands for">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f4f4f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1b1d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/icon-64.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/icon-touch.png">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<main>
+
+<!-- The map stays in place on the left and shows what the text on the right is about. See main.js. -->
+<div class="tour">
+  <div class="story">
+
+    <section class="step hero" data-step="everything">
+      <p class="series"><span>The Basics Well Made Series</span> <span>Made by <a href="https://github.com/erfanj" rel="me">@erfanj</a></span></p>
+      <div>
+        <img class="icon" src="assets/icon-256.png" width="96" height="96" alt="">
+        <h1>Mac Inventory</h1>
+        <p class="lead">Everything on your Mac, drawn to size.</p>
+        <a class="download" href="https://github.com/erfanj/Mac-Inventory/releases/download/v1.0/Mac-Inventory-1.0.dmg"><span>Download</span> <span>2.7 MB</span></a>
+        <p class="note">Version 1.0, free, for Macs with Apple silicon and macOS 15 or later. macOS stops it the first time you open it. <a href="#first-time">Here’s how to let it in.</a></p>
+      </div>
+    </section>
+
+    <section class="step" data-step="size">
+      <h2>True to size</h2>
+      <p>Every file is a tile, as large as the space it takes up. Folders are frames around what’s in them. <span class="with-mouse">Point at the map</span><span class="with-touch">Tap the map</span> to see what you’re looking at.</p>
+      <p>On this sample Mac, three cuts of the same wedding film take up more space than all the music.</p>
+    </section>
+
+    <section class="step" data-step="colours">
+      <h2>Comes in nine colours</h2>
+      <p>Each kind of file has its own. Choose one, and everything else steps back.</p>
+      <div id="kinds"></div>
+    </section>
+
+    <section class="step" data-step="inside">
+      <h2>Look inside</h2>
+      <p>Click a folder, and it grows until it fills the map. This one is called Projects. The fine green weave is 1,600 packages that one small website can’t do without.</p>
+    </section>
+
+    <section class="step" data-step="name">
+      <h2>Ask for it by name</h2>
+      <p>Type part of a name, and the rest of the map fades. “Final” is always a good start.</p>
+      <div id="search"></div>
+    </section>
+
+    <section class="step" data-step="returns">
+      <h2>Easy returns</h2>
+      <p>What you throw away goes to the Trash, and ⌘Z brings it back. Nothing is ever deleted right away. Here are the five largest files, so go ahead.</p>
+      <div id="largest"></div>
+    </section>
+
+    <section class="step" data-step="speed">
+      <h2>Fast delivery</h2>
+      <p>The map is there from the first moment and fills up while the disk is still being read. Reading a folder with 137,005 files takes this long:</p>
+      <table class="times">
+        <tbody>
+          <tr style="--seconds: 1.1"><th scope="row">Mac Inventory</th><td>1.1 s</td></tr>
+          <tr style="--seconds: 5.8"><th scope="row">One file after another, like Disk Inventory X</th><td>5.8 s</td></tr>
+          <tr style="--seconds: 6"><th scope="row"><code>du</code> in Terminal</th><td>6.0 s</td></tr>
+        </tbody>
+      </table>
+      <div id="scan"></div>
+      <p class="note">The inside of Xcode, read for the first time on a virtual Mac with five cores of an M2 Pro. <a href="https://github.com/erfanj/Mac-Inventory#how-fast-is-it">How this was measured</a></p>
+    </section>
+
+  </div>
+
+  <div class="display">
+    <div class="map" id="map">
+      <noscript><picture><source srcset="assets/map-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/map-light.webp" alt="A map of coloured tiles. The largest ones are three versions of the same film."></picture></noscript>
+    </div>
+    <div class="path" id="path"><span>Sample Mac</span></div>
+    <p class="tab" aria-hidden="true">Basics Well Made</p>
+  </div>
+</div>
+
+<section class="window">
+  <picture>
+    <source srcset="assets/window-dark.webp" media="(prefers-color-scheme: dark)">
+    <img src="assets/window-light.webp" width="2480" height="1600" loading="lazy" alt="Mac Inventory’s window: a list of folders on the left, the map in the middle, and the kinds of files on the right.">
+  </picture>
+  <div class="caption">
+    <h2>In real life</h2>
+    <p>This is the app itself, with the same made-up files. The list on the left has every folder with its size. On the right are the kinds of files, the largest ones, or everything about the one you’ve picked.</p>
+  </div>
+</section>
+
+<div class="sheet">
+  <section>
+    <h2>Details</h2>
+    <ul class="details">
+      <li>Scans a whole disk, an external drive or a single folder</li>
+      <li>Space for Quick Look, arrow keys to move around, Return to go inside</li>
+      <li>Counts files with several names once, and leaves out iCloud files that aren’t on your Mac</li>
+      <li>Tells you when deleting a copy would free less than its size</li>
+      <li>Starts from Finder, too: right-click a folder and choose Scan with Mac Inventory</li>
+      <li>Light and dark, VoiceOver, Reduce Motion</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Size, fit and care</h2>
+    <dl class="label">
+      <div><dt>Size</dt><dd>2.7 MB</dd></div>
+      <div><dt>Fit</dt><dd>Macs with Apple silicon, macOS 15 or later</dd></div>
+      <div><dt>Material</dt><dd>99% Swift, 1% Metal</dd></div>
+      <div><dt>Privacy</dt><dd>Never goes online</dd></div>
+      <div><dt>Language</dt><dd>English</dd></div>
+      <div><dt>Price</dt><dd>Free, and so are returns</dd></div>
+      <div><dt>Source code</dt><dd><a href="https://github.com/erfanj/Mac-Inventory">On GitHub</a></dd></div>
+    </dl>
+  </section>
+
+  <section id="first-time">
+    <h2>The first time</h2>
+    <p>Mac Inventory isn’t notarized by Apple yet, so macOS stops it when you open it for the first time. After that, it opens like any other app.</p>
+    <ol class="numbered">
+      <li>Open the disk image and drag Mac Inventory into Applications.</li>
+      <li>Open the app. macOS says that it wasn’t opened. Click <b>Done</b>.</li>
+      <li>In <b>System Settings › Privacy &amp; Security</b>, scroll down to the message about Mac Inventory, click <b>Open Anyway</b> and confirm.</li>
+    </ol>
+    <p>macOS also keeps some folders closed to apps, such as Mail’s. To include them, turn on Mac Inventory under <b>Privacy &amp; Security › Full Disk Access</b>. Without that, the app tells you what it couldn’t read.</p>
+    <p class="note">To check your download, compare it with its <a href="https://github.com/erfanj/Mac-Inventory/releases/download/v1.0/Mac-Inventory-1.0.dmg.sha256">SHA-256 checksum</a>.</p>
+  </section>
+
+  <section>
+    <h2>A classic, recut</h2>
+    <p><a href="https://www.derlien.com">Disk Inventory X</a> by Tjark Derlien has shown people their disks like this for many years. It was last updated in 2019 and only exists for Intel Macs. Mac Inventory is a new app in its spirit, written from scratch for the Macs of today.</p>
+  </section>
+</div>
+
+<section class="pairing">
+  <a href="https://erfanj.github.io/zipper/">
+    <img src="assets/zipper.png" width="160" height="160" alt="" loading="lazy">
+    <div>
+      <h2>Goes well with Zipper</h2>
+      <p>Creates, opens and converts almost every archive format, and looks inside like Finder does. Also from The Basics Well Made Series.</p>
+    </div>
+  </a>
+</section>
+
+</main>
+
+<footer>
+  <p>Made by <a href="https://github.com/erfanj" rel="me">@erfanj</a><br>The Basics Well Made Series</p>
+  <p>© 2026 Basics Well Made<br>Designed with love by erfanj</p>
+  <p>No cookies or analytics.<br>Mac, macOS and Finder are trademarks of Apple Inc.</p>
+</footer>
+</body>
+</html>
