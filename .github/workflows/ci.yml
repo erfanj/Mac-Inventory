@@ -1,14 +1,17 @@
 name: CI
 
-# To publish a version, push a tag that fits the version number in the Xcode project, for example v1.0.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths-ignore: ["**.md", "docs/**", "site/**"]
   pull_request:
     paths-ignore: ["**.md", "docs/**", "site/**"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Draft a release with the disk image
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -64,9 +67,10 @@ jobs:
           archive: false
           retention-days: 7
 
-  publish:
-    name: Publish the release
-    if: ${{ github.ref_type == 'tag' }}
+  # Nobody but the people who can change this repository sees the draft until one of them publishes it.
+  release:
+    name: Draft the release
+    if: ${{ inputs.release }}
     needs: mac
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -79,9 +83,11 @@ jobs:
     steps:
       - run: gh run download ${{ github.run_id }} --name "Mac Inventory"
       - run: |
-          version=${GITHUB_REF_NAME#v}
-          gh release create "$GITHUB_REF_NAME" "Mac-Inventory-$version.dmg" "Mac-Inventory-$version.dmg.sha256" \
-            --verify-tag --title "Mac Inventory $version" --notes "$NOTES"
+          image=$(ls Mac-Inventory-*.dmg)
+          version=${image#Mac-Inventory-}; version=${version%.dmg}
+          sha256sum --check "$image.sha256"
+          gh release create "v$version" "$image" "$image.sha256" \
+            --draft --target "$GITHUB_SHA" --title "Mac Inventory $version" --notes "$NOTES"
         env:
           NOTES: >-
             For Macs with Apple silicon and macOS 15 or later. This app isn't notarized by Apple yet, so macOS stops it

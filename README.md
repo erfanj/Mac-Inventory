@@ -6,7 +6,7 @@ Mac Inventory shows a disk or folder as a map in which every file is a tile. The
 It's a new app in the spirit of [Disk Inventory X](https://www.derlien.com), which was last updated in 2019 and only
 exists for Intel Macs. This one is written from scratch in Swift for current Macs.
 
-**[Website](https://erfanj.github.io/mac-inventory/)** · **[Download](https://github.com/erfanj/Mac-Inventory/releases/latest)**
+**[Website and download](https://erfanj.github.io/mac-inventory/)**
 
 ![Mac Inventory showing a folder, with its files on the left, the map next to them, and the kinds of files on the right](docs/images/map-light.webp)
 
@@ -49,8 +49,8 @@ million files, took about 25 s the first time. To compare them on your own Mac, 
 
 You need a Mac with Apple silicon and macOS 15 or later (tested on 15.8, 26.7 and 27.0).
 
-1. [Download the disk image](https://github.com/erfanj/Mac-Inventory/releases/latest), open it, and drag **Mac Inventory**
-   into **Applications**.
+1. Download the disk image from [the website](https://erfanj.github.io/mac-inventory/), open it, and drag
+   **Mac Inventory** into **Applications**.
 2. Open the app. It isn't notarized by Apple yet, so macOS stops it the first time. Click **Done**.
 3. In **System Settings › Privacy & Security**, scroll down to the message about Mac Inventory and click **Open Anyway**.
    Click it once more when macOS asks, then enter your password. After that, the app opens like any other.
@@ -97,9 +97,10 @@ in Xcode under **Signing & Capabilities**.
 - `App` is the app, `Core` the engine as a Swift package, and `UITests` drive the real app. [How it works](docs/DESIGN.md)
   explains the scanner, the map and the choice of colours.
 - `site` is the website. It needs no build step: `python3 -m http.server --directory site` shows it. To publish a change,
-  copy the folder to `mac-inventory` in [erfanj.github.io](https://github.com/erfanj/erfanj.github.io).
-- To publish a new version, set its number in the Xcode project and push a tag such as `v1.0`. Once all tests have passed,
-  GitHub makes the disk image and the release.
+  copy the files to `mac-inventory` in [erfanj.github.io](https://github.com/erfanj/erfanj.github.io). The disk image is
+  only there.
+- To make a new version, set its number in the Xcode project and on the website. Then start the workflow **CI** on GitHub
+  with **Draft a release**. Once all tests have passed, the disk image is in the draft, ready for the website.
 - `swift test --package-path Core` runs the engine's tests, on Linux too.
 - `swift run --package-path Core -c release inventory ~/Downloads` scans a folder from the command line.
 - `swift Scripts/make-demo-folder.swift ~/Demo` creates a folder with made-up files to try things on. They look large but
