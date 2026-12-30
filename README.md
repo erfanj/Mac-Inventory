@@ -1,1 +1,92 @@
-# Mac-Inventory
+# Mac Inventory
+
+See what's taking up space on your Mac, and get rid of it.
+
+Mac Inventory shows a disk or folder as a map in which every file is a tile. The larger the file, the larger its tile.
+It's a new app in the spirit of [Disk Inventory X](https://www.derlien.com), which was last updated in 2019 and only
+exists for Intel Macs. This one is written from scratch in Swift for current Macs.
+
+![Mac Inventory showing a folder, with its files on the left and the map next to them](docs/images/map-light.webp)
+
+## What it does
+
+- **Scans quickly.** It reads many folders at a time and asks the system about many files at once. The map is there from
+  the first moment and grows while the disk is still being read.
+- **A map you can move through.** Double-click, pinch or press Return to go into a folder, and everything grows into its
+  new place. The path below the map leads back.
+- **Colour means something.** Videos, images, apps, code and so on each have a fixed colour. Click one in the Kinds panel
+  to see only where those files are.
+- **Finds things.** Search by name or extension, or see the largest files in any folder.
+- **Cleans up safely.** Move things to the Trash from the map, the list or the search results. ⌘Z puts them back. Nothing
+  is ever deleted right away.
+- **Tells the truth about sizes.** Files with several names count once, files in iCloud that aren't on your Mac don't
+  count at all, and the Info panel says when deleting a copy would free less than its size.
+- **Fits in.** Light and dark mode, the keyboard, VoiceOver, Reduce Motion and Quick Look all work the way they do
+  elsewhere on the Mac. To start from Finder, right-click a folder and choose **Scan with Mac Inventory**, or drop the
+  folder on the app's icon or into its window.
+
+![The same folder in dark mode, with only images highlighted](docs/images/highlight-dark.webp)
+
+## How fast is it?
+
+Reading a folder with 137,005 files, the inside of Xcode:
+
+| | First time | Again |
+|---|---|---|
+| Mac Inventory | 1.1 s | 0.6 s |
+| Mac Inventory, limited to one thread | 3.2 s | 2.1 s |
+| One file after another, like Disk Inventory X | 5.8 s | 4.8 s |
+| `du` | 6.0 s | 3.6 s |
+
+These are medians, measured on a virtual Mac at GitHub (five performance cores of an M2 Pro, macOS 27.0). macOS remembers
+what was read recently, and `purge` made it forget that before each "first time". The whole disk of such a Mac, with 1.66
+million files, took about 25 s the first time. To compare them on your own Mac, use
+`Scripts/compare-speed.sh /Applications`.
+
+## Install
+
+You need a Mac with Apple silicon and macOS 15 or later (tested on 15.8, 26.7 and 27.0), and Xcode 27 to build the app.
+There's no download yet.
+
+```sh
+git clone https://github.com/erfanj/Mac-Inventory.git
+cd Mac-Inventory
+Scripts/build-app.sh
+```
+
+This puts **Mac Inventory** into the `build` folder. Move it to your Applications folder. You can also open
+`MacInventory.xcodeproj` and press Run.
+
+### Full Disk Access
+
+macOS doesn't let apps look into some folders, such as Mail's or those of other apps. To include them in a scan, allow it in
+**System Settings › Privacy & Security › Full Disk Access**. The app works without that too, and tells you which folders
+it couldn't read.
+
+If you build the app yourself, macOS forgets this permission with each new build. To avoid that, choose your own team
+in Xcode under **Signing & Capabilities**.
+
+## Keyboard
+
+| | |
+|---|---|
+| Arrow keys | Select the next tile in that direction |
+| ⌘+ and ⌘- | Zoom in towards the selection, and out again |
+| ⌘0 | Show everything |
+| Escape | Stop a scan. Otherwise deselect, and then zoom out |
+| ⌘[ and ⌘] | Back and forward |
+| ⌘U | Select the enclosing folder |
+| Space | Quick Look |
+| ⌘F, then ↓ | Search, then go to the results |
+| ⌥⌘I | Show or hide the inspector |
+| ⌘O, ⌘R | Scan a folder, scan again |
+| ⌘⌫, ⌘Z | Move to the Trash, put back |
+
+## For developers
+
+- `App` is the app, `Core` the engine as a Swift package, and `UITests` drive the real app. [How it works](docs/DESIGN.md)
+  explains the scanner, the map and the choice of colours.
+- `swift test --package-path Core` runs the engine's tests, on Linux too.
+- `swift run --package-path Core -c release inventory ~/Downloads` scans a folder from the command line.
+- `swift Scripts/make-demo-folder.swift ~/Demo` creates a folder with made-up files to try things on. They look large but
+  take almost no time to create.

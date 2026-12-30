@@ -1,0 +1,71 @@
+import InventoryCore
+import SwiftUI
+
+extension View {
+    /// Floats above the content. Liquid Glass where macOS has it, a blurred panel elsewhere.
+    @ViewBuilder
+    func floatingPanel(cornerRadius: CGFloat = 20) -> some View {
+        if #available(macOS 26, *) {
+            glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+        } else {
+            background(.regularMaterial, in: .rect(cornerRadius: cornerRadius))
+                .overlay { RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(.separator, lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
+        }
+    }
+
+    /// The button people most likely want.
+    @ViewBuilder
+    func prominentButton() -> some View {
+        if #available(macOS 26, *) { buttonStyle(.glassProminent) } else { buttonStyle(.borderedProminent) }
+    }
+
+    /// Marks a row under the pointer, and optionally one that is switched on.
+    func hoverBackground(isOn: Bool = false) -> some View { modifier(HoverBackground(isOn: isOn)) }
+}
+
+private struct HoverBackground: ViewModifier {
+    let isOn: Bool
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isOn ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(isHovered ? 0.6 : 0)))
+            }
+            .onHover { isHovered = $0 }
+    }
+}
+
+/// Lines up the titles of labels below each other, although their icons aren't equally wide.
+struct AlignedLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            configuration.title
+        }
+    }
+}
+
+extension Color {
+    init(_ color: SRGBColor) {
+        self.init(.sRGB, red: Double(color.red), green: Double(color.green), blue: Double(color.blue))
+    }
+}
+
+/// The square that connects a name with a colour in the treemap.
+struct Swatch: View {
+    let category: FileCategory
+    var size: CGFloat = 12
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size / 4)
+            .fill(Color(category.color(dark: colorScheme == .dark)))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}

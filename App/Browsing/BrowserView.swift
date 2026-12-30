@@ -1,0 +1,251 @@
+import InventoryCore
+import SwiftUI
+
+/// A scan: the list of files on the left, the map in the middle, and details on the right.
+struct BrowserView: View {
+    let browser: Browser
+    @AppStorage("showsInspector") private var showsInspector = true
+    @State private var columns = NavigationSplitViewVisibility.all
+    /// Goes up whenever the cursor should move to the search field.
+    @State private var searchRequests = 0
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            Sidebar(browser: browser, searchRequests: searchRequests)
+                .navigationSplitViewColumnWidth(min: 230, ideal: 290, max: 520)
+        } detail: {
+            // The size of this column mustn't depend on what's in it. SwiftUI's own inspector does that, and in a
+            // narrow window, layout then never ends and macOS stops the app (seen on macOS 27.0).
+            Color.clear
+                .frame(minWidth: 340, minHeight: 300)
+                .overlay { MapAndInspector(browser: browser, showsInspector: showsInspector) }
+                .toolbar { toolbarButtons }
+        }
+        .onChange(of: browser.findRequests) { focusSearch() }
+        .navigationTitle(title)
+        .navigationSubtitle(subtitle)
+        // The colours of the map and the inspector reach up to the top edge instead.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+    }
+
+    private var title: String {
+        guard let tree = browser.tree, browser.displayed != .root else { return browser.target?.name ?? "" }
+        return tree.name(of: browser.displayed)
+    }
+
+    private var subtitle: String {
+        guard let tree = browser.tree, !browser.isPreview else { return "Scanning…" }
+        let folder = tree[browser.displayed]
+        return "\(folder.size(browser.options.metric).asFileSize), \(Int(folder.fileCount).asFileCount)"
+    }
+
+    private func focusSearch() {
+        guard columns == .detailOnly else {
+            searchRequests += 1
+            return
+        }
+        columns = .all
+        Task {
+            // The search field can't be used before the sidebar is there.
+            try? await Task.sleep(for: .milliseconds(350))
+            searchRequests += 1
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarButtons: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button("Disks & Folders", systemImage: "externaldrive", action: browser.close)
+                .help("Choose something else to scan")
+        }
+        gap(.navigation)
+        ToolbarItemGroup(placement: .navigation) {
+            Button("Back", systemImage: "chevron.backward", action: browser.goBack)
+                .disabled(!browser.canGoBack)
+            Button("Forward", systemImage: "chevron.forward", action: browser.goForward)
+                .disabled(!browser.canGoForward)
+        }
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("Zoom Out", systemImage: "minus.magnifyingglass", action: browser.zoomOut)
+                .disabled(!browser.canZoomOut)
+            Button("Zoom In", systemImage: "plus.magnifyingglass", action: browser.zoomIn)
+                .disabled(browser.zoomInTarget == nil)
+        }
+        gap(.primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) {
+            itemButton(.quickLook)
+            itemButton(.showInFinder)
+            itemButton(.moveToTrash)
+        }
+        gap(.primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) {
+            Menu("View Options", systemImage: "slider.horizontal.3") { ViewOptionsMenu(browser: browser) }
+            Button("Scan Again", systemImage: "arrow.clockwise") { browser.rescan() }
+                .disabled(!browser.canRescan)
+        }
+        gap(.primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            Button("Inspector", systemImage: "sidebar.trailing") { showsInspector.toggle() }
+                .help(showsInspector ? "Hide the inspector" : "Show the inspector")
+        }
+    }
+
+    /// Buttons share a background on systems with Liquid Glass. This starts a new one.
+    @ToolbarContentBuilder
+    private func gap(_ placement: ToolbarItemPlacement) -> some ToolbarContent {
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: placement) }
+    }
+
+    private func itemButton(_ action: ItemAction) -> some View {
+        Button(action.title, systemImage: action.symbol) {
+            if let selection = browser.selection { browser.perform(action, on: selection) }
+        }
+        .disabled(browser.selection.map { !browser.isAvailable(action, for: $0) } ?? true)
+        .help(action.title)
+    }
+}
+
+// MARK: Sidebar
+
+private struct Sidebar: View {
+    @Bindable var browser: Browser
+    let searchRequests: Int
+    @FocusState private var isInResults: Bool
+
+    var body: some View {
+        VStack(spacing: 10) {
+            SearchField(text: $browser.searchText, prompt: "Find by Name", focusRequests: searchRequests) {
+                guard browser.isSearching, let first = browser.matches?.items.first else { return }
+                browser.select(first)
+                isInResults = true
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            ZStack {
+                // Stays there during a search, so that open folders are still open afterwards.
+                VStack(spacing: 4) {
+                    header
+                    FileOutline(browser: browser)
+                }
+                .opacity(browser.isSearching ? 0 : 1)
+                .disabled(browser.isSearching)
+                .accessibilityHidden(browser.isSearching)
+                if browser.isSearching { SearchResults(browser: browser).focused($isInResults) }
+            }
+        }
+        .padding(.top, 9)
+    }
+
+    /// The scanned folder itself. A click shows all of it.
+    @ViewBuilder
+    private var header: some View {
+        if let target = browser.target, let root = browser.tree?[.root] {
+            Button {
+                browser.select(nil)
+                browser.display(.root)
+            } label: {
+                HStack(spacing: 10) {
+                    FileIcon(folder: target.url, size: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(target.name)
+                            .font(.headline)
+                        Text("\(root.size(browser.options.metric).asFileSize), \(Int(root.fileCount).asFileCount)")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .hoverBackground()
+            .padding(.horizontal, 10)
+            .accessibilityIdentifier("scannedFolder")
+        }
+    }
+}
+
+// MARK: Map and inspector
+
+private struct MapAndInspector: View {
+    let browser: Browser
+    let showsInspector: Bool
+
+    @AppStorage("inspectorWidth") private var inspectorWidth = 270.0
+    @State private var widthBeforeDrag: Double?
+
+    private static let widths = 230.0...420.0
+    private static let smallestMapWidth = 300.0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let room = Double(geometry.size.width) - Self.smallestMapWidth
+            HStack(spacing: 0) {
+                MapPane(browser: browser)
+                // The map matters most. Without enough room for both, the inspector has to wait.
+                if showsInspector, room >= Self.widths.lowerBound {
+                    edge
+                    InspectorView(browser: browser)
+                        .frame(width: min(inspectorWidth, room))
+                        .background(.background)
+                }
+            }
+        }
+    }
+
+    /// The line between the map and the inspector. Dragging it changes the inspector's width.
+    private var edge: some View {
+        Divider()
+            .ignoresSafeArea()
+            .overlay {
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(.rect)
+                    .pointerStyle(.columnResize)
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { drag in
+                                let before = widthBeforeDrag ?? inspectorWidth
+                                widthBeforeDrag = before
+                                let width = before - Double(drag.translation.width)
+                                inspectorWidth = min(max(width, Self.widths.lowerBound), Self.widths.upperBound)
+                            }
+                            .onEnded { _ in widthBeforeDrag = nil })
+            }
+            .zIndex(1)
+    }
+}
+
+private struct MapPane: View {
+    let browser: Browser
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TreemapView(browser: browser)
+                .clipShape(.rect(cornerRadius: 6))
+                .padding(.horizontal, 8)
+                .overlay {
+                    if let tree = browser.tree, tree[browser.displayed].size(browser.options.metric) == 0 {
+                        ContentUnavailableView("Nothing Here Takes Up Space", systemImage: "square.dashed")
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if browser.showsProgress {
+                        ScanStatus(browser: browser)
+                            .padding(24)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.smooth, value: browser.showsProgress)
+            PathBar(browser: browser)
+        }
+        // The gaps between the largest folders have this colour. This way there's no visible edge around the map.
+        .background(Color(TreemapShading.standard(dark: colorScheme == .dark).background))
+    }
+}

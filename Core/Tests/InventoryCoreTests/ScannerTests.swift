@@ -1,0 +1,360 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import InventoryCore
+
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+@Suite struct ScannerTests {
+    let folder: TemporaryFolder
+
+    init() throws { folder = try TemporaryFolder() }
+
+    private func scan(threads: Int? = nil, portably: Bool = false) throws -> ScanResult {
+        let plan = threads.map(ThreadPlan.fixed) ?? .automatic()
+        return try DiskScanner(path: folder.path, threadPlan: plan, alwaysReadsPortably: portably).runBlocking()
+    }
+
+    /// Everything about a tree except for its internal numbering.
+    private func describe(_ tree: FileTree) -> [String] {
+        tree.allIDs.map { id in
+            let node = tree[id]
+            return "\(tree.path(of: id)) \(node.allocated) \(node.logical) \(node.fileCount) \(node.modified)"
+                + " \(tree.kind(of: id).name) \(node.flags.rawValue)"
+        }
+    }
+
+    /// Fills the folder with a few thousand items, including links and unusual names.
+    private func makeRandomContents(seed: UInt64) throws {
+        var generator = SeededGenerator(seed: seed)
+        let names = ["plain", ".hidden", "with space", "ünïcödé", "emoji 🗂️", "line\nbreak", "日本語", "UPPER.JPG", "archive.tar.gz"]
+        var folders = [""]
+        for number in 0..<150 {
+            let parent = folders.randomElement(using: &generator)!
+            let name = "\(names.randomElement(using: &generator)!) \(number)"
+            folders.append(parent.isEmpty ? name : parent + "/" + name)
+            try folder.makeFolder(folders.last!)
+        }
+        var files: [String] = []
+        for number in 0..<2_500 {
+            let parent = folders.randomElement(using: &generator)!
+            let path = (parent.isEmpty ? "" : parent + "/") + "\(number) \(names.randomElement(using: &generator)!)"
+            let roll = Int.random(in: 0..<20, using: &generator)
+            if roll == 0, let target = files.randomElement(using: &generator) {
+                try #require(link(folder.absolute(target), folder.absolute(path)) == 0)
+            } else if roll == 1 {
+                try #require(symlink("/", folder.absolute(path)) == 0)
+            } else {
+                try folder.makeFile(path, bytes: Int.random(in: 0..<30_000, using: &generator))
+                files.append(path)
+            }
+        }
+    }
+
+    @Test func emptyFolder() throws {
+        let result = try scan()
+        #expect(result.tree[.root].allocated == 0)
+        #expect(result.tree[.root].fileCount == 0)
+        #expect(result.tree.children(of: .root).isEmpty)
+        #expect(result.folderCount == 1)
+        #expect(result.issues.isEmpty)
+    }
+
+    @Test(arguments: [1, 2, 3])
+    func matchesAPlainWalk(seed: UInt64) throws {
+        try makeRandomContents(seed: seed)
+        let reference = ReferenceWalk(folder.path)
+        let result = try scan()
+        let tree = result.tree
+
+        tree.checkInvariants()
+        #expect(tree[.root].allocated == reference.allocated)
+        #expect(tree[.root].logical == reference.logical)
+        #expect(Int(tree[.root].fileCount) == reference.files.count)
+        #expect(result.folderCount == reference.folders.count)
+
+        let ids = tree.allIDs
+        #expect(Set(ids.filter { tree[$0].isDirectory }.map(tree.path)) == reference.folders)
+        #expect(Set(ids.filter { !tree[$0].isDirectory }.map(tree.path)) == Set(reference.files.keys))
+        let mismatches = ids.filter { id in
+            let node = tree[id]
+            guard !node.isDirectory, !node.flags.contains(.hardLink) else { return false }
+            let expected = reference.files[tree.path(of: id)]
+            return expected?.allocated != node.allocated || expected?.logical != node.logical
+        }
+        #expect(mismatches.isEmpty)
+    }
+
+    @Test func threadCountDoesNotChangeTheResult() throws {
+        try makeRandomContents(seed: 9)
+        let expected = describe(try scan(threads: 1).tree)
+        for threads in [2, 4, 8, 32] { #expect(describe(try scan(threads: threads).tree) == expected) }
+    }
+
+    @Test func threadsCanComeAndGo() throws {
+        let changes = Counter()
+        // Goes from 1 thread to 5, 12, 8 and back to 1.
+        let plan = ThreadPlan(start: 1, interval: .microseconds(100)) { count, _ in
+            changes.value.add(1, ordering: .relaxed)
+            return count * 5 % 13
+        }
+        let result = try DiskScanner(path: "/usr", threadPlan: plan).runBlocking()
+        #expect(changes.value.load(ordering: .relaxed) > 10)
+        result.tree.checkInvariants()
+        #expect(describe(result.tree) == describe(try DiskScanner(path: "/usr", threadCount: 4).runBlocking().tree))
+    }
+
+    @Test func moreThreadsWhileWaitingForTheDisk() {
+        let plan = ThreadPlan.automatic(cores: 6)
+        func count(after count: Int, busyCores: Double, readsPerSecond: Double) -> Int {
+            plan.adjust(count, ThreadPlan.Load(busyCores: busyCores, readsPerSecond: readsPerSecond))
+        }
+        #expect(plan.start == 6)
+        #expect(count(after: 6, busyCores: 5.9, readsPerSecond: 0) == 6)
+        // Half of them wait for the disk, so twice as many keep all cores busy, and then it stays like that.
+        #expect(count(after: 6, busyCores: 3, readsPerSecond: 20_000) == 12)
+        #expect(count(after: 12, busyCores: 6, readsPerSecond: 40_000) == 12)
+        // There's a limit.
+        #expect(count(after: 12, busyCores: 2, readsPerSecond: 40_000) == 24)
+        #expect(count(after: 24, busyCores: 0, readsPerSecond: 40_000) == 24)
+        // The rest was read recently, so it's all in memory.
+        #expect(count(after: 24, busyCores: 11, readsPerSecond: 0) == 6)
+        // They wait, but not for the disk.
+        #expect(count(after: 6, busyCores: 2, readsPerSecond: 100) == 6)
+        // Some efficiency cores help out.
+        #expect(count(after: 6, busyCores: 7, readsPerSecond: 20_000) == 6)
+    }
+
+    #if canImport(Darwin)
+    @Test func bulkReaderAgreesWithPortableReader() throws {
+        try makeRandomContents(seed: 11)
+        #expect(describe(try scan().tree) == describe(try scan(portably: true).tree))
+    }
+
+    @Test(arguments: ["/usr/lib", "/Library", "/System/Library/Frameworks"])
+    func bulkReaderAgreesWithPortableReader(onSystemFolder path: String) throws {
+        let bulk = try DiskScanner(path: path).runBlocking().tree
+        let portable = try DiskScanner(path: path, threadPlan: .automatic(), alwaysReadsPortably: true).runBlocking().tree
+        #expect(bulk.nodes.count > 100)
+        #expect(describe(bulk) == describe(portable))
+    }
+
+    @Test func firmlinksAreFollowed() throws {
+        // /usr is on the sealed system volume, but /usr/local is really on the data volume.
+        try #require(volume(of: "/usr") != volume(of: "/usr/local"), "This test needs /usr/local to be a firmlink")
+        let tree = try DiskScanner(path: "/usr").runBlocking().tree
+        let local = try #require(tree.node(atPath: "/usr/local"))
+        #expect(!tree[local].flags.contains(.mountPoint))
+        let expected = try FileManager.default.contentsOfDirectory(atPath: "/usr/local")
+        #expect(Set(tree.children(of: local).map(tree.name)) == Set(expected))
+    }
+    #endif
+
+    @Test func hardLinksCountOnce() throws {
+        try folder.makeFile("b/deep/original.bin", bytes: 50_000)
+        try folder.makeFolder("a")
+        try #require(link(folder.absolute("b/deep/original.bin"), folder.absolute("a/copy.bin")) == 0)
+        try #require(link(folder.absolute("b/deep/original.bin"), folder.absolute("b/copy.bin")) == 0)
+
+        for threads in [1, 2, 8] {
+            let tree = try scan(threads: threads).tree
+            tree.checkInvariants()
+            #expect(tree[.root].logical == 50_000)
+            #expect(tree[.root].fileCount == 3)
+            // The name that is least deep counts, and the first one alphabetically among those.
+            #expect(tree[try tree.id("a/copy.bin")].logical == 50_000)
+            #expect(tree[try tree.id("a/copy.bin")].flags.contains(.hardLink) == false)
+            for other in ["b/copy.bin", "b/deep/original.bin"] {
+                #expect(tree[try tree.id(other)].allocated == 0)
+                #expect(tree[try tree.id(other)].flags.contains(.hardLink))
+            }
+        }
+    }
+
+    @Test func symbolicLinksAreNotFollowed() throws {
+        try folder.makeFile("real/file.txt", bytes: 9_000)
+        try #require(symlink(folder.path, folder.absolute("real/loop")) == 0)
+        try #require(symlink("/nonexistent", folder.absolute("broken")) == 0)
+        let tree = try scan().tree
+        #expect(tree[.root].fileCount == 3)
+        let loop = tree[try tree.id("real/loop")]
+        #expect(loop.flags.contains(.symbolicLink))
+        #expect(!loop.isDirectory)
+        #expect(tree[try tree.id("broken")].flags.contains(.symbolicLink))
+    }
+
+    @Test func scanningThroughASymbolicLinkReportsRealPaths() throws {
+        try folder.makeFile("real/file.txt", bytes: 10)
+        try #require(symlink(folder.absolute("real"), folder.absolute("alias")) == 0)
+        let tree = try DiskScanner(path: folder.absolute("alias")).runBlocking().tree
+        #expect(tree.rootPath == folder.absolute("real"))
+        #expect(tree.name(of: .root) == "real")
+    }
+
+    @Test(.enabled(if: geteuid() != 0, "An administrator can read everything"))
+    func unreadableFoldersAreReported() throws {
+        try folder.makeFile("secret/file.txt", bytes: 10)
+        try folder.makeFile("open/file.txt", bytes: 10)
+        chmod(folder.absolute("secret"), 0)
+        let result = try scan()
+        #expect(result.issues.map(\.path) == [folder.absolute("secret")])
+        #expect(result.issues.first?.errorNumber == EACCES)
+        #expect(result.issues.first?.isPrivacyRestriction == false)
+        #expect(result.tree[try result.tree.id("secret")].flags.contains(.unreadable))
+        #expect(result.tree[.root].fileCount == 1)
+    }
+
+    private func volume(of path: String) -> dev_t? {
+        var info = stat()
+        var flags = AT_SYMLINK_NOFOLLOW
+        #if canImport(Darwin)
+        flags |= AT_REALDEV  // Without this, the system and data volumes look like one.
+        #endif
+        return fstatat(AT_FDCWD, path, &info, flags) == 0 ? info.st_dev : nil
+    }
+
+    @Test func otherVolumesAreListedButNotEntered() throws {
+        #if canImport(Darwin)
+        let (parent, mount) = ("/System/Volumes", "/System/Volumes/Data")
+        #else
+        let (parent, mount) = ("/dev", "/dev/shm")
+        #endif
+        try #require(volume(of: parent) != volume(of: mount), "This test needs a mounted volume at \(mount)")
+        let tree = try DiskScanner(path: parent).runBlocking().tree
+        let id = try #require(tree.node(atPath: mount))
+        #expect(tree[id].flags.contains(.mountPoint))
+        #expect(tree[id].allocated == 0)
+        #expect(tree.children(of: id).isEmpty)
+    }
+
+    @Test func problemsWithTheStartingPoint() throws {
+        try folder.makeFile("file.txt", bytes: 1)
+        #expect(throws: ScanError.cannotOpen(path: folder.absolute("missing"), errorNumber: ENOENT)) {
+            try DiskScanner(path: folder.absolute("missing")).runBlocking()
+        }
+        #expect(throws: ScanError.cannotOpen(path: folder.absolute("file.txt"), errorNumber: ENOTDIR)) {
+            try DiskScanner(path: folder.absolute("file.txt")).runBlocking()
+        }
+    }
+
+    @Test func cancelling() async throws {
+        let scanner = DiskScanner(path: "/usr")
+        scanner.cancel()
+        #expect(throws: ScanError.cancelled) { try scanner.runBlocking() }
+
+        let task = Task { try await DiskScanner(path: "/usr", threadCount: 1).run() }
+        task.cancel()
+        await #expect(throws: ScanError.cancelled) { try await task.value }
+    }
+
+    @Test func pathsLongerThanTheSystemAllows() throws {
+        // Every folder is opened relative to the one around it, so the length of the full path doesn't matter.
+        let name = String(repeating: "x", count: 200)
+        var descriptor = open(folder.path, O_RDONLY | O_DIRECTORY)
+        for _ in 0..<40 {
+            try #require(mkdirat(descriptor, name, 0o755) == 0)
+            let next = openat(descriptor, name, O_RDONLY | O_DIRECTORY)
+            try #require(next >= 0)
+            close(descriptor)
+            descriptor = next
+        }
+        let file = openat(descriptor, "bottom.txt", O_WRONLY | O_CREAT, 0o644)
+        try #require(write(file, "hello", 5) == 5)
+        close(file)
+        close(descriptor)
+
+        let result = try scan()
+        #expect(result.folderCount == 41)
+        #expect(result.issues.isEmpty)
+        #expect(result.tree[.root].logical == 5)
+        let bottom = try #require(result.tree.allIDs.last)
+        #expect(result.tree.path(of: bottom).utf8.count > 8_000)
+    }
+
+    @Test func folderWithManyItems() throws {
+        let parent = open(folder.path, O_RDONLY | O_DIRECTORY)
+        defer { close(parent) }
+        for number in 0..<20_000 {
+            let file = openat(parent, "file number \(number).txt", O_WRONLY | O_CREAT, 0o644)
+            try #require(file >= 0)
+            close(file)
+        }
+        let tree = try scan().tree
+        #expect(tree[.root].fileCount == 20_000)
+        #expect(Set(tree.children(of: .root).map(tree.name)).count == 20_000)
+    }
+
+    @Test func coloursComeFromTheLargestFile() throws {
+        try folder.makeFile("Trip/Library.photoslibrary/video.mov", bytes: 500_000)
+        try folder.makeFile("Trip/Library.photoslibrary/photo.heic", bytes: 90_000)
+        try folder.makeFile("Trip/notes.txt", bytes: 10_000)
+        try folder.makeFile("Music/Live/song.mp3", bytes: 200_000)
+        let scanner = DiskScanner(path: folder.path)
+        for tree in [try scanner.runBlocking().tree, scanner.preview()] {
+            func category(_ path: String) throws -> FileCategory {
+                tree.kinds[Int(tree[try tree.id(path)].tint)].category
+            }
+            #expect(try category("Music") == .audio)
+            // A package looks like one file, so what's inside doesn't matter.
+            #expect(try category("Trip/Library.photoslibrary") == .images)
+            #expect(try category("Trip") == .images)
+        }
+    }
+
+    @Test func previewsShowTheLargestItems() throws {
+        for number in 0..<300 { try folder.makeFile("small \(number % 7)/\(number).txt", bytes: 100) }
+        try folder.makeFile("big/movie.mov", bytes: 3_000_000)
+        let scanner = DiskScanner(path: folder.path)
+        #expect(scanner.preview().children(of: .root).isEmpty)
+        let result = try scanner.runBlocking()
+
+        let everything = scanner.preview(limit: 100_000)
+        #expect(everything[.root].allocated == result.tree[.root].allocated)
+        #expect(everything[.root].fileCount == result.tree[.root].fileCount)
+        everything.checkInvariants()
+
+        // The top level has 9 items, so there's room to open one folder. That has to be the largest.
+        let few = scanner.preview(limit: 10)
+        #expect(few.nodes.count == 10)
+        #expect(few.node(atPath: folder.absolute("big/movie.mov")) != nil)
+        #expect(scanner.progress.files == 301)
+        #expect(scanner.progress.folders == 9)
+    }
+
+    @Test func previewsWhileScanning() async throws {
+        let scanner = DiskScanner(path: "/usr", threadCount: 3)
+        let flag = Flag()
+        let scan = Task {
+            defer { flag.isSet.store(true, ordering: .relaxed) }
+            return try await scanner.run()
+        }
+        var last: Int64 = 0
+        var previews = 0
+        while !flag.isSet.load(ordering: .relaxed) {
+            let tree = scanner.preview(limit: 3_000)
+            #expect(tree[.root].allocated >= last)
+            last = tree[.root].allocated
+            for id in tree.allIDs { _ = tree.name(of: id) }
+            _ = scanner.progress
+            previews += 1
+            await Task.yield()
+        }
+        let result = try await scan.value
+        #expect(previews > 0)
+        #expect(result.tree[.root].allocated >= last)
+        #expect(scanner.preview(limit: 3_000)[.root].allocated == result.tree[.root].allocated)
+    }
+
+    private final class Flag: Sendable {
+        let isSet = Atomic<Bool>(false)
+    }
+
+    private final class Counter: Sendable {
+        let value = Atomic<Int>(0)
+    }
+}

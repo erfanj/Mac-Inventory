@@ -1,0 +1,62 @@
+name: CI
+
+# Minutes on Macs are expensive in private repositories, so not every branch gets a run.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: Build and test
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the engine
+        run: swift test --package-path Core -c release -Xswiftc -enable-testing
+      - name: Build the app
+        id: build
+        if: ${{ !cancelled() }}
+        run: |
+          Scripts/build-app.sh
+          ditto -c -k --keepParent "build/Mac Inventory.app" "build/Mac Inventory.zip"
+      - name: Test the app
+        id: test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          # This Mac asks apps for less motion. The animations should be tested, too.
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          xcodebuild test -quiet -project MacInventory.xcodeproj -scheme MacInventory \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
+            -resultBundlePath build/ui.xcresult
+      - name: Keep the app
+        uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          path: build/Mac Inventory.zip
+          archive: false
+          retention-days: 7
+      # Reports are large, so they're only kept if something went wrong. Xcode opens them, and shows recordings.
+      - name: Pack the test report
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        run: ditto -c -k --keepParent build/ui.xcresult build/ui.xcresult.zip
+      - name: Keep the test report
+        uses: actions/upload-artifact@v7
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        with:
+          path: build/ui.xcresult.zip
+          archive: false
+          retention-days: 7

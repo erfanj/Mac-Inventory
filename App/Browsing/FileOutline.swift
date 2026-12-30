@@ -1,0 +1,375 @@
+import InventoryCore
+import SwiftUI
+
+/// All folders and files, as a list that can be expanded.
+///
+/// This is an AppKit view, because a folder can have a hundred thousand files in it.
+struct FileOutline: View {
+    let browser: Browser
+
+    var body: some View {
+        if let tree = browser.tree {
+            Representable(
+                browser: browser,
+                content: Content(
+                    tree: tree, revision: browser.revision, scanRevision: browser.scanRevision,
+                    isPreview: browser.isPreview, displayed: browser.displayed, selection: browser.selection,
+                    options: browser.options),
+                isHidden: browser.isSearching)
+        } else {
+            Color.clear
+        }
+    }
+
+    fileprivate struct Content {
+        var tree: FileTree
+        var revision: Int
+        var scanRevision: Int
+        var isPreview: Bool
+        var displayed: NodeID
+        var selection: NodeID?
+        var options: ViewOptions
+
+        func sortedChildren(of folder: NodeID) -> [NodeID] {
+            let children = tree.children(of: folder).filter { id in
+                guard tree[id].flags.contains(.synthetic) else { return true }
+                return tree.kind(of: id).isFreeSpace ? options.showsFreeSpace : options.showsOtherSpace
+            }
+            switch options.order {
+            case .size: return children.sorted { tree[$0].size(options.metric) > tree[$1].size(options.metric) }
+            case .modified: return children.sorted { tree[$0].modified > tree[$1].modified }
+            case .name:
+                return children.map { ($0, tree.name(of: $0)) }
+                    .sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
+                    .map(\.0)
+            }
+        }
+    }
+
+    private struct Representable: NSViewRepresentable {
+        let browser: Browser
+        let content: Content
+        let isHidden: Bool
+
+        func makeCoordinator() -> OutlineController { OutlineController(browser: browser) }
+
+        func makeNSView(context: Context) -> NSScrollView {
+            let scrollView = NSScrollView()
+            scrollView.documentView = context.coordinator.outline
+            scrollView.hasVerticalScroller = true
+            scrollView.autohidesScrollers = true
+            scrollView.drawsBackground = false
+            scrollView.automaticallyAdjustsContentInsets = true
+            return scrollView
+        }
+
+        func updateNSView(_ view: NSScrollView, context: Context) {
+            context.coordinator.show(content)
+            // Otherwise the Tab key could move the focus into a list that nobody can see.
+            view.isHidden = isHidden
+        }
+    }
+}
+
+@MainActor
+private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+    /// The outline view tells items apart by object identity, so there's one object for each item.
+    private final class Item: NSObject {
+        let id: NodeID
+        var children: [Item]?
+
+        init(_ id: NodeID) { self.id = id }
+    }
+
+    let outline = OutlineView()
+    private let browser: Browser
+    private var content: FileOutline.Content?
+    private var root = Item(.root)
+    private var items: [NodeID: Item] = [:]
+    private var isUpdating = false
+
+    init(browser: Browser) {
+        self.browser = browser
+        super.init()
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
+        column.resizingMask = .autoresizingMask
+        outline.addTableColumn(column)
+        outline.outlineTableColumn = column
+        outline.headerView = nil
+        outline.style = .sourceList
+        outline.backgroundColor = .clear
+        outline.rowHeight = FileCell.height
+        outline.indentationPerLevel = 13
+        outline.dataSource = self
+        outline.delegate = self
+        outline.target = self
+        outline.doubleAction = #selector(openClickedItem)
+        outline.setAccessibilityIdentifier("files")
+        outline.menuForRow = { [unowned self] row in
+            item(atRow: row).map { NSHostingMenu(rootView: ItemMenu(browser: browser, id: $0.id)) }
+        }
+        outline.pressSpace = { [unowned self] in
+            if let selection = item(atRow: outline.selectedRow) { browser.perform(.quickLook, on: selection.id) }
+        }
+    }
+
+    private func item(atRow row: Int) -> Item? { row < 0 ? nil : outline.item(atRow: row) as? Item }
+
+    // MARK: Updating
+
+    func show(_ new: FileOutline.Content) {
+        let old = content
+        var needsReveal = old?.selection != new.selection
+        isUpdating = true
+        defer { isUpdating = false }
+
+        if let old, old.scanRevision == new.scanRevision {
+            content = new
+            if old.revision != new.revision || old.options != new.options {
+                // The same items with other sizes, or in another order. Open folders stay open.
+                root.children = nil
+                for item in items.values { item.children = nil }
+                outline.reloadData()
+                needsReveal = true
+            } else if old.displayed != new.displayed {
+                outline.enumerateAvailableRowViews { [self] rowView, row in
+                    guard let cell = rowView.view(atColumn: 0) as? FileCell, let item = item(atRow: row) else { return }
+                    cell.isDisplayed = item.id == new.displayed
+                }
+            }
+        } else {
+            let openFolders = old.map(pathsOfOpenFolders) ?? []
+            content = new
+            root = Item(.root)
+            items = [:]
+            outline.reloadData()
+            for path in openFolders {
+                if let id = new.tree.node(atPath: path) { open(id) }
+            }
+            needsReveal = true
+        }
+        if needsReveal { reveal(new.selection) }
+    }
+
+    /// Outermost folders come first.
+    private func pathsOfOpenFolders(in content: FileOutline.Content) -> [String] {
+        guard !content.isPreview else { return [] }
+        return (0..<outline.numberOfRows).compactMap { row in
+            guard let item = item(atRow: row), outline.isItemExpanded(item) else { return nil }
+            return content.tree.path(of: item.id)
+        }
+    }
+
+    /// Expands a folder, and every folder around it.
+    private func open(_ id: NodeID) {
+        guard let tree = content?.tree else { return }
+        for folder in (tree.ancestors(of: id) + [id]).dropFirst() {
+            guard let item = item(for: folder) else { return }
+            outline.expandItem(item)
+        }
+    }
+
+    private func reveal(_ id: NodeID?) {
+        guard let id, id != .root, let tree = content?.tree else { return outline.deselectAll(nil) }
+        if let parent = tree.parent(of: id) { open(parent) }
+        // What's inside a closed package isn't listed. The package is, so select that instead.
+        let rows = (tree.ancestors(of: id) + [id]).dropFirst().compactMap(item(for:)).map { outline.row(forItem: $0) }
+        guard let row = rows.last(where: { $0 >= 0 }) else { return outline.deselectAll(nil) }
+        if outline.selectedRow != row { outline.selectRowIndexes([row], byExtendingSelection: false) }
+        outline.scrollRowToVisible(row)
+    }
+
+    // MARK: Items
+
+    /// The object for an item. Nil if it isn't in the list, for example because it's inside a closed package.
+    private func item(for id: NodeID) -> Item? {
+        if let item = items[id] { return item }
+        guard let parent = content?.tree.parent(of: id) else { return id == .root ? root : nil }
+        if let parent = item(for: parent) { _ = children(of: parent) }
+        return items[id]
+    }
+
+    private func children(of item: Item) -> [Item] {
+        if let children = item.children { return children }
+        guard let content else { return [] }
+        let children = content.sortedChildren(of: item.id).map { id in
+            let child = items[id] ?? Item(id)
+            items[id] = child
+            return child
+        }
+        item.children = children
+        return children
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        children(of: item as? Item ?? root).count
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        children(of: item as? Item ?? root)[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        guard let content, !content.isPreview, let item = item as? Item else { return false }
+        return content.tree.isExpandable(item.id, opensPackages: content.options.opensPackages)
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let content, let id = (item as? Item)?.id else { return nil }
+        let identifier = NSUserInterfaceItemIdentifier("file")
+        let cell = outlineView.makeView(withIdentifier: identifier, owner: nil) as? FileCell ?? FileCell()
+        cell.identifier = identifier
+        cell.show(
+            id, in: content.tree, metric: content.options.metric, scale: outline.window?.backingScaleFactor ?? 2)
+        cell.isDisplayed = id == content.displayed
+        return cell
+    }
+
+    func outlineView(
+        _ outlineView: NSOutlineView, typeSelectStringFor tableColumn: NSTableColumn?, item: Any
+    ) -> String? {
+        (item as? Item).flatMap { content?.tree.name(of: $0.id) }
+    }
+
+    // MARK: Actions
+
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { content?.isPreview == false }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        guard !isUpdating, content?.scanRevision == browser.scanRevision else { return }
+        browser.select(item(atRow: outline.selectedRow)?.id)
+    }
+
+    @objc private func openClickedItem() {
+        guard let id = item(atRow: outline.clickedRow)?.id else { return }
+        browser.perform(browser.isAvailable(.zoomIn, for: id) ? .zoomIn : .quickLook, on: id)
+    }
+}
+
+private final class OutlineView: NSOutlineView {
+    var menuForRow: ((Int) -> NSMenu?)?
+    var pressSpace: (() -> Void)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        guard row >= 0 else { return nil }
+        selectRowIndexes([row], byExtendingSelection: false)
+        return menuForRow?(row)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == " " { pressSpace?() } else { super.keyDown(with: event) }
+    }
+}
+
+/// One line of the list: an icon, a name and a size. The bar below shows how much of the folder around it the item
+/// takes up.
+private final class FileCell: NSTableCellView {
+    static let height: CGFloat = 30
+
+    private let icon = NSImageView()
+    private let name = NSTextField(labelWithString: "")
+    private let size = NSTextField(labelWithString: "")
+    private let bar = NSView()
+    private var share: CGFloat = 0
+    private var category: FileCategory?
+    private var iconSources: [FileIcons.Source] = []
+    private var iconScale: CGFloat = 2
+    private var loading: Task<Void, Never>?
+
+    /// Whether the map currently shows this folder.
+    var isDisplayed = false {
+        didSet { name.font = .systemFont(ofSize: 13, weight: isDisplayed ? .semibold : .regular) }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        name.lineBreakMode = .byTruncatingMiddle
+        name.cell?.truncatesLastVisibleLine = true
+        size.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        size.textColor = .secondaryLabelColor
+        size.alignment = .right
+        bar.wantsLayer = true
+        bar.layer?.cornerRadius = 1.5
+        for view in [icon, name, size, bar] { addSubview(view) }
+        imageView = icon
+        textField = name
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+
+    func show(_ id: NodeID, in tree: FileTree, metric: SizeMetric, scale: CGFloat) {
+        let node = tree[id]
+        let bytes = node.size(metric)
+        iconSources = FileIcons.sources(for: id, in: tree)
+        iconScale = scale
+        showIcon()
+        name.stringValue = tree.name(of: id)
+        size.stringValue = bytes.asFileSize
+        let whole = tree.parent(of: id).map { tree[$0].size(metric) } ?? 0
+        share = whole > 0 ? min(CGFloat(bytes) / CGFloat(whole), 1) : 0
+        // Folders are grey on the map, too.
+        category = node.isDirectory && !node.flags.contains(.package) ? nil : tree.kind(of: id).category
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func showIcon() {
+        let look = FileIcons.Look(size: 18, scale: iconScale, isDark: isDark)
+        let (image, missing) = FileIcons.best(of: iconSources, look: look)
+        icon.image = image
+        loading?.cancel()
+        guard !missing.isEmpty else { return }
+        loading = Task { [weak self] in
+            for source in missing {
+                guard let image = await FileIcons.load(source, look: look), !Task.isCancelled else { return }
+                self?.icon.image = image
+            }
+        }
+    }
+
+    private var isDark: Bool { effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        showIcon()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        guard let window else { return }
+        iconScale = window.backingScaleFactor
+        showIcon()
+    }
+
+    override func layout() {
+        super.layout()
+        let left: CGFloat = 24
+        icon.frame = CGRect(x: 1, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        let sizeWidth = min(size.intrinsicContentSize.width, bounds.width / 2)
+        let textHeight = name.intrinsicContentSize.height
+        // Text fields draw their text a little inside their frame.
+        size.frame = size.frame(
+            forAlignmentRect: CGRect(x: bounds.width - sizeWidth, y: 4.5, width: sizeWidth, height: textHeight))
+        let nameWidth = max(0, bounds.width - left - sizeWidth - 10)
+        name.frame = name.frame(forAlignmentRect: CGRect(x: left, y: 4, width: nameWidth, height: textHeight))
+        bar.frame = CGRect(x: left, y: bounds.height - 7, width: max(2, (bounds.width - left) * share), height: 3)
+    }
+
+    override func updateLayer() {
+        let color = category.map { NSColor($0.color(dark: isDark)) } ?? NSColor(white: 0.5, alpha: 0.45)
+        bar.layer?.backgroundColor = color.cgColor
+        bar.isHidden = share == 0
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+}
+
+extension NSColor {
+    convenience init(_ color: SRGBColor) {
+        self.init(srgbRed: CGFloat(color.red), green: CGFloat(color.green), blue: CGFloat(color.blue), alpha: 1)
+    }
+}
