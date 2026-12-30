@@ -27,6 +27,8 @@ async function photograph(type, name, options, launch = {}) {
   const phone = devices['iPhone 15'];
   await Promise.all([
     photograph(webkit, 'webkit-phone', { ...phone, colorScheme: 'light' }),
+    photograph(webkit, 'webkit-small', { ...devices['iPhone SE (3rd gen)'], isMobile: false, colorScheme: 'dark' }),
+    photograph(webkit, 'webkit-tablet', { ...devices['iPad (gen 7)'], isMobile: false, colorScheme: 'light' }),
     photograph(chromium, 'chrome-desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }, { channel: 'chrome' }),
   ]);
   // Pictures for the page itself: the map without JavaScript, and the preview that other sites show next to a link.

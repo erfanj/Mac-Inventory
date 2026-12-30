@@ -6,7 +6,9 @@ Mac Inventory shows a disk or folder as a map in which every file is a tile. The
 It's a new app in the spirit of [Disk Inventory X](https://www.derlien.com), which was last updated in 2019 and only
 exists for Intel Macs. This one is written from scratch in Swift for current Macs.
 
-![Mac Inventory showing a folder, with its files on the left and the map next to them](docs/images/map-light.webp)
+**[Website](https://erfanj.github.io/mac-inventory/)** · **[Download](https://github.com/erfanj/Mac-Inventory/releases/latest)**
+
+![Mac Inventory showing a folder, with its files on the left, the map next to them, and the kinds of files on the right](docs/images/map-light.webp)
 
 ## What it does
 
@@ -25,7 +27,7 @@ exists for Intel Macs. This one is written from scratch in Swift for current Mac
   elsewhere on the Mac. To start from Finder, right-click a folder and choose **Scan with Mac Inventory**, or drop the
   folder on the app's icon or into its window.
 
-![The same folder in dark mode, with only images highlighted](docs/images/highlight-dark.webp)
+![A search for "final" in dark mode, with everything else on the map darkened](docs/images/search-dark.webp)
 
 ## How fast is it?
 
@@ -45,8 +47,17 @@ million files, took about 25 s the first time. To compare them on your own Mac, 
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 15 or later (tested on 15.8, 26.7 and 27.0), and Xcode 27 to build the app.
-There's no download yet.
+You need a Mac with Apple silicon and macOS 15 or later (tested on 15.8, 26.7 and 27.0).
+
+1. [Download the disk image](https://github.com/erfanj/Mac-Inventory/releases/latest), open it, and drag **Mac Inventory**
+   into **Applications**.
+2. Open the app. It isn't notarized by Apple yet, so macOS stops it the first time. Click **Done**.
+3. In **System Settings › Privacy & Security**, scroll down to the message about Mac Inventory, click **Open Anyway** and
+   confirm. After that, it opens like any other app.
+
+### Build it yourself
+
+With Xcode 27, this puts **Mac Inventory** into the `build` folder:
 
 ```sh
 git clone https://github.com/erfanj/Mac-Inventory.git
@@ -54,8 +65,7 @@ cd Mac-Inventory
 Scripts/build-app.sh
 ```
 
-This puts **Mac Inventory** into the `build` folder. Move it to your Applications folder. You can also open
-`MacInventory.xcodeproj` and press Run.
+You can also open `MacInventory.xcodeproj` and press Run.
 
 ### Full Disk Access
 
@@ -86,7 +96,16 @@ in Xcode under **Signing & Capabilities**.
 
 - `App` is the app, `Core` the engine as a Swift package, and `UITests` drive the real app. [How it works](docs/DESIGN.md)
   explains the scanner, the map and the choice of colours.
+- `site` is the website. It needs no build step: `python3 -m http.server --directory site` shows it. To publish a change,
+  copy the folder to `mac-inventory` in [erfanj.github.io](https://github.com/erfanj/erfanj.github.io).
+- To publish a new version, set its number in the Xcode project and push a tag such as `v1.0`. Once all tests have passed,
+  GitHub makes the disk image and the release.
 - `swift test --package-path Core` runs the engine's tests, on Linux too.
 - `swift run --package-path Core -c release inventory ~/Downloads` scans a folder from the command line.
 - `swift Scripts/make-demo-folder.swift ~/Demo` creates a folder with made-up files to try things on. They look large but
   take almost no time to create.
+
+---
+
+Made by [@erfanj](https://github.com/erfanj)  
+The Basics Well Made Series

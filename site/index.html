@@ -25,6 +25,10 @@
 <script type="importmap">
   { "imports": { "./map.js": "./map.js?v=1", "./renderer.js": "./renderer.js?v=1", "./sample.js": "./sample.js?v=1", "./treemap.js": "./treemap.js?v=1" } }
 </script>
+<link rel="modulepreload" href="map.js?v=1">
+<link rel="modulepreload" href="renderer.js?v=1">
+<link rel="modulepreload" href="sample.js?v=1">
+<link rel="modulepreload" href="treemap.js?v=1">
 <script type="module" src="main.js?v=1"></script>
 </head>
 <body>
@@ -39,7 +43,7 @@
       <img class="icon" src="assets/icon.png" width="96" height="96" alt="">
       <h1>Mac Inventory</h1>
       <p class="lead">Everything on your Mac, drawn to size.</p>
-      <a class="download" href="https://github.com/erfanj/Mac-Inventory/releases/download/v1.0/Mac-Inventory-1.0.dmg"><span>Download</span> <span>2.7 MB</span></a>
+      <a class="download" href="https://github.com/erfanj/Mac-Inventory/releases/download/v1.0/Mac-Inventory-1.0.dmg"><span>Download</span> <span>2.4 MB</span></a>
       <p class="note">Version 1.0, free, for Macs with Apple silicon and macOS 15 or later. macOS stops it the first time you open it. <a href="#first-time">Here’s how to let it in.</a></p>
     </section>
 
@@ -57,7 +61,7 @@
 
     <section class="step" data-step="inside">
       <h2>Look inside</h2>
-      <p>Open a folder, and it grows until it fills the map. This one is called Projects. The fine green weave is 1,600 packages that one small website can’t do without.</p>
+      <p>Open a folder, and it grows until it fills the map. This one is called Projects. Somewhere in the green are 1,600 packages that one small website can’t do without.</p>
     </section>
 
     <section class="step" data-step="name">
@@ -118,7 +122,7 @@
   <div class="picture">
     <picture>
       <source srcset="assets/disk-dark.webp" media="(prefers-color-scheme: dark)">
-      <img class="shadow" src="assets/disk-light.webp" width="1080" height="720" loading="lazy" alt="The opened disk image, with Mac Inventory next to the Applications folder.">
+      <img class="shadow" src="assets/disk-light.webp" width="540" height="360" loading="lazy" alt="The opened disk image, with Mac Inventory next to the Applications folder.">
     </picture>
   </div>
   <div class="text">
@@ -138,7 +142,7 @@
   <div class="picture">
     <div class="woven">
       <p>Basics Well Made</p>
-      <p class="size">2.7 MB</p>
+      <p class="size">2.4 MB</p>
       <p>Fits Macs with Apple silicon<br>macOS 15 or later</p>
       <p>99% Swift<br>1% Metal</p>
       <p>Never goes online<br>Free, and so are returns</p>
@@ -156,7 +160,7 @@
       <li>Light and dark, VoiceOver, Reduce Motion</li>
       <li><a href="https://github.com/erfanj/Mac-Inventory">Source code on GitHub</a></li>
     </ul>
-    <a class="download" href="https://github.com/erfanj/Mac-Inventory/releases/download/v1.0/Mac-Inventory-1.0.dmg"><span>Download</span> <span>2.7 MB</span></a>
+    <a class="download" href="https://github.com/erfanj/Mac-Inventory/releases/download/v1.0/Mac-Inventory-1.0.dmg"><span>Download</span> <span>2.4 MB</span></a>
   </div>
 </section>
 

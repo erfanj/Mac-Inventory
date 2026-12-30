@@ -162,7 +162,7 @@ function updateTrash() {
   for (const { file, action, row } of largest) {
     row.classList.toggle('gone', !isThere(file));
     action.textContent = isThere(file) ? 'Throw away' : 'Put back';
-    action.ariaLabel = isThere(file) ? `Throw ${file.name} away` : `Put ${file.name} back`;
+    action.ariaLabel = `${action.textContent} ${file.name}`;
   }
   const bytes = trash.reduce((sum, file) => sum + file.bytes, 0);
   refund.textContent = bytes ? formatSize(bytes) : '0 GB';

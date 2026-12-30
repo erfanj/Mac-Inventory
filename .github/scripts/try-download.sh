@@ -6,40 +6,65 @@ sw_vers -productVersion
 swiftc -o build/window .github/scripts/window.swift
 clang -fobjc-arc -framework Cocoa -o build/retina-display .github/scripts/retina-display.m
 build/retina-display & sleep 5
-ask() { perl -e 'alarm 25; exec @ARGV' osascript -e "$1" 2>&1 | cut -c1-1500; }
+ask() { perl -e 'alarm 40; exec @ARGV' osascript -e "$1" 2>&1 | cut -c1-2500; }
 events() { ask "tell application \"System Events\" to $1"; }
 photo() { screencapture -x -o -l "$(build/window "$2" | head -1)" "$out/$1.png"; }
+# Every text and button of a window: show PROCESS
+show() {
+    ask "tell application \"System Events\" to tell process \"$1\"
+        set found to \"\"
+        repeat with part in (get entire contents of window 1)
+            try
+                if role of part is \"AXStaticText\" then set found to found & \"text: \" & (value of part) & linefeed
+                if role of part is \"AXButton\" then set found to found & \"button: \" & (name of part) & linefeed
+            end try
+        end repeat
+        return found
+    end tell"
+}
+press() {
+    ask "tell application \"System Events\" to tell process \"$1\"
+        repeat with part in (get entire contents of window 1)
+            try
+                if role of part is \"AXButton\" and name of part is \"$2\" then
+                    click part
+                    return \"clicked $2\"
+                end if
+            end try
+        end repeat
+        return \"no button $2\"
+    end tell"
+}
 
-spctl --status; sudo spctl --global-enable; sleep 1; spctl --status
+spctl --status
 image="$HOME/Downloads/Mac-Inventory-1.0.dmg"
 mkdir -p "$HOME/Downloads"; cp "$1" "$image"
-xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$image"
-for look in dark light; do
+mark="0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)"
+xattr -w com.apple.quarantine "$mark" "$image"
+for look in light dark; do
     events "tell appearance preferences to set dark mode to $([ $look = dark ] && echo true || echo false)"
-    open "$image"; sleep 6
-    photo "$look-disk" Finder; screencapture -x "$out/$look-disk-screen.png"
-    ask 'tell application "Finder" to get {name, bounds} of every window'
-    [ $look = dark ] && ask 'tell application "Finder" to close every window'
-    sleep 1
+    sleep 3; open "$image"; sleep 5
+    photo "$look-disk" Finder
+    ask 'tell application "Finder" to close every window'
 done
-ask 'tell application "Finder" to duplicate item "Mac Inventory.app" of disk "Mac Inventory" to folder "Applications" of startup disk'
+# Finder marks what it copies from a downloaded disk image. ditto doesn't, so that's done here.
 app="/Applications/Mac Inventory.app"
-ls -la /Applications | grep Mac; xattr -l "$app"; spctl --assess --type execute --verbose=4 "$app"
-open "$app" & sleep 8
-screencapture -x "$out/warning.png"
-for process in CoreServicesUIAgent UserNotificationCenter; do
-    events "tell process \"$process\" to get entire contents of window 1"
-    events "tell process \"$process\" to get value of every static text of window 1"
-done
-events 'tell process "CoreServicesUIAgent" to click button "Done" of window 1'; sleep 2
-open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 7
-screencapture -x "$out/settings.png"
-ask 'tell application "System Settings" to quit'; sleep 1
-# What "Open Anyway" does needs a password. The rest is the same as after that.
-xattr -d -r com.apple.quarantine "$app"
-open "$app"; sleep 5; photo app "Mac Inventory"; screencapture -x "$out/app-screen.png"
+ditto "/Volumes/Mac Inventory/Mac Inventory.app" "$app" && xattr -w -r com.apple.quarantine "$mark" "$app"
+xattr -l "$app"; spctl --assess --type execute --verbose=4 "$app"
+events "tell appearance preferences to set dark mode to false"
+open "$app" & sleep 7
+screencapture -x "$out/warning.png"; echo "--- warning"; show CoreServicesUIAgent
+press CoreServicesUIAgent Done; sleep 2
+open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 5
+screencapture -x "$out/settings.png"; echo "--- settings"; press "System Settings" "Open Anyway"; sleep 3
+screencapture -x "$out/anyway.png"; echo "--- open anyway"; show CoreServicesUIAgent
+press CoreServicesUIAgent "Open Anyway"; sleep 3
+screencapture -x "$out/confirm.png"; pgrep -lf "MacOS/Mac Inventory"
+# To confirm this, one needs a password. The rest is the same as after that.
+killall CoreServicesUIAgent SecurityAgent "System Settings"; xattr -d -r com.apple.quarantine "$app"; sleep 1
+open "$app"; sleep 5; photo app "Mac Inventory"; screencapture -x "$out/app-screen.png"; echo "--- app"
 events 'tell process "Mac Inventory" to get {title, size} of every window'
 codesign --verify --strict --verbose=2 "$app"
 defaults read "$app/Contents/Info" CFBundleShortVersionString
 kill %1
-ls -la "$out"
+ls "$out"
