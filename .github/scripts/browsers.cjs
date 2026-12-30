@@ -1,5 +1,5 @@
 // Temporary. node browsers.cjs <folder>
-const { chromium, webkit, devices } = require('playwright');
+const { chromium, firefox, webkit, devices } = require('playwright');
 const out = process.argv[2];
 const address = 'http://localhost:8123/';
 async function photograph(type, name, options, launch = {}) {
@@ -25,6 +25,8 @@ async function photograph(type, name, options, launch = {}) {
 }
 (async () => {
   const phone = devices['iPhone 15'];
+  await photograph(webkit, 'webkit-desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  await photograph(firefox, 'firefox-desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   await Promise.all([
     photograph(webkit, 'webkit-phone', { ...phone, colorScheme: 'light' }),
     photograph(webkit, 'webkit-small', { ...devices['iPhone SE (3rd gen)'], isMobile: false, colorScheme: 'dark' }),

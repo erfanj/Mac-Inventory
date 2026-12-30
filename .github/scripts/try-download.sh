@@ -26,7 +26,7 @@ press() {
     ask "tell application \"System Events\" to tell process \"$1\"
         repeat with part in (get entire contents of window 1)
             try
-                if role of part is \"AXButton\" and name of part is \"$2\" then
+                if role of part is \"AXButton\" and {name of part, title of part, description of part} contains \"$2\" then
                     click part
                     return \"clicked $2\"
                 end if
@@ -56,7 +56,9 @@ open "$app" & sleep 7
 screencapture -x "$out/warning.png"; echo "--- warning"; show CoreServicesUIAgent
 press CoreServicesUIAgent Done; sleep 2
 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 5
-screencapture -x "$out/settings.png"; echo "--- settings"; press "System Settings" "Open Anyway"; sleep 3
+screencapture -x "$out/settings.png"; echo "--- settings"; press "System Settings" "Open Anyway"; sleep 1
+# Where the button was in the pictures, for the case that it can't be found by its name.
+events "click at $2"; sleep 3
 screencapture -x "$out/anyway.png"; echo "--- open anyway"; show CoreServicesUIAgent
 press CoreServicesUIAgent "Open Anyway"; sleep 3
 screencapture -x "$out/confirm.png"; pgrep -lf "MacOS/Mac Inventory"

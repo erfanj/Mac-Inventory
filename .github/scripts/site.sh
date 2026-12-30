@@ -6,8 +6,9 @@ swiftc -o build/window .github/scripts/window.swift
 clang -fobjc-arc -framework Cocoa -o build/retina-display .github/scripts/retina-display.m
 build/retina-display & sleep 5
 python3 -m http.server 8123 --directory site >/dev/null 2>&1 &
+python3 -m http.server 8124 --directory .github/scripts >/dev/null 2>&1 &
 if [ "$1" = all ]; then
-    (mkdir -p build/browsers && cd build/browsers && npm init -y >/dev/null && npm install --silent playwright && npx playwright install webkit | tail -1) &
+    (mkdir -p build/browsers && cd build/browsers && npm init -y >/dev/null && npm install --silent playwright && npx playwright install webkit firefox | tail -1) &
     npm=$!
 fi
 sudo safaridriver --enable; safaridriver -p 4444 & sleep 2

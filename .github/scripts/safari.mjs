@@ -1,5 +1,6 @@
 // Temporary. node safari.mjs <light|dark> <folder>
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 
 const [look, out] = process.argv.slice(2);
 const wait = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
@@ -22,6 +23,8 @@ const photo = (name) => {
 };
 try {
   await send('POST', `${session}/window/rect`, { x: 60, y: 30, width: 1440, height: 950 });
+  await send('POST', `${session}/url`, { url: 'http://localhost:8124/control.html' });
+  await wait(1500); photo('control'); console.log(await run('return window.renderer'));
   await send('POST', `${session}/url`, { url: 'http://localhost:8123/' });
   await wait(300); photo('loading');
   await wait(2500); photo('start');
@@ -37,13 +40,16 @@ try {
     await wait(700); photo(`part-${selector.replace(/\W+/g, '')}`);
   }
   await run('scrollTo({ top: 1e6, behavior: "instant" })'); await wait(500); photo('end');
-  // How smooth is it?
+  // What did WebGL really draw? That's what can be read from it right after a frame.
   await run('scrollTo({ top: 0, behavior: "instant" })'); await wait(1500);
-  await run(`window.frames = []; const step = (now) => { frames.push(now); if (frames.length < 400 && now - frames[0] < 1500) requestAnimationFrame(step); };
-    requestAnimationFrame(step); [...document.querySelectorAll(".label.title")].find((title) => title.textContent.startsWith("Projects")).click()`);
-  await wait(2000);
-  console.log(look, 'frames in 1.5 s:', await run('return [frames.length, Math.max(...frames.slice(1).map((t, i) => t - frames[i]))]'));
-  photo('opened');
+  await run(`const draw = WebGL2RenderingContext.prototype.drawArraysInstanced;
+    WebGL2RenderingContext.prototype.drawArraysInstanced = function (...all) {
+      draw.apply(this, all); window.errorCode = this.getError(); window.frame = this.canvas.toDataURL('image/png');
+    };
+    [...document.querySelectorAll(".label.title")].find((title) => title.textContent.startsWith("Projects")).click()`);
+  await wait(3000); photo('opened');
+  fs.writeFileSync(`${out}/webgl-${look}.png`, Buffer.from((await run('return window.frame')).split(',')[1], 'base64'));
+  console.log(look, 'error code', await run('return window.errorCode'));
 } finally {
   await send('DELETE', session);
 }

@@ -6,9 +6,9 @@
   --quiet: #65676f;
   --line: #d9dadf;
   --edge: #0009;
-  --margin: clamp(20px, 3.6vw, 64px);
+  --margin: clamp(36px, 3.6vw, 64px);
   /* Pictures on the left, text on the right, from the top of the page to the bottom. */
-  --columns: minmax(0, 1fr) clamp(380px, 38vw, 660px);
+  --columns: minmax(0, 1fr) clamp(400px, 38vw, 660px);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -146,6 +146,7 @@ button { border: 0; background: none; color: inherit; font: inherit; letter-spac
 /* Things to try in the text */
 
 .choice { display: flex; justify-content: space-between; gap: 16px; max-width: none; font-variant-numeric: tabular-nums; }
+.choice span + span { white-space: nowrap; }
 .swatches { display: flex; gap: 8px; margin-top: 12px; }
 .swatches button { flex: 1; aspect-ratio: 1; background: var(--light); }
 .swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--ink); }
@@ -176,6 +177,10 @@ input:focus { border-bottom-width: 2px; }
 .cart li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px; height: 48px; border-bottom: 1px solid var(--line); }
 .cart span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cart button { min-width: 5.4em; text-align: right; white-space: nowrap; }
+@media (max-width: 1100px) {
+  .cart { font-size: 16px; }
+  .cart li { gap: 12px; }
+}
 .cart + .choice { margin-top: 14px; }
 .cart .gone span { color: var(--quiet); text-decoration: line-through; text-decoration-thickness: 1px; }
 
@@ -238,7 +243,7 @@ footer p { padding: 32px var(--margin) 40px; }
 /* Phones, and tablets held upright: the map stays at the top, and the text goes below it. */
 
 @media (max-width: 760px), (max-width: 1100px) and (orientation: portrait) {
-  :root { --columns: minmax(0, 1fr); --map: 44svh; }
+  :root { --columns: minmax(0, 1fr); --margin: clamp(20px, 3.6vw, 40px); --map: 44svh; }
 
   .display { z-index: 1; height: var(--map); grid-template-rows: minmax(0, 1fr) 42px; border-bottom: 1px solid var(--line); background: var(--page); }
   .story { grid-area: 1 / 1; padding-top: var(--map); }

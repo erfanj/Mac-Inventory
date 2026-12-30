@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 40px; background: #fff; color: #000; font: 24px sans-serif } canvas { width: 200px; height: 200px }</style>
+<p>Text, then red (2D), green (WebGL 1), blue (WebGL 2) and orange (WebGL 2, drawn again and again)</p>
+<canvas id="a" width="200" height="200"></canvas> <canvas id="b" width="200" height="200"></canvas>
+<canvas id="c" width="200" height="200"></canvas> <canvas id="d" width="200" height="200"></canvas>
+<script>
+  const two = a.getContext('2d'); two.fillStyle = 'red'; two.fillRect(0, 0, 200, 200);
+  const clear = (gl, ...color) => { gl.clearColor(...color, 1); gl.clear(gl.COLOR_BUFFER_BIT); };
+  clear(b.getContext('webgl'), 0, 0.7, 0);
+  const gl = c.getContext('webgl2', { alpha: false, antialias: false }); clear(gl, 0, 0, 1);
+  const again = d.getContext('webgl2'); (function draw() { clear(again, 1, 0.6, 0); requestAnimationFrame(draw); })();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  window.renderer = [gl.getParameter(gl.VERSION), info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL), gl.getError()];
+</script>

@@ -18,7 +18,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, macos-26, xcode-27]
+        include:
+          - { system: macos-15, button: "{1076, 598}" }
+          - { system: macos-26, button: "{1076, 549}" }
+          - { system: xcode-27, button: "{1086, 488}" }
     runs-on: ${{ matrix.system }}
     timeout-minutes: 10
     steps:
@@ -27,7 +30,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download 52724745443 --name "Mac Inventory" --dir "$RUNNER_TEMP/image"
-          .github/scripts/try-download.sh "$RUNNER_TEMP/image/Mac-Inventory-1.0.dmg"
+          .github/scripts/try-download.sh "$RUNNER_TEMP/image/Mac-Inventory-1.0.dmg" "${{ matrix.button }}"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -42,6 +45,7 @@ jobs:
       matrix:
         include:
           - { system: macos-15, browsers: safari }
+          - { system: macos-26, browsers: safari }
           - { system: xcode-27, browsers: all }
     runs-on: ${{ matrix.system }}
     timeout-minutes: 12

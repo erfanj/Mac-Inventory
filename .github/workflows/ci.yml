@@ -83,6 +83,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "Mac-Inventory-$version.dmg" "Mac-Inventory-$version.dmg.sha256" \
             --verify-tag --title "Mac Inventory $version" --notes "$NOTES"
         env:
-          NOTES: |
+          NOTES: >-
             For Macs with Apple silicon and macOS 15 or later. This app isn't notarized by Apple yet, so macOS stops it
             when you open it for the first time. [Here's how to let it in.](https://erfanj.github.io/mac-inventory/#first-time)
