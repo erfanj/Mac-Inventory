@@ -32,9 +32,15 @@ export class TreemapView extends EventTarget {
     this.labels = new Map();
     this.leavingLabels = [];
 
-    this.canvas = element.appendChild(document.createElement('canvas'));
+    this.canvas = document.createElement('canvas');
     this.canvas.ariaHidden = 'true';
-    this.renderer = new Renderer(this.canvas, kinds);
+    this.renderer = Renderer.make(this.canvas, kinds);
+    if (!this.renderer) {
+      // Without WebGL 2, there's only a picture, the same as without JavaScript.
+      element.innerHTML = element.querySelector('noscript')?.textContent ?? '';
+      return;
+    }
+    element.append(this.canvas);
     this.overlay = element.appendChild(document.createElement('div'));
     this.overlay.className = 'labels';
     this.hoverMarker = element.appendChild(document.createElement('div'));
@@ -69,7 +75,7 @@ export class TreemapView extends EventTarget {
   /** Lays out the current state and moves everything from where it is now to where it belongs. */
   update(duration) {
     const { clientWidth, clientHeight } = this.element;
-    if (!this.state || !clientWidth || !clientHeight) return;
+    if (!this.renderer || !this.state || !clientWidth || !clientHeight) return;
     this.scale = devicePixelRatio;
     const [width, height] = [clientWidth, clientHeight].map((points) => Math.round(points * this.scale));
     const next = makeLayout(this.state.folder, width, height, this.scale, titleHeight);
@@ -237,6 +243,8 @@ export class TreemapView extends EventTarget {
   }
 
   clicked(event) {
+    // On the Mac, a double-click opens things. Here, one click is enough, and the second one shouldn't go further.
+    if (event.detail > 1) return;
     const cell = this.cell(event);
     if (cell) this.dispatchEvent(new CustomEvent('open', { detail: cell }));
   }

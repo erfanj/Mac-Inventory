@@ -9,20 +9,42 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
-  pictures:
-    name: Photograph the app
-    runs-on: xcode-27
-    timeout-minutes: 20
+  download:
+    name: Try the download on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: Scripts/build-app.sh
-      - run: .github/scripts/pictures.sh
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52724745443 --name "Mac Inventory" --dir "$RUNNER_TEMP/image"
+          .github/scripts/try-download.sh "$RUNNER_TEMP/image/Mac-Inventory-1.0.dmg"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: pictures
+          name: download-${{ matrix.system }}
           path: build/pictures
+          retention-days: 3
+
+  site:
+    name: Look at the website in Safari
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/scripts/site.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: site
+          path: build/site
           retention-days: 3

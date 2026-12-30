@@ -91,12 +91,14 @@ const attributes = 7;
 const changes = { moves: 0, appears: 1, leaves: 2 };
 
 export class Renderer {
-  /** Throws if there's no WebGL 2. */
-  constructor(canvas, kinds) {
-    this.canvas = canvas;
-    this.kinds = kinds;
-    this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' });
-    if (!this.gl) throw new Error('This browser has no WebGL 2.');
+  /** @returns null if there's no WebGL 2. */
+  static make(canvas, kinds) {
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' });
+    return gl && new Renderer(canvas, gl, kinds);
+  }
+
+  constructor(canvas, gl, kinds) {
+    Object.assign(this, { canvas, gl, kinds });
     this.prepare();
   }
 

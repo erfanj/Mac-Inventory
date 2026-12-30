@@ -129,7 +129,7 @@ export function listFiles() {
 
 /** The sample Mac as a tree. A package has no children, because it's shown as one file. */
 export function makeSample() {
-  const makeNode = (name, parent) => ({ name, parent, children: null, bytes: 0, size: 0, count: 0, kind: 0 });
+  const makeNode = (name, parent) => ({ name, parent, children: null, bytes: 0, files: 0, size: 0, count: 0, kind: 0 });
   const root = makeNode('Sample Mac', null);
   root.children = [];
   const folders = new Map([['', root]]);
@@ -158,6 +158,7 @@ export function makeSample() {
       node = file;
     }
     node.bytes += bytes;
+    node.files += 1;
   }
   measure(root, () => true);
   return root;
@@ -175,8 +176,7 @@ export function measure(folder, isThere) {
     if (node.children) {
       measure(node, isThere);
     } else {
-      node.count = isThere(node) ? 1 : 0;
-      node.size = node.count * node.bytes;
+      [node.size, node.count] = isThere(node) ? [node.bytes, node.files] : [0, 0];
     }
     folder.size += node.size;
     folder.count += node.count;
