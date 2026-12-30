@@ -20,6 +20,8 @@ jobs:
       matrix:
         include:
           - { system: macos-15, browsers: safari }
+          - { system: macos-26, browsers: safari }
+          - { system: xcode-27, browsers: safari }
     runs-on: ${{ matrix.system }}
     timeout-minutes: 12
     steps:

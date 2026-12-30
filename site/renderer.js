@@ -91,15 +91,12 @@ const attributes = 7;
 const changes = { moves: 0, appears: 1, leaves: 2 };
 
 export class Renderer {
-  /** @returns null if there's no WebGL 2, or if nothing appears when it draws, like in Safari on some virtual Macs. */
+  /** @returns null if there's no WebGL 2, or if no canvas ever appears on the screen, like in Safari on virtual Macs. */
   static make(canvas, kinds) {
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' });
-    if (!gl) return null;
-    const pixel = new Uint8Array(4);
-    gl.clearColor(1, 1, 1, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    return pixel[0] === 255 ? new Renderer(canvas, gl, kinds) : null;
+    const isBroken = document.createElement('canvas').toDataURL() === 'data:,';
+    const options = { alpha: false, antialias: false, powerPreference: 'low-power' };
+    const gl = isBroken ? null : canvas.getContext('webgl2', options);
+    return gl && new Renderer(canvas, gl, kinds);
   }
 
   constructor(canvas, gl, kinds) {
