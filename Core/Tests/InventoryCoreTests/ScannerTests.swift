@@ -138,10 +138,17 @@ import Glibc
 
     @Test(arguments: ["/usr/lib", "/Library", "/System/Library/Frameworks"])
     func bulkReaderAgreesWithPortableReader(onSystemFolder path: String) throws {
-        let bulk = try DiskScanner(path: path).runBlocking().tree
-        let portable = try DiskScanner(path: path, threadPlan: .automatic(), alwaysReadsPortably: true).runBlocking().tree
-        #expect(bulk.nodes.count > 100)
-        #expect(describe(bulk) == describe(portable))
+        var differences: Set<String> = []
+        // macOS sometimes writes to one of these files between the two scans, so there's more than one try.
+        for _ in 1...3 {
+            let bulk = describe(try DiskScanner(path: path).runBlocking().tree)
+            let portable = describe(
+                try DiskScanner(path: path, threadPlan: .automatic(), alwaysReadsPortably: true).runBlocking().tree)
+            #expect(bulk.count > 100)
+            if bulk == portable { return }
+            differences = Set(bulk).symmetricDifference(portable)
+        }
+        Issue.record("The two readers disagree, for example about \(differences.sorted().prefix(10))")
     }
 
     @Test func firmlinksAreFollowed() throws {
