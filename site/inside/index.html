@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What’s inside your Mac apps?</title>
+<meta name="description" content="96 of the most popular Mac apps, taken apart and drawn to size. 35 of them bring their own copy of a browser. Slack is 92% browser, Notion 94%.">
+<link rel="canonical" href="https://erfanj.github.io/mac-inventory/inside/">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://erfanj.github.io/mac-inventory/inside/">
+<meta property="og:site_name" content="Mac Inventory">
+<meta property="og:title" content="What’s inside your Mac apps?">
+<meta property="og:description" content="96 popular apps, drawn to size. 35 of them bring their own browser.">
+<meta property="og:image" content="https://erfanj.github.io/mac-inventory/inside/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A map of popular Mac apps. The browser engines inside of them are red.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131315" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../assets/icon-64.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="../assets/icon-touch.png">
+<link rel="stylesheet" href="../styles.css?v=2">
+<link rel="stylesheet" href="inside.css?v=1">
+<script type="importmap">
+  { "imports": { "../map.js": "../map.js?v=2", "../renderer.js": "../renderer.js?v=2", "../treemap.js": "../treemap.js?v=2" } }
+</script>
+<link rel="preload" href="apps.json" as="fetch" crossorigin>
+<script type="module" src="inside.js?v=1"></script>
+</head>
+<body>
+<main>
+
+<div class="tour">
+  <div class="story">
+
+    <section class="step hero" data-step="everything">
+      <p class="series"><span><a href="../">Mac Inventory</a></span> <span class="hanging tab" aria-hidden="true">Basics Well Made</span> <span>Made by <a href="https://github.com/erfanj" rel="me">@erfanj</a></span></p>
+      <h1>What’s inside your Mac apps?</h1>
+      <p class="lead">96 popular ones, taken apart and drawn to size.</p>
+      <div id="finder"></div>
+      <ul class="legend" id="legend"></ul>
+      <p class="note">Together they take up 60 GB. <span class="with-mouse">Click an app on the map to look inside.</span><span class="with-touch">Tap an app on the map to look inside.</span></p>
+    </section>
+
+    <section class="step" data-step="engine">
+      <h2>Browser included</h2>
+      <p>35 of these apps aren’t browsers, but bring one along: their own copy of Chromium, the engine inside Google Chrome. It lets their makers build one app for every system. If you had them all, you’d have the same engine 35 times, and it would take up 11.4 GB.</p>
+      <p class="choice"><span>How much of the app is a browser</span></p>
+      <div id="engines"></div>
+    </section>
+
+    <section class="step" data-step="intel">
+      <h2>Cut for another Mac</h2>
+      <p>In 38 of these apps, at least a quarter is a second copy of the program, for Macs with Intel processors. A Mac with Apple silicon has no use for it. macOS 27 doesn’t even run on Intel Macs any more.</p>
+      <p class="choice"><span>How much of the app is for Intel Macs</span></p>
+      <div id="intel"></div>
+    </section>
+
+    <section class="step" data-step="small">
+      <h2>Also comes in small</h2>
+      <p>Half of these apps are larger than 470 MB. These do their job in a fraction of that.</p>
+      <div id="small"></div>
+    </section>
+
+  </div>
+
+  <div class="display">
+    <div class="map" id="map" role="group" aria-label="Map of popular Mac apps">
+      <noscript><img src="preview.jpg" alt="Popular Mac apps as tiles. The browser engines inside of them are red."></noscript>
+    </div>
+    <div class="path" id="path"><span>Popular apps</span></div>
+    <p class="tab" aria-hidden="true">Basics Well Made</p>
+  </div>
+</div>
+
+<section class="yours">
+  <div>
+    <h2>Those were other people’s files. Now yours.</h2>
+    <p class="lead">Mac Inventory draws this map of your own Mac, and lets you clear it out.</p>
+  </div>
+  <div>
+    <a class="download" href="https://github.com/erfanj/Mac-Inventory/releases/latest/download/Mac-Inventory.dmg"><span>Download</span> <span>2.4 MB</span></a>
+    <p class="note">Free, with its <a href="https://github.com/erfanj/Mac-Inventory">source code on GitHub</a>, for Macs with Apple silicon and macOS 15 or later. No browser included. macOS stops it the first time you open it. <a href="../#first-time">Here’s how to let it in.</a></p>
+  </div>
+</section>
+
+<section class="all">
+  <h2>Everything in stock</h2>
+  <div class="scroll" id="all"></div>
+</section>
+
+<section class="method">
+  <h2>How this was measured</h2>
+  <div>
+    <p>These are the 100 Mac apps that were installed most often through <a href="https://formulae.brew.sh/analytics/cask-install/30d/">Homebrew</a> in December 2026. Its users are often developers, so there are more tools for them here than on most Macs.</p>
+    <p>Each app was downloaded from its maker on 31 December 2026, in the version for Apple silicon where there’s a choice. The sizes are those of the files inside the app as it’s installed. What an app downloads or saves later isn’t included.</p>
+    <p>Something counts as a browser engine if it’s a framework that contains Chromium’s own files. Apps that use the engine that’s already part of macOS don’t count. WeChat isn’t among the 35, because its copy is mixed with other code.</p>
+    <p id="left-out"></p>
+    <p>You can check all of this: <a href="https://github.com/erfanj/Mac-Inventory/blob/main/Scripts/weigh-apps.py">the script</a> does the measuring, and here are <a href="apps.json">the numbers</a>. If something’s wrong, <a href="https://github.com/erfanj/Mac-Inventory/issues">please say so</a>.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p>The Basics Well Made Series</p>
+  <p>Made by <a href="https://github.com/erfanj" rel="me">@erfanj</a></p>
+</footer>
+</body>
+</html>

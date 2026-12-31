@@ -100,6 +100,8 @@ in Xcode under **Signing & Capabilities**.
   explains the scanner, the map and the choice of colours.
 - `site` is the website. It needs no build step: `python3 -m http.server --directory site` shows it. To publish a change,
   copy the files to `mac-inventory` in [erfanj.github.io](https://github.com/erfanj/erfanj.github.io).
+- `site/inside` shows what popular Mac apps are made of. `Scripts/weigh-apps.py ~/Apps` measures them anew, on Linux too. The
+  numbers in the page's text have to be changed by hand.
 - To publish a new version, set its number in the Xcode project, write what's new into [CHANGELOG.md](CHANGELOG.md), and
   merge that into `main`. Then start the workflow **CI** on GitHub with **Publish this version**. Once all tests have
   passed, the version is among the [releases](https://github.com/erfanj/Mac-Inventory/releases). The website always

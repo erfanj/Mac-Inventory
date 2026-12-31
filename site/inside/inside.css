@@ -1,0 +1,42 @@
+/* What this page has in addition to ../styles.css */
+
+.hero h1 { align-self: end; margin-top: 40px; font-size: clamp(40px, 4.4vw, 76px); }
+
+#finder { position: relative; }
+#finder input { margin-bottom: 8px; }
+#finder .found { min-height: 3.2em; }
+#finder input::-webkit-calendar-picker-indicator { display: none !important; }
+#finder input::-webkit-search-cancel-button { appearance: none; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 12px; list-style: none; font-size: 15px; }
+.legend li::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 7px; background: var(--color); }
+.found button, .bars button, .all button { text-align: left; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+.found button:hover, .bars button:hover, .all button:hover { text-decoration-thickness: 2px; }
+
+.bars { display: grid; gap: 10px; list-style: none; }
+.bars li { display: grid; grid-template-columns: 1fr auto; gap: 0 16px; font-variant-numeric: tabular-nums; }
+.bars li::before { content: ""; order: 1; grid-column: 1 / -1; height: 12px; margin-top: 3px;
+  background: linear-gradient(var(--color), var(--color)) 0 / var(--share) 100% no-repeat, var(--line); }
+
+.yours { display: grid; grid-template-columns: var(--columns); align-items: center; padding: clamp(48px, 6vw, 110px) 0; background: var(--field); }
+.yours > div { padding: 0 var(--margin); }
+.yours .lead { margin-bottom: 0; }
+.yours .note { margin-top: 18px; }
+
+.all { padding: clamp(48px, 6vw, 96px) var(--margin); }
+.all .scroll { overflow-x: auto; margin-top: 28px; }
+.all table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.all th, .all td { padding: 9px 0 9px 20px; border-bottom: 1px solid var(--line); font-weight: 400; text-align: right; white-space: nowrap; }
+.all th:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.all thead { color: var(--quiet); font-size: 15px; }
+
+.method { display: grid; grid-template-columns: var(--columns); padding: clamp(48px, 6vw, 96px) 0; border-top: 1px solid var(--line); }
+.method > * { padding: 0 var(--margin); }
+.method > div { display: grid; gap: 16px; font-size: 16px; }
+
+@media (max-width: 760px), (max-width: 1100px) and (orientation: portrait) {
+  .yours, .method { row-gap: 28px; }
+  .hero h1 { margin-top: 24px; }
+  .all { font-size: 15px; }
+  .all th, .all td { padding-left: 12px; }
+}
