@@ -70,47 +70,66 @@ import Testing
         }
 
         try attach("one")
-        let tree = try DiskScanner(path: folder.absolute("disk")).runBlocking().tree
-        #expect(tree.volume.isLocal && !tree.volume.isReadOnly && !tree.volume.isStartupVolume)
-        #expect(tree.volume.hasLastingNumbers == !format.contains("FAT"))
-        #expect(tree.volume.identifier != nil)
-        let things = try tree.id("Things")
-        let ids = tree.allIDs.filter { tree.isInside($0, things) }
-        #expect(ids.count == 6)
-        func expect(_ status: ScannedItem.Status, _ moment: String) {
-            for id in ids { #expect(tree.scannedItem(id).status() == status, "\(tree.path(of: id)) \(moment)") }
-        }
-        for id in ids { #expect(tree.canMoveToTrash(id)) }
-        expect(.same, "after the scan")
-        #expect(tree[things].allocated >= 30_000)
-        #expect(ReclaimableSpace.measure(things, in: tree) == tree[things].allocated)
+        let first = try scanThings()
+        let volume = first.tree.volume
+        #expect(volume.isLocal && !volume.isReadOnly && !volume.isStartupVolume)
+        #expect(volume.hasLastingNumbers == !format.contains("FAT"))
+        #expect(volume.identifier != nil)
+        for id in first.ids { #expect(first.tree.canMoveToTrash(id)) }
+        expect(first, .same, "after the scan")
+        let things = try first.tree.id("Things")
+        #expect(first.tree[things].allocated >= 30_000)
+        #expect(ReclaimableSpace.measure(things, in: first.tree) == first.tree[things].allocated)
 
         try eject()
-        expect(.missing, "without the disk")
+        expect(first, .missing, "without the disk")
         try attach("other")
-        expect(.replaced, "with another disk")
+        expect(first, .replaced, "with another disk")
         try eject()
+        // macOS 15 gives a FAT32 disk another identifier each time it's connected. Better to ask for a new scan than to
+        // take another disk for this one.
+        let isMacOS15 = ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 15
+        let recognized: ScannedItem.Status = isMacOS15 && format == "MS-DOS FAT32" ? .replaced : .same
         try attach("one", "-readonly")
-        expect(.same, "on the disk that can only be read")
-        let readOnly = try DiskScanner(path: folder.absolute("disk")).runBlocking().tree
-        for id in readOnly.allIDs { #expect(!readOnly.canMoveToTrash(id)) }
+        expect(first, recognized, "on the disk that can only be read")
+        let readOnly = try scanThings()
+        for id in readOnly.ids { #expect(!readOnly.tree.canMoveToTrash(id)) }
         try eject()
         try attach("one")
-        expect(.same, "with the first disk again")
+        expect(first, recognized, "with the first disk again")
 
+        let second = try scanThings()
         // Disks can store the letters with dots as two characters each. For Swift, it's still the same name.
-        let item = tree.scannedItem(try #require(ids.first { tree.name(of: $0) == "Größe.txt" }))
+        let id = try #require(second.ids.first { second.tree.name(of: $0) == "Größe.txt" })
+        let item = second.tree.scannedItem(id)
         var trashed: NSURL?
         try FileManager.default.trashItem(at: item.url, resultingItemURL: &trashed)
         let trashedURL = try #require(trashed as URL?)
         #expect(item.status() == .missing)
         #expect(item.status(at: trashedURL) == .same)
         try FileManager.default.moveItem(at: trashedURL, to: item.url)
-        expect(.same, "after it was put back")
+        expect(second, .same, "after it was put back")
 
         try folder.makeFile("disk/new.txt", bytes: 20_000)
         try #require(rename(folder.absolute("disk/new.txt"), folder.absolute("disk/Things/Größe.txt")) == 0)
         #expect(item.status() == .replaced)
+    }
+
+    private typealias Things = (tree: FileTree, ids: [NodeID])
+
+    /// Scans the disk that's there now.
+    private func scanThings() throws -> Things {
+        let tree = try DiskScanner(path: folder.absolute("disk")).runBlocking().tree
+        let things = try tree.id("Things")
+        let ids = tree.allIDs.filter { tree.isInside($0, things) }
+        #expect(ids.count == 6)
+        return (tree, ids)
+    }
+
+    private func expect(_ things: Things, _ status: ScannedItem.Status, _ moment: String) {
+        for id in things.ids {
+            #expect(things.tree.scannedItem(id).status() == status, "\(things.tree.path(of: id)) \(moment)")
+        }
     }
 
     /// The startup disk has two volumes that look like one. Only one of them can be changed.
