@@ -31,8 +31,8 @@ jobs:
           archive: false
           retention-days: 3
 
-  trash:
-    name: Trash on ${{ matrix.system }}
+  access:
+    name: Access on ${{ matrix.system }}
     needs: app
     strategy:
       fail-fast: false
@@ -47,10 +47,10 @@ jobs:
           URL: ${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/${{ needs.app.outputs.app }}/zip
         run: |
           curl -sSfL -H "Authorization: Bearer $TOKEN" -o "$RUNNER_TEMP/app.zip" "$URL"
-          .github/scripts/trash.sh "$RUNNER_TEMP/app.zip"
+          .github/scripts/access.sh "$RUNNER_TEMP/app.zip"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: trash-${{ matrix.system }}
-          path: build/trash
+          name: access-${{ matrix.system }}
+          path: build/access
           retention-days: 3
