@@ -1,0 +1,25 @@
+name: Temporary
+
+on:
+  push:
+    branches: ["claude/trash-fixes"]
+
+concurrency:
+  group: temporary-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  numbers:
+    name: File numbers on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: swiftc -O -o /tmp/file-numbers .github/scripts/file-numbers.swift && /tmp/file-numbers
