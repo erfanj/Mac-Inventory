@@ -46,10 +46,9 @@ on run {wanted}
 end run
 S
 }
-try() { # <what to deny> [answer]
+try() { # <what to deny> [answer] [where]
     echo; echo "== Denied: $1"
-    profile="(version 1)(allow default)(deny $1 (subpath \"$HOME/.Trash\"))"
-    if [ -z "$1" ]; then profile="(version 1)(allow default)"; fi
+    profile="(version 1)(allow default)(deny $1 ${3:-(subpath \"$HOME/.Trash\")})"; echo "$profile"
     "$out/disclaim" /usr/bin/sandbox-exec -p "$profile" "$app/Contents/MacOS/Probe" > "$out/log.txt" 2>&1 & pid=$!
     if [ -n "$2" ]; then answer "$2"; fi
     for _ in $(seq 60); do kill -0 $pid 2> /dev/null || break; sleep 0.25; done
@@ -57,11 +56,12 @@ try() { # <what to deny> [answer]
     cat "$out/log.txt"; ls "$HOME/Probe things"; rm -rf "$HOME/Probe things"
 }
 mkdir -p ~/.Trash; echo "something else" > ~/.Trash/Twice.txt
-try "file-read* file-write-unlink" yes
-try "file-read-data"
+inside="(regex #\"^$HOME/\\.Trash/.+\")"
+try "file-read-data file-write-unlink" yes
 try "file-read-data file-write-unlink"
-try "file-read* file-write*"
+try "file-read* file-write-unlink" "" "$inside"
+try "file-read* file-write*" "" "$inside"
 tccutil reset AppleEvents io.github.erfanj.probe
-try "file-read* file-write-unlink" no
+try "file-read-data file-write-unlink" no
 echo; echo "Finder knows where things in the Trash were before: $(grep -a -o 'ptb[LN]' ~/.Trash/.DS_Store | sort | uniq -c | tr '\n' ' ')"
 cp ~/question.png "$out/" 2> /dev/null; true
