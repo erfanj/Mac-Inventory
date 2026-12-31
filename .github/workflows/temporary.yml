@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, macos-26, xcode-27]
+        system: [macos-15-intel, macos-26-intel, macos-14]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 5
     steps:
