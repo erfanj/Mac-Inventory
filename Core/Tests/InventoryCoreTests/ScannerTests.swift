@@ -239,6 +239,42 @@ import Glibc
         answer.signal()
     }
 
+    /// Otherwise, a disk couldn't be ejected after a scan.
+    @Test(arguments: [false, true]) func nothingStaysOpen(portably: Bool) throws {
+        try folder.makeRandomContents(seed: 4)
+        let descriptor = open(folder.path, O_RDONLY | O_DIRECTORY)
+        #expect(openPaths().contains(folder.path))
+        close(descriptor)
+
+        _ = try scan(portably: portably)
+        #expect(openPaths().filter { $0.hasPrefix(folder.path) } == [])
+
+        let stopped = Counter()
+        for _ in 0..<20 {
+            let scanner = DiskScanner(path: folder.path, threadPlan: .fixed(4), alwaysReadsPortably: portably)
+            let thread = Thread {
+                while scanner.progress.folders < 20 {}
+                scanner.cancel()
+            }
+            thread.start()
+            do { _ = try scanner.runBlocking() } catch ScanError.cancelled { stopped.value.add(1, ordering: .relaxed) }
+            #expect(openPaths().filter { $0.hasPrefix(folder.path) } == [])
+        }
+        #expect(stopped.value.load(ordering: .relaxed) > 0)
+    }
+
+    /// The paths of all files and folders that this process has open.
+    private func openPaths() -> [String] {
+        (0..<getdtablesize()).filter { fcntl($0, F_GETFD) != -1 }.compactMap { descriptor in
+            #if canImport(Darwin)
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            return fcntl(descriptor, F_GETPATH, &path) == 0 ? String(cString: path) : nil
+            #else
+            return try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/fd/\(descriptor)")
+            #endif
+        }
+    }
+
     @Test func pathsLongerThanTheSystemAllows() throws {
         // Every folder is opened relative to the one around it, so the length of the full path doesn't matter.
         let name = String(repeating: "x", count: 200)

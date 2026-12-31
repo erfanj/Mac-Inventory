@@ -8,14 +8,15 @@ import Testing
 /// Tries out disks with the formats that Macs use, and the disk that macOS runs from.
 @Suite(.serialized) final class DiskTests {
     private let folder: TemporaryFolder
+    /// The disk in the folder "disk", such as "/dev/disk4".
+    private var device: String?
 
     init() throws {
         folder = try TemporaryFolder()
         try folder.makeFolder("disk")
     }
 
-    // If a test has failed, its disk can still be there.
-    deinit { _ = try? run(["detach", "-force", folder.absolute("disk")], attempts: 1) }
+    deinit { if let device { _ = try? hdiutil("detach", "-force", device) } }
 
     // MARK: Disk images
 
@@ -25,44 +26,39 @@ import Testing
 
     /// Makes the contents of an image appear in the folder "disk".
     private func attach(_ name: String, _ options: String...) throws {
-        try hdiutil(["attach", "-nobrowse", "-mountpoint", folder.absolute("disk")] + options + [folder.absolute("\(name).dmg")])
+        let output = try hdiutil(
+            ["attach", "-nobrowse", "-mountpoint", folder.absolute("disk")] + options + [folder.absolute("\(name).dmg")])
+        device = output.split(whereSeparator: \.isWhitespace).first { $0.hasPrefix("/dev/disk") }.map(String.init)
     }
 
-    private func eject() throws { try hdiutil(["detach", folder.absolute("disk")]) }
-
-    private func hdiutil(_ arguments: String...) throws { try hdiutil(arguments) }
-
-    private func hdiutil(_ arguments: [String]) throws {
-        // Disks are sometimes still busy right after something was written to them.
-        try #require(try run(arguments, attempts: 20) == 0, "hdiutil \(arguments.joined(separator: " "))")
+    /// If the disk is busy, it can disappear from the folder without being ejected. Trying again only works with its
+    /// device.
+    private func eject() throws {
+        try hdiutil("detach", try #require(device))
+        device = nil
     }
 
-    private func run(_ arguments: [String], attempts: Int) throws -> Int32 {
-        var status: Int32 = -1
-        let start = ContinuousClock.now
-        for attempt in 0..<attempts where status != 0 {
+    @discardableResult private func hdiutil(_ arguments: String...) throws -> String { try hdiutil(arguments) }
+
+    /// Returns what the tool prints.
+    private func hdiutil(_ arguments: [String]) throws -> String {
+        var output = ""
+        for attempt in 0..<20 {
+            // Disks are sometimes still busy right after something was written to them.
             if attempt > 0 { usleep(250_000) }
-            let (code, output) = try start_(["/usr/bin/hdiutil"] + arguments)
-            status = code
-            guard status != 0 else { continue }
-            print("BUSY \(ProcessInfo.processInfo.processIdentifier) attempt \(attempt) after \(ContinuousClock.now - start): \(arguments.joined(separator: " ")): \(status) \(output)")
-            if arguments.first == "detach" {
-                print("WHO", try start_(["/usr/bin/sudo", "-n", "/usr/sbin/lsof", "-w", "-n", "-P", arguments.last!]).1)
-            }
+            let (process, pipe) = (Process(), Pipe())
+            process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+            process.arguments = arguments
+            (process.standardOutput, process.standardError) = (pipe, pipe)
+            try process.run()
+            output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            if process.terminationStatus == 0 { return output }
         }
-        return status
+        throw DiskError(description: "hdiutil \(arguments.joined(separator: " ")): \(output)")
     }
 
-    private func start_(_ command: [String]) throws -> (Int32, String) {
-        let process = Process(), pipe = Pipe()
-        process.executableURL = URL(filePath: command[0])
-        process.arguments = Array(command.dropFirst())
-        (process.standardOutput, process.standardError) = (pipe, pipe)
-        try process.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
-    }
+    private struct DiskError: Error, CustomStringConvertible { let description: String }
 
     // MARK: Tests
 

@@ -7,8 +7,9 @@ name="Mac Inventory"
 app="build/$name.app"
 image="build/Mac-Inventory.dmg"
 disk="/Volumes/$name"
+device=
 work=$(mktemp -d)
-trap 'hdiutil detach -quiet -force "$disk" || true; rm -rf "$work"' EXIT
+trap '[ -z "$device" ] || hdiutil detach -quiet -force "$device" || true; rm -rf "$work"' EXIT
 
 # Disk images are sometimes still busy right after something was written to them.
 patiently() {
@@ -19,11 +20,18 @@ patiently() {
     return 1
 }
 
+# Remembers the device, such as /dev/disk4. If a disk is busy, it can disappear from /Volumes without being ejected. Then
+# trying again only works with its device.
+attach() {
+    device=$(hdiutil attach "$@" | awk '/^\/dev\/disk/ && !found { print $1; found = 1 }')
+    test -n "$device"
+}
+
 mkdir "$work/contents"
 ditto "$app" "$work/contents/$name.app"
 ln -s /Applications "$work/contents/Applications"
 patiently hdiutil create -quiet -ov -volname "$name" -srcfolder "$work/contents" -fs APFS -format UDRW "$work/image.dmg"
-hdiutil attach -quiet -readwrite -noautoopen "$work/image.dmg"
+attach -readwrite -noautoopen "$work/image.dmg"
 
 # Finder remembers in a hidden file on the disk how its window should look.
 osascript - "$name" <<'SCRIPT'
@@ -50,11 +58,12 @@ end run
 SCRIPT
 patiently test -s "$disk/.DS_Store"
 sync
-patiently hdiutil detach -quiet "$disk"
+patiently hdiutil detach -quiet "$device"
+device=
 patiently hdiutil convert -quiet -ov "$work/image.dmg" -format ULMO -o "$image"
 
 # Is everything in there and unchanged?
-hdiutil attach -quiet -readonly -nobrowse "$image"
+attach -readonly -nobrowse "$image"
 codesign --verify --strict "$disk/$name.app"
 diff -r "$app" "$disk/$name.app"
 test "$(readlink "$disk/Applications")" = /Applications
