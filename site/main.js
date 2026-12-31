@@ -263,6 +263,20 @@ function followText() {
   for (const step of document.querySelectorAll('[data-step]')) observer.observe(step);
 }
 
+// The newest version of the app
+
+/** Asks GitHub what the buttons lead to. Until there's an answer, the page says what was true when it was last changed. */
+async function showNewestVersion() {
+  const response = await fetch('https://api.github.com/repos/erfanj/Mac-Inventory/releases/latest');
+  if (!response.ok) return;
+  const release = await response.json();
+  const image = release.assets.find((file) => file.name === 'Mac-Inventory.dmg');
+  if (!image) return;
+  const newest = { version: release.tag_name.replace('v', ''), size: formatSize(image.size) };
+  for (const place of document.querySelectorAll('[data-newest]')) place.textContent = newest[place.dataset.newest];
+}
+
 startScan();
 followText();
 addEventListener('resize', followText);
+showNewestVersion().catch(() => {});

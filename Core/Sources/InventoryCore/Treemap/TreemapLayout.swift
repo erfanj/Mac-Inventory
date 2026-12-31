@@ -277,6 +277,7 @@ private struct Builder {
 
     private func size(_ index: Int) -> Int64 {
         let node = nodes[index]
+        if node.flags.contains(.removed) { return 0 }
         if node.flags.contains(.synthetic) {
             let isShown = node.kind == BuiltInKind.freeSpace.rawValue ? options.showsFreeSpace : options.showsOtherSpace
             return isShown ? node.allocated : 0

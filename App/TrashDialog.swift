@@ -1,29 +1,29 @@
 import InventoryCore
 import SwiftUI
 
-/// Asks before an item is moved to the Trash, unless that's turned off in the settings.
+/// Asks before an item is moved to the Trash.
 struct TrashDialog: ViewModifier {
-    @Bindable var browser: Browser
+    let browser: Browser
 
-    @AppStorage("confirmsTrash") private var confirmsTrash = true
+    @AppStorage(Self.setting) private var confirmsTrash = true
+
+    private static let setting = "confirmsTrash"
+
+    /// Whether the person wants to be asked.
+    static var isWanted: Bool { UserDefaults.standard.object(forKey: setting) as? Bool ?? true }
 
     func body(content: Content) -> some View {
         content
             .confirmationDialog(question, isPresented: isAsking, presenting: browser.trashCandidate) { candidate in
-                Button("Move to Trash", role: .destructive) { browser.moveToTrash(candidate) }
+                Button("Move to Trash", role: .destructive) { browser.moveToTrash(candidate.item) }
             } message: { candidate in
-                Text(explanation(candidate))
+                Text(candidate.explanation)
             }
             .dialogSuppressionToggle("Don’t ask again", isSuppressed: neverAsks)
-            .onChange(of: browser.trashCandidate) { _, candidate in
-                guard let candidate, !confirmsTrash else { return }
-                browser.trashCandidate = nil
-                browser.moveToTrash(candidate)
-            }
     }
 
     private var isAsking: Binding<Bool> {
-        Binding { confirmsTrash && browser.trashCandidate != nil } set: { if !$0 { browser.trashCandidate = nil } }
+        Binding { browser.trashCandidate != nil } set: { if !$0 { browser.trashCandidate = nil } }
     }
 
     private var neverAsks: Binding<Bool> {
@@ -31,13 +31,25 @@ struct TrashDialog: ViewModifier {
     }
 
     private var question: String {
-        guard let tree = browser.tree, let candidate = browser.trashCandidate else { return "" }
-        return "Move “\(tree.name(of: candidate))” to the Trash?"
+        browser.trashCandidate.map { "Move “\($0.name)” to the Trash?" } ?? ""
     }
+}
 
-    private func explanation(_ id: NodeID) -> String {
-        guard let node = browser.tree?[id] else { return "" }
-        let contents = node.isDirectory ? "It contains \(Int(node.fileCount).asFileCount) and" : "It"
-        return "\(contents) uses \(node.allocated.asFileSize). That space becomes free when you empty the Trash."
+extension TrashCandidate {
+    /// What the person should know before they decide.
+    fileprivate var explanation: String {
+        let contents = fileCount.map { "It contains \($0.asFileCount) and" } ?? "It"
+        if size == 0 { return "\(contents) takes up no space of its own, so this won’t free any." }
+        let shared = "shared with copies, snapshots or other names of the same \(fileCount == nil ? "file" : "files")"
+        let effect =
+            switch reclaimable {
+            case nil: "Up to that much becomes free when you empty the Trash."
+            case let bytes? where bytes.isNearlyAll(of: size): "That space becomes free when you empty the Trash."
+            case let bytes? where (size - bytes).isNearlyAll(of: size):
+                "Little or none of it becomes free when you empty the Trash, because it’s \(shared)."
+            case let bytes?:
+                "At least \(bytes.asFileSize) of it becomes free when you empty the Trash. The rest is \(shared)."
+            }
+        return "\(contents) uses \(size.asFileSize). \(effect)"
     }
 }

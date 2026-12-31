@@ -46,6 +46,7 @@ public enum ScanError: Error, Equatable {
 public final class DiskScanner: Sendable {
     public let rootPath: String
 
+    private let volume: ScannedVolume
     private let threadPlan: ThreadPlan
     private let threadCount = Atomic<Int>(0)
     private let wantedThreadCount: Atomic<Int>
@@ -60,6 +61,8 @@ public final class DiskScanner: Sendable {
     private let settling = Mutex(())
     private let alwaysReadsPortably: Bool
 
+    /// Looks up the folder on the disk, which can take a while.
+    ///
     /// - Parameter threadCount: Pass nil for as many as it takes to be fast.
     public convenience init(path: String, threadCount: Int? = nil) {
         self.init(path: path, threadPlan: threadCount.map(ThreadPlan.fixed) ?? .automatic())
@@ -71,7 +74,9 @@ public final class DiskScanner: Sendable {
         self.threadPlan = threadPlan
         wantedThreadCount = Atomic(threadPlan.start)
         rootPath = Self.canonicalPath(path)
-        live = LiveTree(rootPath: rootPath)
+        volume = ScannedVolume(containing: rootPath)
+        var info = stat()
+        live = LiveTree(rootPath: rootPath, fileID: stat(rootPath, &info) == 0 ? UInt64(info.st_ino) : 0)
     }
 
     // MARK: Watching a scan
@@ -88,21 +93,32 @@ public final class DiskScanner: Sendable {
 
     /// The largest items found so far, as a tree that can be displayed while the scan goes on.
     public func preview(limit: Int = 20_000) -> FileTree {
-        settling.withLock { _ in TreeBuilder(live: live, registry: registry).preview(limit: limit) }
+        settling.withLock { _ in TreeBuilder(live: live, registry: registry, volume: volume).preview(limit: limit) }
     }
 
     public func cancel() { isCancelled.store(true, ordering: .relaxed) }
 
     // MARK: Running a scan
 
-    /// Runs the scan without blocking the caller. Cancelling the task stops it. Call this once.
+    /// Runs the scan without blocking the caller. Call this once.
+    ///
+    /// Cancelling the task ends this right away. A thread can't be stopped while it waits for a disk that doesn't
+    /// answer, so threads may go on for a while. They don't do any more than they've already begun.
     public func run() async throws -> ScanResult {
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let thread = Thread { continuation.resume(with: Result { try self.runBlocking() }) }
-                thread.qualityOfService = .userInitiated
-                thread.start()
+            let (results, continuation) = AsyncThrowingStream.makeStream(of: ScanResult.self)
+            let thread = Thread {
+                do {
+                    continuation.yield(try self.runBlocking())
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
             }
+            thread.qualityOfService = .userInitiated
+            thread.start()
+            for try await result in results { return result }
+            throw ScanError.cancelled
         } onCancel: {
             cancel()
         }
@@ -135,7 +151,7 @@ public final class DiskScanner: Sendable {
         if isCancelled.load(ordering: .relaxed) { throw ScanError.cancelled }
 
         settling.withLock { _ in links.settle(in: live) }
-        let (tree, issues) = TreeBuilder(live: live, registry: registry).build()
+        let (tree, issues) = TreeBuilder(live: live, registry: registry, volume: volume).build()
         return ScanResult(
             tree: tree, issues: issues, folderCount: live.directories.count, duration: clock.now - start)
     }
@@ -172,7 +188,7 @@ public final class DiskScanner: Sendable {
         // Listing a folder that only exists in iCloud would download it. Refuse that, for this thread only.
         _ = setiopolicy_np(
             IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
-        if !alwaysReadsPortably, Self.isLocalVolume(rootPath) {
+        if !alwaysReadsPortably, volume.isLocal {
             work(on: queue, reader: BulkDirectoryReader())
             return
         }
@@ -182,7 +198,7 @@ public final class DiskScanner: Sendable {
 
     private func work(on queue: WorkQueue, reader: some DirectoryReader) {
         var reader = reader
-        var listing = DirectoryListing(registry: registry)
+        var listing = DirectoryListing(registry: registry, volume: volume)
         var local: [WorkItem] = []
         while true {
             if isTooMany() { return queue.share(local) }
@@ -226,11 +242,11 @@ public final class DiskScanner: Sendable {
             return 0
         }
 
-        for link in listing.linked {
+        for index in listing.linked {
+            let entry = listing.entries[index]
             let isFirst = links.register(
-                fileID: link.fileID, entry: firstEntry + link.entry, allocated: listing.entries[link.entry].allocated,
-                logical: listing.entries[link.entry].logical)
-            if !isFirst { listing.markDuplicate(at: link.entry) }
+                fileID: entry.fileID, entry: firstEntry + index, allocated: entry.allocated, logical: entry.logical)
+            if !isFirst { listing.markDuplicate(at: index) }
         }
 
         listing.names.withUnsafeBufferPointer { names in
@@ -275,20 +291,10 @@ public final class DiskScanner: Sendable {
         }
     }
 
-    // MARK: Paths and volumes
-
     /// Resolves symbolic links, so that the tree's paths are the real ones.
     private static func canonicalPath(_ path: String) -> String {
         guard let resolved = realpath(path, nil) else { return path }
         defer { free(resolved) }
         return String(cString: resolved)
     }
-
-    #if canImport(Darwin)
-    private static func isLocalVolume(_ path: String) -> Bool {
-        var info = statfs()
-        guard statfs(path, &info) == 0 else { return true }
-        return info.f_flags & UInt32(MNT_LOCAL) != 0
-    }
-    #endif
 }

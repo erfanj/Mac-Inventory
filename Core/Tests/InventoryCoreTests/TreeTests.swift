@@ -15,7 +15,7 @@ import Testing
 
     private func canRemove(_ id: NodeID, from tree: FileTree) -> Bool {
         var copy = tree
-        return copy.remove(id) != nil
+        return copy.remove(id)
     }
 
     @Test func namesAndPaths() throws {
@@ -68,8 +68,7 @@ import Testing
     @Test func removingAndRestoring() throws {
         var changed = tree
         let ada = try tree.id("Users/ada")
-        let removed = changed.remove(ada)
-        let removal = try #require(removed)
+        changed.removeExistingItem(ada)
         changed.checkInvariants(sorted: false)
         #expect(changed[.root].allocated == tree[.root].allocated - 957)
         #expect(changed[.root].logical == tree[.root].logical - 953)
@@ -79,12 +78,12 @@ import Testing
         #expect(!canRemove(ada, from: changed), "Something can only be removed once")
         #expect(!canRemove(.root, from: changed))
 
-        changed.restore(removal)
+        changed.restore(ada)
         changed.checkInvariants()
         #expect(changed[.root].allocated == tree[.root].allocated)
         #expect(changed[ada].allocated == 957)
         #expect(changed.children(of: ada).count == 3)
-        changed.restore(removal)
+        changed.restore(ada)
         #expect(changed[.root].allocated == tree[.root].allocated, "Restoring twice has no effect")
     }
 
@@ -162,15 +161,15 @@ import Testing
         var tree = FileTree.random(seed: 5)
         tree.checkInvariants()
         let original = tree[.root].allocated
-        var removals: [FileTree.Removal] = []
+        var removed: [NodeID] = []
         for id in tree.allIDs.shuffled(using: &generator).prefix(60) {
             // Something inside an item that's already gone can't be removed separately in the app either.
             guard !tree.ancestors(of: id).contains(where: { tree[$0].flags.contains(.removed) }) else { continue }
-            if let removal = tree.remove(id) { removals.append(removal) }
+            if tree.remove(id) { removed.append(id) }
         }
-        #expect(removals.count > 10)
+        #expect(removed.count > 10)
         tree.checkInvariants(sorted: false)
-        for removal in removals.reversed() { tree.restore(removal) }
+        for id in removed.reversed() { tree.restore(id) }
         tree.checkInvariants()
         #expect(tree[.root].allocated == original)
     }

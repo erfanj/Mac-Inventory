@@ -22,14 +22,17 @@ The original goes through a disk one file after another, on one thread. `DiskSca
 What counts:
 
 - **Size on disk** is the default. That's the space a file takes up, which can be more or less than its length.
-- A file with several **hard links** counts once.
+- A file with several names (**hard links**) counts once, at the name that's inside the fewest folders. If that name is
+  moved to the Trash, the file stays on the disk and counts at its next name. `FileTree+HardLinks` takes care of that,
+  also when a single folder is scanned again.
 - **Other disks** mounted inside the scanned folder are listed but not entered. Scanning the startup disk follows the
   firmlinks to its data volume, so it shows what Finder shows.
 - Folders that only exist in **iCloud** are never downloaded. They have no size on disk.
 - On network volumes, a slower but more portable way of reading is used, because there are reports of servers that don't
   handle bulk reads properly.
 - **APFS clones** share data, so deleting one of them may free less than its size. Finding out needs extra work for each
-  file, so it isn't part of the scan. The Info panel does it for the selected item.
+  file, so it isn't part of the scan. The Info panel does it for the selected item, and so does the question that comes
+  up before something is moved to the Trash.
 
 Finding out about free space needs no scan. What's used but wasn't found is shown as "System & hidden space": other
 volumes on the same disk, local snapshots, purgeable files, and folders that can't be read.
@@ -88,7 +91,8 @@ pointer, and the Kinds panel can highlight one kind at a time.
 - The file list and the map are AppKit views. A folder can have a hundred thousand files in it, which SwiftUI's lists
   aren't made for, and the map needs exact control over every frame.
 - The window shouldn't wait for a disk, which may be asleep or on the other side of a network. Scanning, free space and
-  icons are all looked up in the background.
+  icons are all looked up in the background. Stopping a scan takes effect at once, even if some of its threads are still
+  waiting for an answer. Whatever they find after that isn't shown.
 - `FileIcons` also draws icons in the background. Usually, macOS does that when a view is about to appear, and for each
   type of file that a Mac hasn't shown before, it takes a tenth of a second. Because of that, the results of the very
   first search once took two to three seconds to appear.
@@ -96,3 +100,11 @@ pointer, and the Kinds panel can highlight one kind at a time.
   27.0, and macOS stopped the app. `testNarrowWindow` makes sure that this doesn't come back.
 - Moving an item to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
   settings, and ⌘Z puts the item back.
+- Something else can have taken an item's place since the scan. Right before the app moves it to the Trash, `ScannedItem`
+  checks that it's still the same one. Every file and folder has a number that stays the same when it's renamed or
+  changed, but not when it's replaced. Only files on USB sticks and memory cards (FAT and exFAT) don't, so there it's
+  their size and date that have to match.
+- macOS protects the Trash. Any app can move something there, but without Full Disk Access, macOS can keep it from looking
+  inside or taking something out again. The app then says what helps. It doesn't ask Finder to do it instead: macOS would
+  want to know whether the app may control Finder and get at the documents and data there, and that's far more than it
+  takes to put a file back. GitHub's Macs run without this protection, so the tests don't notice it.

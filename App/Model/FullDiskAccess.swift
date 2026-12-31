@@ -7,11 +7,16 @@ enum FullDiskAccess {
     /// There's no way to ask macOS directly. What tells is whether a file can be opened that is off limits without
     /// the permission. Trying also makes macOS add the app to the list in System Settings.
     static var isGranted: Bool {
-        let path = NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db"
-        let descriptor = Darwin.open(path, O_RDONLY)
-        guard descriptor >= 0 else { return errno != EPERM }
-        close(descriptor)
-        return true
+        // The one in the home folder can be missing since macOS 27.
+        for folder in ["", NSHomeDirectory()] {
+            let descriptor = Darwin.open(folder + "/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)
+            if descriptor >= 0 {
+                close(descriptor)
+                return true
+            }
+            if errno == EPERM { return false }
+        }
+        return true  // There's no way to tell, so better don't ask for it.
     }
 
     @MainActor static func openSettings() {

@@ -160,8 +160,10 @@ export class TreemapView extends EventTarget {
       this.leavingLabels.push(Object.assign(label, { from: tile.from, to: tile.to, change: 'leaves' }));
     }
     for (const { element } of previous.values()) element.remove();
-    // In the order of the map, so that the Tab key goes from one folder to the next.
+    // In the order of the map, so that the Tab key goes from one folder to the next. A moved label loses the focus.
+    const focused = document.activeElement;
     this.overlay.append(...[...this.labels.values()].map((label) => label.element));
+    if (this.overlay.contains(focused)) focused.focus({ preventScroll: true });
   }
 
   makeLabel(cell) {

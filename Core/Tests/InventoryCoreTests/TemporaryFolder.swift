@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 
 #if canImport(Darwin)
 import Darwin
@@ -34,6 +35,38 @@ final class TemporaryFolder {
         let folder = (absolute(relative) as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         try Data(repeating: 0x61, count: bytes).write(to: URL(fileURLWithPath: absolute(relative)))
+    }
+
+    /// Gives a file another name.
+    func makeLink(_ relative: String, to existing: String) throws {
+        try #require(link(absolute(existing), absolute(relative)) == 0)
+    }
+
+    /// Fills the folder with a few thousand items, including links and unusual names.
+    func makeRandomContents(seed: UInt64) throws {
+        var generator = SeededGenerator(seed: seed)
+        let names = ["plain", ".hidden", "with space", "ünïcödé", "emoji 🗂️", "line\nbreak", "日本語", "UPPER.JPG", "archive.tar.gz"]
+        var folders = [""]
+        for number in 0..<150 {
+            let parent = folders.randomElement(using: &generator)!
+            let name = "\(names.randomElement(using: &generator)!) \(number)"
+            folders.append(parent.isEmpty ? name : parent + "/" + name)
+            try makeFolder(folders.last!)
+        }
+        var files: [String] = []
+        for number in 0..<2_500 {
+            let parent = folders.randomElement(using: &generator)!
+            let path = (parent.isEmpty ? "" : parent + "/") + "\(number) \(names.randomElement(using: &generator)!)"
+            let roll = Int.random(in: 0..<20, using: &generator)
+            if roll == 0, let target = files.randomElement(using: &generator) {
+                try makeLink(path, to: target)
+            } else if roll == 1 {
+                try #require(symlink("/", absolute(path)) == 0)
+            } else {
+                try makeFile(path, bytes: Int.random(in: 0..<30_000, using: &generator))
+                files.append(path)
+            }
+        }
     }
 
     /// Makes sure that folders made unreadable by a test can be deleted.

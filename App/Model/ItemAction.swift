@@ -60,7 +60,7 @@ extension Browser {
         case .zoomIn: return id != displayed && tree.isExpandable(id, opensPackages: true)
         case .quickLook, .open, .showInFinder, .copyPath: return true
         case .rescan: return canRescan && tree[id].isDirectory && !tree[id].flags.contains(.mountPoint)
-        case .moveToTrash: return !isScanning && canMoveToTrash(id)
+        case .moveToTrash: return !isScanning && tree.canMoveToTrash(id)
         }
     }
 
@@ -70,13 +70,13 @@ extension Browser {
         switch action {
         case .zoomIn: display(id)
         case .quickLook: previewURL = previewURL == nil ? url : nil
-        case .open: NSWorkspace.shared.open(url)
+        case .open: NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
         case .showInFinder: NSWorkspace.shared.activateFileViewerSelecting([url])
         case .copyPath:
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(tree.path(of: id), forType: .string)
         case .rescan: rescan(id)
-        case .moveToTrash: trashCandidate = id
+        case .moveToTrash: moveToTrash(id)
         }
     }
 

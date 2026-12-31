@@ -13,9 +13,8 @@ struct MainWindow: View {
             .frame(minWidth: 860, minHeight: 540)
             .overlay { if isDropTarget { DropHint() } }
             .dropDestination(for: URL.self) { urls, _ in
-                guard let folder = urls.first(where: \.isFolder) else { return false }
-                browser.open(folder)
-                return true
+                browser.open(firstFolderIn: urls)
+                return !urls.isEmpty
             } isTargeted: {
                 isDropTarget = $0
             }
@@ -28,8 +27,16 @@ struct MainWindow: View {
             .focusedSceneValue(browser)
             .quickLookPreview($browser.previewURL)
             .modifier(TrashDialog(browser: browser))
-            .alert(browser.problem?.title ?? "", isPresented: hasProblem, presenting: browser.problem) { _ in
-                Button("OK") {}
+            .alert(browser.problem?.title ?? "", isPresented: hasProblem, presenting: browser.problem) { problem in
+                if let folder = problem.outdatedFolder {
+                    Button("Scan Again") { browser.rescanFolder(atPath: folder) }
+                    Button("Cancel", role: .cancel) {}
+                } else if problem.needsFullDiskAccess {
+                    Button("Open Settings…", action: FullDiskAccess.openSettings)
+                    Button("OK", role: .cancel) {}
+                } else {
+                    Button("OK") {}
+                }
             } message: { problem in
                 Text(problem.message)
             }
@@ -55,10 +62,6 @@ private struct DropHint: View {
             .padding(6)
             .allowsHitTesting(false)
     }
-}
-
-extension URL {
-    fileprivate var isFolder: Bool { (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
 }
 
 /// `--scan <folder>` starts with a scan, for example:

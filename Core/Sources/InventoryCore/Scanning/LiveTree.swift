@@ -11,6 +11,7 @@ final class LiveTree: Sendable {
     struct Entry {
         var allocated: Int64 = 0
         var logical: Int64 = 0
+        var fileID: UInt64 = 0
         /// Index in `entries` of the containing folder.
         var parent: UInt32 = 0
         var nameOffset: UInt32 = 0
@@ -52,12 +53,13 @@ final class LiveTree: Sendable {
     let names = Arena<UInt8>(capacity: Int(UInt32.max))
     let rootPath: String
 
-    init(rootPath: String) {
+    init(rootPath: String, fileID: UInt64) {
         self.rootPath = rootPath
         let bytes = Array((rootPath == "/" ? "/" : rootPath.split(separator: "/").last.map(String.init) ?? rootPath).utf8)
         let name = names.reserve(bytes.count + 1)!
         for (offset, byte) in bytes.enumerated() { (names.base + name + offset).initialize(to: byte) }
         var root = Entry()
+        root.fileID = fileID
         root.directory = UInt32(directories.reserve(1)!)
         root.nameOffset = UInt32(name)
         root.nameLength = UInt16(bytes.count)
@@ -81,9 +83,11 @@ final class LiveTree: Sendable {
         }
     }
 
-    func pathBytes(ofDirectory directory: Int) -> [UInt8] {
+    func pathBytes(ofDirectory directory: Int) -> [UInt8] { pathBytes(ofEntry: Int(directories.base[directory].entry)) }
+
+    func pathBytes(ofEntry entry: Int) -> [UInt8] {
         var chain: [Int] = []
-        var index = Int(directories.base[directory].entry)
+        var index = entry
         while index != 0 {
             chain.append(index)
             index = Int(entries.base[index].parent)

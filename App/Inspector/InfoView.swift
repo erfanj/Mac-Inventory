@@ -104,18 +104,22 @@ struct InfoView: View {
             return
         }
         reclaimable = .measuring
-        let (tree, id) = (tree, id)
+        let (tree, id, revision) = (tree, id, browser.revision)
         let bytes = await inBackground { ReclaimableSpace.measure(id, in: tree) }
-        if !Task.isCancelled { reclaimable = bytes.map(Reclaimable.bytes) ?? .unknown }
+        guard !Task.isCancelled else { return }
+        reclaimable = bytes.map(Reclaimable.bytes) ?? .unknown
+        browser.reclaimable = bytes.map { (id, revision, $0) }
     }
 
-    /// Only shown if deleting the item frees less than its size, because it shares data with a copy or a snapshot.
+    /// Only shown if deleting the item frees less than its size.
     @ViewBuilder
     private func reclaimableRow(_ node: FileTree.Node) -> some View {
         switch reclaimable {
-        case .bytes(let bytes) where Double(bytes) < Double(node.allocated) * 0.98:
+        case .bytes(let bytes) where !bytes.isNearlyAll(of: node.allocated):
             LabeledContent("Freed by deleting", value: "at least \(bytes.asFileSize)")
-                .help("The rest is shared with copies or snapshots. It stays on disk until all of them are gone.")
+                .help(
+                    "The rest is shared with copies, snapshots or other names of the same files. It stays on disk "
+                        + "until all of them are gone.")
         case .measuring where node.fileCount > 1000:
             LabeledContent("Freed by deleting") { ProgressView().controlSize(.small) }
         default:
@@ -135,6 +139,9 @@ struct InfoView: View {
         if node.flags.contains(.cloudOnly) { return "Its contents are in the cloud. They take up no space on this Mac." }
         if node.flags.contains(.hardLink) {
             return "This is another name for a file that’s already counted elsewhere. It takes up no space of its own."
+        }
+        if node.flags.contains(.severalNames) {
+            return "This file has more than one name. Its space only becomes free when all of them are deleted."
         }
         if node.flags.contains(.systemProtected) { return "macOS protects this item. It can’t be deleted." }
         return nil

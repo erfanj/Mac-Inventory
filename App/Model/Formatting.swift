@@ -3,6 +3,9 @@ import Foundation
 extension Int64 {
     /// The size the way Finder writes it, for example "4.2 GB".
     var asFileSize: String { formatted(.byteCount(style: .file, spellsOutZero: false)) }
+
+    /// Whether it's so much of another size that the difference doesn't matter to a person.
+    func isNearlyAll(of size: Int64) -> Bool { Double(self) >= Double(size) * 0.98 }
 }
 
 extension Int {
@@ -16,6 +19,9 @@ extension URL {
         let path = path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
+
+    /// Asks the disk, which can take a while.
+    var isFolder: Bool { (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
 }
 
 /// Runs work that would take too long for the main thread. Cancelling the current task cancels the work, too.

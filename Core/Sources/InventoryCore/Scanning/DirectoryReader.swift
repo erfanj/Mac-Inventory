@@ -30,11 +30,15 @@ struct DirectoryListing {
     private(set) var allocated: Int64 = 0
     private(set) var logical: Int64 = 0
     private(set) var fileCount: Int64 = 0
-    /// Files with several names, whose size may already have been counted: position in `entries`, file number.
-    private(set) var linked: [(entry: Int, fileID: UInt64)] = []
+    /// Positions in `entries` of files with several names, whose size may already have been counted.
+    private(set) var linked: [Int] = []
     private var kinds: KindLookup
+    private let volume: ScannedVolume
 
-    init(registry: KindRegistry) { kinds = KindLookup(registry: registry) }
+    init(registry: KindRegistry, volume: ScannedVolume) {
+        kinds = KindLookup(registry: registry)
+        self.volume = volume
+    }
 
     mutating func reset() {
         entries.removeAll(keepingCapacity: true)
@@ -52,10 +56,11 @@ struct DirectoryListing {
         entry.nameOffset = UInt32(names.count)
         entry.nameLength = UInt16(clamping: name.count)
         entry.modified = UInt32(clamping: attributes.modified)
+        entry.fileID = attributes.fileID
         names.append(contentsOf: name)
         names.append(0)  // So that the name can be passed straight to `openat`.
 
-        if attributes.isSystemProtected { entry.flags.insert(.systemProtected) }
+        if attributes.isSystemProtected || volume.isSealed(attributes.fileID) { entry.flags.insert(.systemProtected) }
         if attributes.isCloudOnly { entry.flags.insert(.cloudOnly) }
 
         let key = attributes.type == .symbolicLink ? nil : ExtensionKey(filename: name)
@@ -80,7 +85,8 @@ struct DirectoryListing {
                 entry.kind = (isExecutable ? BuiltInKind.executable : .plain).rawValue
             }
             if attributes.type == .file, attributes.linkCount > 1 {
-                linked.append((entry: entries.count, fileID: attributes.fileID))
+                entry.flags.insert(.severalNames)
+                linked.append(entries.count)
             }
         }
         entries.append(entry)
