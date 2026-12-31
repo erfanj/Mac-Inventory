@@ -10,21 +10,47 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  probe:
-    name: Protection on ${{ matrix.system }}
+  app:
+    name: Build the app
+    runs-on: xcode-27
+    timeout-minutes: 15
+    outputs:
+      app: ${{ steps.app.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          Scripts/build-app.sh
+          ditto -c -k --keepParent "build/Mac Inventory.app" "build/Mac Inventory.zip"
+      - id: app
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/Mac Inventory.zip
+          archive: false
+          retention-days: 3
+
+  trash:
+    name: Trash on ${{ matrix.system }}
+    needs: app
     strategy:
       fail-fast: false
       matrix:
         system: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: .github/scripts/probe.sh
+      - env:
+          TOKEN: ${{ github.token }}
+          URL: ${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/${{ needs.app.outputs.app }}/zip
+        run: |
+          curl -sSfL -H "Authorization: Bearer $TOKEN" -o "$RUNNER_TEMP/app.zip" "$URL"
+          .github/scripts/trash.sh "$RUNNER_TEMP/app.zip"
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
-          name: Pictures from ${{ matrix.system }}
-          path: build/probe/*.png
+          name: trash-${{ matrix.system }}
+          path: build/trash
           retention-days: 3
