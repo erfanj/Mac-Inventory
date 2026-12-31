@@ -72,7 +72,8 @@ You can also open `MacInventory.xcodeproj` and press Run.
 
 macOS doesn't let apps look into some folders, such as Mail's or those of other apps. To include them in a scan, allow it in
 **System Settings › Privacy & Security › Full Disk Access**. The app works without that too, and tells you which folders
-it couldn't read.
+it couldn't read. The Trash is one of the places that macOS protects, so ⌘Z may also need this permission to take something
+out of it again.
 
 If you build the app yourself, macOS forgets this permission with each new build. To avoid that, choose your own team
 in Xcode under **Signing & Capabilities**.

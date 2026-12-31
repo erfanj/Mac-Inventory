@@ -105,5 +105,6 @@ pointer, and the Kinds panel can highlight one kind at a time.
   changed, but not when it's replaced. Only files on USB sticks and memory cards (FAT and exFAT) don't, so there it's
   their size and date that have to match.
 - macOS protects the Trash. Any app can move something there, but without Full Disk Access, macOS can keep it from looking
-  inside or taking something out again. The app then says what helps. Asking Finder to do it doesn't: Finder checks what
-  the app that asks is allowed to do. GitHub's Macs run without this protection, so the tests don't notice it.
+  inside or taking something out again. The app then says what helps. It doesn't ask Finder to do it instead: macOS would
+  want to know whether the app may control Finder and get at the documents and data there, and that's far more than it
+  takes to put a file back. GitHub's Macs run without this protection, so the tests don't notice it.
