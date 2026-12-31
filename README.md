@@ -111,6 +111,10 @@ in Xcode under **Signing & Capabilities**.
 - `swift Scripts/make-demo-folder.swift ~/Demo` creates a folder with made-up files to try things on. They look large but
   take almost no time to create.
 
+## License
+
+[MIT](LICENSE). Use it, change it and share it, as long as the copyright notice stays with it.
+
 ---
 
 Made by [@erfanj](https://github.com/erfanj)  
