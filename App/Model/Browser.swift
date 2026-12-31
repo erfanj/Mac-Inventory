@@ -8,13 +8,24 @@ final class Browser {
     /// What was scanned.
     struct Target: Equatable {
         let url: URL
-        let name: String
+        var name: String
         /// Set if it's a whole volume and not a folder.
         var volume: Volume?
 
-        init(url: URL, volume: Volume?) {
+        init(url: URL) {
             self.url = url
+            name = url.lastPathComponent
+        }
+
+        init(volume: Volume) {
+            url = volume.url
+            name = volume.name
             self.volume = volume
+        }
+
+        /// Asks the disk for what the URL alone doesn't tell, which can take a while.
+        mutating func lookUp() {
+            volume = Volume(url: url)
             name = volume?.name ?? FileManager.default.displayName(atPath: url.filePath)
         }
     }
@@ -39,7 +50,7 @@ final class Browser {
     private(set) var isPreview = false
 
     private(set) var isScanning = false {
-        didSet { if !isScanning { showsProgress = false } }
+        didSet { if isScanning != oldValue { updateShowsProgress() } }
     }
     /// Whether a scan has been running for a moment. Most folders are done before anyone could read how far it is.
     private(set) var showsProgress = false
@@ -91,24 +102,34 @@ final class Browser {
     @ObservationIgnored var reclaimable: (id: NodeID, revision: Int, bytes: Int64)?
     @ObservationIgnored var trashTask: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var progressTask: Task<Void, Never>?
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
 
     // MARK: Scanning
 
-    func open(_ volume: Volume) { open(Target(url: volume.url, volume: volume)) }
+    func open(_ volume: Volume) { open(Target(volume: volume)) }
 
     /// Scans a folder or volume and shows it in this window.
-    func open(_ url: URL) {
-        let volume = Volume(url: url)
-        if volume == nil { RecentFolders.add(url) }
-        open(Target(url: url, volume: volume))
+    func open(_ url: URL) { open(Target(url: url)) }
+
+    /// Scans the first folder among some things that were dropped on the window.
+    func open(firstFolderIn urls: [URL]) {
+        Task {
+            if let folder = await inBackground({ urls.first(where: \.isFolder) }) {
+                open(folder)
+            } else if let url = urls.first {
+                problem = Problem(
+                    title: "“\(url.lastPathComponent)” isn’t a folder",
+                    message: "Drop a folder or disk on the window to see what’s in it.")
+            }
+        }
     }
 
     private func open(_ target: Target) {
         close()
         self.target = target
-        startScan(showsPreviews: true) { [self] result in
+        startScan(isFirst: true) { [self] result in
             issues = result.issues
             scanDuration = result.duration
             replaceTree(with: result.tree)
@@ -181,13 +202,14 @@ final class Browser {
         replaceTree(with: nil)
     }
 
-    /// - Parameter folder: The path of a folder to scan. Nil stands for everything.
+    /// - Parameters:
+    ///   - folder: The path of a folder to scan. Nil stands for everything.
+    ///   - isFirst: Whether there's nothing in the window yet. Then it shows the largest items while the scan goes on.
     private func startScan(
-        of folder: String? = nil, showsPreviews: Bool = false, completion: @escaping @MainActor (ScanResult) -> Void
+        of folder: String? = nil, isFirst: Bool = false, completion: @escaping @MainActor (ScanResult) -> Void
     ) {
         guard let target else { return }
         let path = folder ?? target.url.filePath
-        let scanner = DiskScanner(path: path)
         progress = ScanProgress()
         isScanning = true
         scanTask = Task {
@@ -195,9 +217,18 @@ final class Browser {
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: .userInitiatedAllowingIdleSystemSleep, reason: "Scanning")
             defer { ProcessInfo.processInfo.endActivity(activity) }
-            let updates = Task { await follow(scanner, showsPreviews: showsPreviews) }
-            defer { updates.cancel() }
+            // Even this can take a while, if the disk is asleep or on a server.
+            let (scanner, target) = await inBackground {
+                var target = target
+                if isFirst { target.lookUp() }
+                return (DiskScanner(path: path), target)
+            }
+            guard !Task.isCancelled else { return }
+            self.target = target
+            if isFirst, target.volume == nil { RecentFolders.add(target.url) }
             do {
+                // Ends together with the scan, and as soon as someone stops it.
+                async let _ = follow(scanner, showsPreviews: isFirst)
                 var result = try await scanner.run()
                 var volume = target.volume
                 if let before = volume {
@@ -210,14 +241,13 @@ final class Browser {
                     }
                 }
                 guard !Task.isCancelled else { return }
-                updates.cancel()
                 isScanning = false
                 self.target?.volume = volume
                 completion(result)
             } catch {
                 guard !Task.isCancelled else { return }
                 isScanning = false
-                report(error, for: path)
+                report(error, for: folder.map { ($0 as NSString).lastPathComponent } ?? target.name)
                 if isPreview || tree == nil { close() }
             }
         }
@@ -233,18 +263,26 @@ final class Browser {
             self.progress = progress
             if let preview, preview[.root].allocated > 0 { replaceTree(with: preview, isPreview: true) }
             try? await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
+    private func updateShowsProgress() {
+        progressTask?.cancel()
+        showsProgress = false
+        guard isScanning else { return }
+        progressTask = Task {
+            try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { showsProgress = true }
         }
     }
 
-    private func report(_ error: any Error, for path: String) {
+    private func report(_ error: any Error, for name: String) {
         let reason =
             switch error {
             case ScanError.cannotOpen(_, let number): String(cString: strerror(number)) + "."
             case ScanError.tooManyItems: "It contains more items than Mac Inventory can handle."
             default: error.localizedDescription
             }
-        let name = FileManager.default.displayName(atPath: path)
         problem = Problem(title: "“\(name)” couldn’t be scanned", message: reason)
     }
 

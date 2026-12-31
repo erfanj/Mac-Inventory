@@ -13,9 +13,8 @@ struct MainWindow: View {
             .frame(minWidth: 860, minHeight: 540)
             .overlay { if isDropTarget { DropHint() } }
             .dropDestination(for: URL.self) { urls, _ in
-                guard let folder = urls.first(where: \.isFolder) else { return false }
-                browser.open(folder)
-                return true
+                browser.open(firstFolderIn: urls)
+                return !urls.isEmpty
             } isTargeted: {
                 isDropTarget = $0
             }
@@ -60,10 +59,6 @@ private struct DropHint: View {
             .padding(6)
             .allowsHitTesting(false)
     }
-}
-
-extension URL {
-    fileprivate var isFolder: Bool { (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
 }
 
 /// `--scan <folder>` starts with a scan, for example:

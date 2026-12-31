@@ -19,6 +19,9 @@ extension URL {
         let path = path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
+
+    /// Asks the disk, which can take a while.
+    var isFolder: Bool { (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
 }
 
 /// Runs work that would take too long for the main thread. Cancelling the current task cancels the work, too.

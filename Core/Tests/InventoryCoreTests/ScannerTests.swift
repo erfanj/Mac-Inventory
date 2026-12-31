@@ -223,6 +223,22 @@ import Glibc
         await #expect(throws: ScanError.cancelled) { try await task.value }
     }
 
+    /// A thread can wait forever for a server that's gone. The person who stops the scan shouldn't have to.
+    @Test(.timeLimit(.minutes(1)))
+    func cancellingWhileADiskDoesNotAnswer() async throws {
+        let (isStuck, answer) = (Flag(), DispatchSemaphore(value: 0))
+        let plan = ThreadPlan(start: 1, interval: .microseconds(100)) { count, _ in
+            isStuck.isSet.store(true, ordering: .relaxed)
+            answer.wait()
+            return count
+        }
+        let task = Task { try await DiskScanner(path: "/usr", threadPlan: plan).run() }
+        while !isStuck.isSet.load(ordering: .relaxed) { try await Task.sleep(for: .milliseconds(1)) }
+        task.cancel()
+        await #expect(throws: ScanError.cancelled) { try await task.value }
+        answer.signal()
+    }
+
     @Test func pathsLongerThanTheSystemAllows() throws {
         // Every folder is opened relative to the one around it, so the length of the full path doesn't matter.
         let name = String(repeating: "x", count: 200)

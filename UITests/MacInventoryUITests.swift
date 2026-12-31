@@ -362,6 +362,9 @@ final class MacInventoryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(app.buttons["Home Folder"].waitForExistence(timeout: 5))
+        // Nothing of the scan comes back.
+        XCTAssertFalse(app.groups["map"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Home Folder"].exists)
     }
 
     @MainActor

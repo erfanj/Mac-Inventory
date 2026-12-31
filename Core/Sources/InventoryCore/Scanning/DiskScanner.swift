@@ -100,14 +100,25 @@ public final class DiskScanner: Sendable {
 
     // MARK: Running a scan
 
-    /// Runs the scan without blocking the caller. Cancelling the task stops it. Call this once.
+    /// Runs the scan without blocking the caller. Call this once.
+    ///
+    /// Cancelling the task ends this right away. A thread can't be stopped while it waits for a disk that doesn't
+    /// answer, so threads may go on for a while. They don't do any more than they've already begun.
     public func run() async throws -> ScanResult {
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let thread = Thread { continuation.resume(with: Result { try self.runBlocking() }) }
-                thread.qualityOfService = .userInitiated
-                thread.start()
+            let (results, continuation) = AsyncThrowingStream.makeStream(of: ScanResult.self)
+            let thread = Thread {
+                do {
+                    continuation.yield(try self.runBlocking())
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
             }
+            thread.qualityOfService = .userInitiated
+            thread.start()
+            for try await result in results { return result }
+            throw ScanError.cancelled
         } onCancel: {
             cancel()
         }

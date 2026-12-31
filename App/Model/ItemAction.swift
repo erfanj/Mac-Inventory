@@ -70,7 +70,7 @@ extension Browser {
         switch action {
         case .zoomIn: display(id)
         case .quickLook: previewURL = previewURL == nil ? url : nil
-        case .open: NSWorkspace.shared.open(url)
+        case .open: NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
         case .showInFinder: NSWorkspace.shared.activateFileViewerSelecting([url])
         case .copyPath:
             NSPasteboard.general.clearContents()

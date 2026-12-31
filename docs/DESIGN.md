@@ -91,7 +91,8 @@ pointer, and the Kinds panel can highlight one kind at a time.
 - The file list and the map are AppKit views. A folder can have a hundred thousand files in it, which SwiftUI's lists
   aren't made for, and the map needs exact control over every frame.
 - The window shouldn't wait for a disk, which may be asleep or on the other side of a network. Scanning, free space and
-  icons are all looked up in the background.
+  icons are all looked up in the background. Stopping a scan takes effect at once, even if some of its threads are still
+  waiting for an answer. Whatever they find after that isn't shown.
 - `FileIcons` also draws icons in the background. Usually, macOS does that when a view is about to appear, and for each
   type of file that a Mac hasn't shown before, it takes a tenth of a second. Because of that, the results of the very
   first search once took two to three seconds to appear.
