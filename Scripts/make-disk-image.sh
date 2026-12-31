@@ -11,9 +11,9 @@ device=
 work=$(mktemp -d)
 trap '[ -z "$device" ] || hdiutil detach -quiet -force "$device" || true; rm -rf "$work"' EXIT
 
-# Disk images are sometimes still busy right after something was written to them.
+# Disk images are sometimes still busy right after something was written to them. This waits for up to a minute.
 patiently() {
-    for _ in 1 2 3 4 5; do
+    for _ in $(seq 20); do
         if "$@"; then return; fi
         sleep 3
     done

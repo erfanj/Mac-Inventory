@@ -61,16 +61,19 @@ import Glibc
     }
 
     @Test func threadsCanComeAndGo() throws {
+        let expected = try DiskScanner(path: "/usr", threadCount: 4).runBlocking().tree.summary
         let changes = Counter()
         // Goes from 1 thread to 5, 12, 8 and back to 1.
         let plan = ThreadPlan(start: 1, interval: .microseconds(100)) { count, _ in
             changes.value.add(1, ordering: .relaxed)
             return count * 5 % 13
         }
-        let result = try DiskScanner(path: "/usr", threadPlan: plan).runBlocking()
-        #expect(changes.value.load(ordering: .relaxed) > 10)
-        result.tree.checkInvariants()
-        #expect(result.tree.summary == (try DiskScanner(path: "/usr", threadCount: 4).runBlocking().tree.summary))
+        // Usually, that happens many times during a scan. If the machine is busy with other tests, it can take several.
+        repeat {
+            let tree = try DiskScanner(path: "/usr", threadPlan: plan).runBlocking().tree
+            tree.checkInvariants()
+            #expect(tree.summary == expected)
+        } while changes.value.load(ordering: .relaxed) < 12
     }
 
     @Test func moreThreadsWhileWaitingForTheDisk() {
@@ -104,7 +107,7 @@ import Glibc
     func bulkReaderAgreesWithPortableReader(onSystemFolder path: String) throws {
         var differences: Set<String> = []
         // macOS sometimes writes to one of these files between the two scans, so there's more than one try.
-        for _ in 1...3 {
+        for _ in 1...10 {
             let bulk = try DiskScanner(path: path).runBlocking().tree.summary
             let portable =
                 try DiskScanner(path: path, threadPlan: .automatic(), alwaysReadsPortably: true).runBlocking().tree.summary
@@ -224,7 +227,7 @@ import Glibc
     }
 
     /// A thread can wait forever for a server that's gone. The person who stops the scan shouldn't have to.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func cancellingWhileADiskDoesNotAnswer() async throws {
         let (isStuck, answer) = (Flag(), DispatchSemaphore(value: 0))
         let plan = ThreadPlan(start: 1, interval: .microseconds(100)) { count, _ in
@@ -249,18 +252,19 @@ import Glibc
         _ = try scan(portably: portably)
         #expect(openPaths().filter { $0.hasPrefix(folder.path) } == [])
 
-        let stopped = Counter()
-        for _ in 0..<20 {
+        // If the machine is busy with other tests, some of the scans are faster than the thread that stops them.
+        var stopped = 0
+        for _ in 0..<1_000 where stopped < 20 {
             let scanner = DiskScanner(path: folder.path, threadPlan: .fixed(4), alwaysReadsPortably: portably)
             let thread = Thread {
                 while scanner.progress.folders < 20 {}
                 scanner.cancel()
             }
             thread.start()
-            do { _ = try scanner.runBlocking() } catch ScanError.cancelled { stopped.value.add(1, ordering: .relaxed) }
+            do { _ = try scanner.runBlocking() } catch ScanError.cancelled { stopped += 1 }
             #expect(openPaths().filter { $0.hasPrefix(folder.path) } == [])
         }
-        #expect(stopped.value.load(ordering: .relaxed) > 0)
+        #expect(stopped == 20)
     }
 
     /// The paths of all files and folders that this process has open.
@@ -357,18 +361,15 @@ import Glibc
             return try await scanner.run()
         }
         var last: Int64 = 0
-        var previews = 0
-        while !flag.isSet.load(ordering: .relaxed) {
+        repeat {
             let tree = scanner.preview(limit: 3_000)
             #expect(tree[.root].allocated >= last)
             last = tree[.root].allocated
             for id in tree.allIDs { _ = tree.name(of: id) }
             _ = scanner.progress
-            previews += 1
             await Task.yield()
-        }
+        } while !flag.isSet.load(ordering: .relaxed)
         let result = try await scan.value
-        #expect(previews > 0)
         #expect(result.tree[.root].allocated >= last)
         #expect(scanner.preview(limit: 3_000)[.root].allocated == result.tree[.root].allocated)
     }

@@ -40,22 +40,24 @@ import Testing
 
     @discardableResult private func hdiutil(_ arguments: String...) throws -> String { try hdiutil(arguments) }
 
-    /// Returns what the tool prints.
+    /// Returns what the tool prints. macOS sometimes keeps a disk busy after something was written to it. That can take a
+    /// while, because all the other tests are running at the same time.
     private func hdiutil(_ arguments: [String]) throws -> String {
-        var output = ""
-        for attempt in 0..<20 {
-            // Disks are sometimes still busy right after something was written to them.
-            if attempt > 0 { usleep(250_000) }
+        let start = ContinuousClock.now
+        while true {
             let (process, pipe) = (Process(), Pipe())
             process.executableURL = URL(filePath: "/usr/bin/hdiutil")
             process.arguments = arguments
             (process.standardOutput, process.standardError) = (pipe, pipe)
             try process.run()
-            output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             process.waitUntilExit()
             if process.terminationStatus == 0 { return output }
+            guard start.duration(to: .now) < .seconds(120) else {
+                throw DiskError(description: "hdiutil \(arguments.joined(separator: " ")): \(output)")
+            }
+            usleep(500_000)
         }
-        throw DiskError(description: "hdiutil \(arguments.joined(separator: " ")): \(output)")
     }
 
     private struct DiskError: Error, CustomStringConvertible { let description: String }
