@@ -14,7 +14,8 @@ import Testing
         try folder.makeFolder("disk")
     }
 
-    deinit { try? eject("-force") }
+    // If a test has failed, its disk can still be there.
+    deinit { _ = try? run(["detach", "-force", folder.absolute("disk")], attempts: 1) }
 
     // MARK: Disk images
 
@@ -27,15 +28,19 @@ import Testing
         try hdiutil(["attach", "-nobrowse", "-mountpoint", folder.absolute("disk")] + options + [folder.absolute("\(name).dmg")])
     }
 
-    private func eject(_ options: String...) throws { try hdiutil(["detach", folder.absolute("disk")] + options) }
+    private func eject() throws { try hdiutil(["detach", folder.absolute("disk")]) }
 
     private func hdiutil(_ arguments: String...) throws { try hdiutil(arguments) }
 
     private func hdiutil(_ arguments: [String]) throws {
-        var status: Int32 = -1
         // Disks are sometimes still busy right after something was written to them.
-        for attempt in 0..<5 where status != 0 {
-            if attempt > 0 { sleep(1) }
+        try #require(try run(arguments, attempts: 20) == 0, "hdiutil \(arguments.joined(separator: " "))")
+    }
+
+    private func run(_ arguments: [String], attempts: Int) throws -> Int32 {
+        var status: Int32 = -1
+        for attempt in 0..<attempts where status != 0 {
+            if attempt > 0 { usleep(250_000) }
             let process = Process()
             process.executableURL = URL(filePath: "/usr/bin/hdiutil")
             process.arguments = arguments
@@ -44,7 +49,7 @@ import Testing
             process.waitUntilExit()
             status = process.terminationStatus
         }
-        try #require(status == 0, "hdiutil \(arguments.joined(separator: " "))")
+        return status
     }
 
     // MARK: Tests
@@ -93,7 +98,8 @@ import Testing
         try attach("one")
         expect(.same, "with the first disk again")
 
-        let item = tree.scannedItem(try tree.id("Things/Größe.txt"))
+        // Disks can store the letters with dots as two characters each. For Swift, it's still the same name.
+        let item = tree.scannedItem(try #require(ids.first { tree.name(of: $0) == "Größe.txt" }))
         var trashed: NSURL?
         try FileManager.default.trashItem(at: item.url, resultingItemURL: &trashed)
         let trashedURL = try #require(trashed as URL?)

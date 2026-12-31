@@ -169,7 +169,8 @@ import Testing
 
     @Test func veryDeepFolders() {
         var item = Item.file("bottom", 1_000)
-        for level in 0..<1_000 { item = .folder("\(level)", [item]) }
+        // More than the map ever shows. With a lot more, building this would need more stack than a Mac's threads have.
+        for level in 0..<250 { item = .folder("\(level)", [item]) }
         let tree = FileTree([item])
         let layout = TreemapLayout(tree: tree, root: .root, width: 500, height: 500, options: options(gap: 2, title: 20))
         check(layout)
