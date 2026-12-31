@@ -7,6 +7,10 @@ struct AppCommands: Commands {
     @AppStorage("showsInspector") private var showsInspector = true
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Mac Inventory", systemImage: "info.circle", action: AboutPanel.show)
+        }
+
         CommandGroup(after: .newItem) {
             Button("Scan Folder…", systemImage: "folder.badge.gearshape") { browser?.chooseFolder() }
                 .keyboardShortcut("o")

@@ -1,13 +1,17 @@
 name: CI
 
-# Minutes on Macs are expensive in private repositories, so not every branch gets a run.
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", "site/**"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", "site/**"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Draft a release with the disk image
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -28,9 +32,7 @@ jobs:
       - name: Build the app
         id: build
         if: ${{ !cancelled() }}
-        run: |
-          Scripts/build-app.sh
-          ditto -c -k --keepParent "build/Mac Inventory.app" "build/Mac Inventory.zip"
+        run: Scripts/build-app.sh
       - name: Test the app
         id: test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -42,12 +44,16 @@ jobs:
           xcodebuild test -quiet -project MacInventory.xcodeproj -scheme MacInventory \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
             -resultBundlePath build/ui.xcresult
-      - name: Keep the app
-        uses: actions/upload-artifact@v7
+      - name: Make the disk image
+        id: image
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: Scripts/make-disk-image.sh
+      - name: Keep the disk image
+        uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         with:
-          path: build/Mac Inventory.zip
-          archive: false
+          name: Mac Inventory
+          path: build/Mac-Inventory-*
           retention-days: 7
       # Reports are large, so they're only kept if something went wrong. Xcode opens them, and shows recordings.
       - name: Pack the test report
@@ -60,3 +66,29 @@ jobs:
           path: build/ui.xcresult.zip
           archive: false
           retention-days: 7
+
+  # Nobody but the people who can change this repository sees the draft until one of them publishes it.
+  release:
+    name: Draft the release
+    if: ${{ inputs.release }}
+    needs: mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh run download ${{ github.run_id }} --name "Mac Inventory"
+      - run: |
+          image=$(ls Mac-Inventory-*.dmg)
+          version=${image#Mac-Inventory-}; version=${version%.dmg}
+          sha256sum --check "$image.sha256"
+          gh release create "v$version" "$image" "$image.sha256" \
+            --draft --target "$GITHUB_SHA" --title "Mac Inventory $version" --notes "$NOTES"
+        env:
+          NOTES: >-
+            For Macs with Apple silicon and macOS 15 or later. This app isn't notarized by Apple yet, so macOS stops it
+            when you open it for the first time. [Here's how to let it in.](https://erfanj.github.io/mac-inventory/#first-time)
