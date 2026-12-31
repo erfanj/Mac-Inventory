@@ -10,6 +10,7 @@
   when you scan a single folder again.
 - A scan stops as soon as you want it to, even if the disk doesn't answer. What it had already found doesn't come back.
 - The window no longer freezes while a disk wakes up or a server is slow.
+- If ⌘Z can't bring something back from the Trash, the app says why, and what you can do.
 
 ## 1.0
 

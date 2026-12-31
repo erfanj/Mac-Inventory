@@ -40,7 +40,7 @@ extension Browser {
 
     /// Moves an item to the Trash without asking.
     func moveToTrash(_ item: ScannedItem) {
-        Task {
+        inOrder { [self] in
             // Something else can have taken its place since the scan, or while the dialog was open.
             let status = await inBackground { item.status() }
             guard status == .same else { return await explain(status, of: item) }
@@ -80,22 +80,26 @@ extension Browser {
     }
 
     private func putBack(_ item: ScannedItem, as id: NodeID, from trashed: URL, revision: Int) {
-        let title = "“\(item.name)” couldn’t be put back"
-        guard item.status(at: trashed) == .same else {
-            problem = Problem(title: title, message: "It isn’t in the Trash any more.")
-            return
-        }
-        do {
-            try FileManager.default.moveItem(at: trashed, to: item.url)
-        } catch {
-            problem = Problem(
-                title: title,
-                message: "You can still do that in Finder: open the Trash, select it, and choose File > Put Back.")
-            return
-        }
+        // This can't wait. After the end of this function, it would be the next thing to undo, and not to redo.
         registerUndo { $0.moveToTrash(item) }
-        // If there was another scan, the item has to be found again.
-        if revision == scanRevision { returnToTree(id) } else { rescan() }
+        inOrder { [self] in
+            if let problem = await inBackground({ item.putBack(from: trashed) }) {
+                self.problem = problem
+            } else if revision == scanRevision {
+                returnToTree(id)
+            } else {
+                rescan()  // After another scan, the item has to be found again.
+            }
+        }
+    }
+
+    /// Moves things to the Trash and back one after another, in the order in which the person wants it.
+    private func inOrder(_ move: @escaping @MainActor () async -> Void) {
+        let previous = lastMove
+        lastMove = Task {
+            await previous?.value
+            await move()
+        }
     }
 
     private func registerUndo(_ action: @escaping @MainActor @Sendable (Browser) -> Void) {
@@ -106,4 +110,28 @@ extension Browser {
 
 extension ScannedItem {
     fileprivate var name: String { url.lastPathComponent }
+
+    /// Moves the item from the Trash to where it was. Returns what to tell the person if that's not possible.
+    fileprivate func putBack(from trashed: URL) -> Browser.Problem? {
+        let title = "“\(name)” couldn’t be put back"
+        let status = status(at: trashed)
+        if status == .missing || status == .replaced {
+            return Browser.Problem(title: title, message: "It isn’t in the Trash any more.")
+        }
+        do {
+            try FileManager.default.moveItem(at: trashed, to: url)
+            return nil
+        } catch {
+            let steps = "in Finder: open the Trash, select it, and choose File > Put Back."
+            // macOS protects the Trash, so that apps can't go through what people have thrown away.
+            let code = (error as? CocoaError)?.code
+            if code == .fileWriteNoPermission || code == .fileReadNoPermission, !FullDiskAccess.isGranted {
+                return Browser.Problem(
+                    title: title,
+                    message: "Only apps with Full Disk Access can take things out of the Trash. You can also do that " + steps,
+                    needsFullDiskAccess: true)
+            }
+            return Browser.Problem(title: title, message: "You can still do that " + steps)
+        }
+    }
 }

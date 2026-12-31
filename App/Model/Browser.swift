@@ -35,6 +35,8 @@ final class Browser {
         let message: String
         /// The path of a folder that has changed since the scan. Scanning it again would help.
         var outdatedFolder: [UInt8]?
+        /// Whether Full Disk Access would help.
+        var needsFullDiskAccess = false
     }
 
     private(set) var target: Target?
@@ -101,6 +103,7 @@ final class Browser {
     /// How much space deleting an item would free. That can take a while to find out, so this is the last answer.
     @ObservationIgnored var reclaimable: (id: NodeID, revision: Int, bytes: Int64)?
     @ObservationIgnored var trashTask: Task<Void, Never>?
+    @ObservationIgnored var lastMove: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var progressTask: Task<Void, Never>?
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?

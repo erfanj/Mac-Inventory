@@ -31,6 +31,9 @@ struct MainWindow: View {
                 if let folder = problem.outdatedFolder {
                     Button("Scan Again") { browser.rescanFolder(atPath: folder) }
                     Button("Cancel", role: .cancel) {}
+                } else if problem.needsFullDiskAccess {
+                    Button("Open Settings…", action: FullDiskAccess.openSettings)
+                    Button("OK", role: .cancel) {}
                 } else {
                     Button("OK") {}
                 }
