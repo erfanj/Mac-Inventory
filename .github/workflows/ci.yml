@@ -8,21 +8,33 @@ on:
     paths-ignore: ["**.md", "docs/**", "site/**"]
   workflow_dispatch:
     inputs:
-      release:
-        description: Draft a release with the disk image
+      publish:
+        description: Publish this version once all tests have passed
         type: boolean
         default: false
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}${{ inputs.publish && '-publish' || '' }}
+  cancel-in-progress: ${{ !inputs.publish }}
 
 permissions:
   contents: read
 
 jobs:
+  # It's better to know this before all the tests than after them.
+  version:
+    name: Check the version
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: Scripts/release-notes.sh --check
+
   mac:
     name: Build and test
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -53,7 +65,7 @@ jobs:
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         with:
           name: Mac Inventory
-          path: build/Mac-Inventory-*
+          path: build/Mac-Inventory.dmg*
           retention-days: 7
       # Reports are large, so they're only kept if something went wrong. Xcode opens them, and shows recordings.
       - name: Pack the test report
@@ -67,10 +79,10 @@ jobs:
           archive: false
           retention-days: 7
 
-  # Nobody but the people who can change this repository sees the draft until one of them publishes it.
-  release:
-    name: Draft the release
-    if: ${{ inputs.release }}
+  # The website always offers the newest version, so it doesn't have to be changed for this.
+  publish:
+    name: Publish
+    if: ${{ inputs.publish }}
     needs: mac
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -79,16 +91,23 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - run: gh run download ${{ github.run_id }} --name "Mac Inventory"
-      - run: |
-          image=$(ls Mac-Inventory-*.dmg)
-          version=${image#Mac-Inventory-}; version=${version%.dmg}
-          sha256sum --check "$image.sha256"
-          gh release create "v$version" "$image" "$image.sha256" \
-            --draft --target "$GITHUB_SHA" --title "Mac Inventory $version" --notes "$NOTES"
-        env:
-          NOTES: >-
-            For Macs with Apple silicon and macOS 15 or later. This app isn't notarized by Apple yet, so macOS stops it
-            when you open it for the first time. [Here's how to let it in.](https://erfanj.github.io/mac-inventory/#first-time)
+      - uses: actions/checkout@v7
+      - name: Publish the release
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name "Mac Inventory" --dir build
+          (cd build && sha256sum --check Mac-Inventory.dmg.sha256)
+          version=$(Scripts/release-notes.sh --version)
+          Scripts/release-notes.sh > build/notes.md
+          gh release create "v$version" build/Mac-Inventory.dmg build/Mac-Inventory.dmg.sha256 \
+            --target "$GITHUB_SHA" --title "Mac Inventory $version" --notes-file build/notes.md --latest
+      - name: Download it like everyone else
+        run: |
+          mkdir build/public && cd build/public
+          address="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/Mac-Inventory.dmg"
+          # It can take a moment until the new version is there.
+          for _ in 1 2 3 4 5 6; do
+            if curl -sSfL -O "$address" && cmp Mac-Inventory.dmg ../Mac-Inventory.dmg; then exit 0; fi
+            sleep 10
+          done
+          exit 1

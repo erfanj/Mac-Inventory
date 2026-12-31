@@ -5,8 +5,7 @@ cd "$(dirname "$0")/.."
 
 name="Mac Inventory"
 app="build/$name.app"
-version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$app/Contents/Info.plist")
-image="build/Mac-Inventory-$version.dmg"
+image="build/Mac-Inventory.dmg"
 disk="/Volumes/$name"
 work=$(mktemp -d)
 trap 'hdiutil detach -quiet -force "$disk" || true; rm -rf "$work"' EXIT

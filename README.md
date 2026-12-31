@@ -98,10 +98,11 @@ in Xcode under **Signing & Capabilities**.
 - `App` is the app, `Core` the engine as a Swift package, and `UITests` drive the real app. [How it works](docs/DESIGN.md)
   explains the scanner, the map and the choice of colours.
 - `site` is the website. It needs no build step: `python3 -m http.server --directory site` shows it. To publish a change,
-  copy the files to `mac-inventory` in [erfanj.github.io](https://github.com/erfanj/erfanj.github.io). The disk image is
-  only there.
-- To make a new version, set its number in the Xcode project and on the website. Then start the workflow **CI** on GitHub
-  with **Draft a release**. Once all tests have passed, the disk image is in the draft, ready for the website.
+  copy the files to `mac-inventory` in [erfanj.github.io](https://github.com/erfanj/erfanj.github.io).
+- To publish a new version, set its number in the Xcode project, write what's new into [CHANGELOG.md](CHANGELOG.md), and
+  merge that into `main`. Then start the workflow **CI** on GitHub with **Publish this version**. Once all tests have
+  passed, the version is among the [releases](https://github.com/erfanj/Mac-Inventory/releases). The website always
+  offers the newest one.
 - `swift test --package-path Core` runs the engine's tests, on Linux too.
 - `swift run --package-path Core -c release inventory ~/Downloads` scans a folder from the command line.
 - `swift Scripts/make-demo-folder.swift ~/Demo` creates a folder with made-up files to try things on. They look large but

@@ -103,7 +103,7 @@ import Testing
         expect(.same, "after it was put back")
 
         try folder.makeFile("disk/new.txt", bytes: 20_000)
-        try #require(rename(folder.absolute("disk/new.txt"), item.url.filePath) == 0)
+        try #require(rename(folder.absolute("disk/new.txt"), folder.absolute("disk/Things/Größe.txt")) == 0)
         #expect(item.status() == .replaced)
     }
 

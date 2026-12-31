@@ -19,30 +19,95 @@ for f in range(200):
     os.mkdir(f'$demo/Many/{f}')
     for n in range(300): open(f'$demo/Many/{f}/{n}.txt', 'w').write('x' * 5000)"
 
-ui() { perl -e 'alarm 20; exec @ARGV' osascript -e "tell application \"System Events\" to tell process \"Mac Inventory\" to $1" 2>&1; }
-shot() { sleep 0.5; screencapture -x "$out/$1.png"; }
-sheet() { ui 'get {value of static texts, name of buttons} of sheet 1 of window 1'; }
-pick() { ui 'keystroke "f" using command down'; sleep 0.4; ui "keystroke \"$1\""; sleep 0.9; ui 'key code 125'; sleep 0.4; }
-ask() { pick "$1"; ui 'key code 51 using command down'; sleep 1.2; echo "$1: $(sheet)"; shot "$1"; }
-press() { ui "click button \"$1\" of sheet 1 of window 1" > /dev/null; sleep 1.2; }
-there() { if [ -e "$demo/$1" ]; then echo "  $1 is there"; else echo "  $1 is gone"; fi; }
+# Runs the script from the standard input, but never waits longer than 20 seconds for it.
+ui() { perl -e 'alarm 20; exec @ARGV' osascript - "$@" 2>&1; }
+shot() { screencapture -x "$out/$1.png"; }
+# Searches for something, selects what was found, presses Command-Delete, and waits up to 3 seconds for a message.
+ask() {
+    echo "$1: $(ui "$1" <<'SCRIPT'
+on run {wanted}
+    tell application "System Events" to tell process "Mac Inventory"
+        keystroke "f" using command down
+        delay 0.3
+        keystroke wanted
+        delay 0.7
+        key code 125
+        delay 0.2
+        key code 51 using command down
+        repeat 30 times
+            if exists sheet 1 of window 1 then exit repeat
+            delay 0.1
+        end repeat
+        if not (exists sheet 1 of window 1) then return "no message"
+        delay 0.4
+        tell sheet 1 of window 1 to return {value of static texts, name of buttons, description of buttons}
+    end tell
+end run
+SCRIPT
+    )"
+    shot "${2:-$1}"
+}
+# Answers the message, and waits until it's gone. Not all buttons tell AppleScript their name, so this uses the keyboard.
+press() {
+    ui "$1" <<'SCRIPT'
+on run {answer}
+    tell application "System Events" to tell process "Mac Inventory"
+        if answer is "Cancel" then key code 53
+        if answer is "Scan Again" then key code 36
+        if answer is "Move to Trash" then click button 1 of sheet 1 of window 1
+        if answer is "Move to Trash, and don't ask again" then
+            click checkbox 1 of sheet 1 of window 1
+            delay 0.2
+            click button 1 of sheet 1 of window 1
+        end if
+        repeat 30 times
+            if not (exists sheet 1 of window 1) then exit repeat
+            delay 0.1
+        end repeat
+        delay 0.7
+        if not (exists sheet 1 of window 1) then return "  " & answer & ": closed"
+        return {"  " & answer & ": there's a message", value of static texts of sheet 1 of window 1}
+    end tell
+end run
+SCRIPT
+}
+undo() {
+    ui <<'SCRIPT'
+tell application "System Events" to tell process "Mac Inventory"
+    key code 53
+    delay 0.2
+    key code 53
+    delay 0.2
+    keystroke "z" using command down
+    delay 0.9
+end tell
+return "Undo"
+SCRIPT
+}
+there() { for file; do if [ -e "$demo/$file" ]; then echo "  $file is there"; else echo "  $file is gone"; fi; done; }
 
 open "$app" --args --scan "$demo"; sleep 4
 shot start
 for name in Own Linked Second Cloned Mixed Many; do ask $name; press Cancel; done
 
-# Replaced and deleted after the scan.
+echo "== Replaced and deleted after the scan"
 dd if=/dev/urandom of="$demo/a/new" bs=1m count=5 2> /dev/null; mv "$demo/a/new" "$demo/a/Replaced.bin"
 rm "$demo/a/Missing.bin"
 ask Missing; press Cancel
 ask Replaced; press "Scan Again"; shot "Scanned again"
-echo "after Scan Again: $(ask Replaced)"; press Cancel
-# Replaced while the dialog is open.
+ask Replaced "Replaced after another scan"; press Cancel
+echo "== Replaced while the dialog is open"
 ask Swapped; dd if=/dev/urandom of="$demo/a/new" bs=1m count=5 2> /dev/null; mv "$demo/a/new" "$demo/a/Swapped.bin"
-press "Move to Trash"; echo "after the dialog: $(sheet)"; shot "Swapped after the dialog"; press Cancel; there a/Swapped.bin
-# Really moves something there, and back.
+press "Move to Trash"; shot "Swapped after the dialog"; press Cancel; there a/Swapped.bin
+echo "== Really moves things there, and back"
 ask Linked; press "Move to Trash"; there a/Linked.bin; shot "Linked in the Trash"
-ask Second; press Cancel
-ui 'key code 53'; ui 'key code 53'; ui 'key code 53'; ui 'keystroke "z" using command down'; sleep 1; there a/Linked.bin; shot "Linked is back"
+ask Second "Second when Linked is in the Trash"; press Cancel
+undo; there a/Linked.bin; shot "Linked is back"
+ask Second "Second when Linked is back"; press Cancel
+echo "== Without a question"
+ask Own "Own again"; press "Move to Trash, and don't ask again"; there a/Own.bin
+ask Cloned "Cloned without a question"; there a/Cloned.bin
+ask Linked "Linked without a question"; there a/Linked.bin b/Second.bin
+undo; undo; undo; there a/Own.bin a/Cloned.bin a/Linked.bin; shot "All back"
 osascript -e 'tell application "Mac Inventory" to quit' 2>&1
 ls ~/Library/Logs/DiagnosticReports | grep -i inventory; true
