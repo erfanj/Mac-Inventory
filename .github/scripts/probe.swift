@@ -1,56 +1,58 @@
-// Temporary. What can an app without any special permission do with things in the Trash?
+// Temporary. Moves two files to the Trash and back, first directly, and then with Finder's help.
 import AppKit
 
-let home = NSHomeDirectory()
-var lines = ["macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"]
-func outcome(_ worked: Bool) -> String { let error = errno; return worked ? "works" : "FAILS: \(String(cString: strerror(error)))" }
-func look(_ path: String) -> String { var info = stat(); return outcome(lstat(path, &info) == 0) }
-func list(_ path: String) -> String {
-    guard let folder = opendir(path) else { return outcome(false) }
-    defer { closedir(folder) }
-    errno = 0
-    return outcome(readdir(folder) != nil)
+setvbuf(stdout, nil, _IOLBF, 0)
+let folder = URL(filePath: NSHomeDirectory() + "/Probe things", directoryHint: .isDirectory)
+func outcome(_ worked: Bool) -> String { let error = errno; return worked ? "works" : "FAILS: \(error) \(String(cString: strerror(error)))" }
+
+func askFinder(toMove trashed: URL, to original: URL) throws {
+    let folder = original.deletingLastPathComponent()
+    let event = NSAppleEventDescriptor(
+        eventClass: AEEventClass(kAECoreSuite), eventID: AEEventID(kAEMove),
+        targetDescriptor: NSAppleEventDescriptor(bundleIdentifier: "com.apple.finder"),
+        returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+    event.setParam(NSAppleEventDescriptor(fileURL: trashed), forKeyword: AEKeyword(keyDirectObject))
+    event.setParam(NSAppleEventDescriptor(fileURL: folder), forKeyword: AEKeyword(keyAEInsertHere))
+    let reply = try event.sendEvent(options: .waitForReply, timeout: 60)
+    print("    Finder's answer: \(reply)")
+    let error = reply.paramDescriptor(forKeyword: AEKeyword(keyErrorNumber))?.int32Value ?? 0
+    guard error == 0 else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(error)) }
+    let moved = folder.appending(component: trashed.lastPathComponent)
+    if moved.lastPathComponent != original.lastPathComponent { try FileManager.default.moveItem(at: moved, to: original) }
 }
 
-// 1. Is macOS's protection in force for this app?
-for name in [".Trash", "Library/Safari", "Library/Mail", "Library/Messages", "Library/Application Support/com.apple.TCC", "Library/Cookies"] {
-    lines.append("~/\(name): list \(list(home + "/" + name)), look at \(look(home + "/" + name))")
-}
-lines.append("listed by someone else's file: look at \(look(home + "/.Trash/Someone else's.txt"))")
-
-// 2. To the Trash and back, like the app does it.
-@MainActor func roundTrip(_ folder: String) async {
-    let file = URL(filePath: folder + "/Probe \(UUID().uuidString.prefix(6)).txt")
+@MainActor func trip(_ name: String) async {
+    let file = folder.appending(component: name)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try? Data(repeating: 1, count: 5000).write(to: file)
+    var before = stat(), after = stat()
+    lstat(file.path, &before)
+    print("  \(name)")
+    let trashed: URL
     do {
-        try Data(repeating: 1, count: 5000).write(to: file)
-        var before = stat(), after = stat()
-        lstat(file.path, &before)
-        let moved = try await NSWorkspace.shared.recycle([file])
-        guard let trashed = moved.values.first else { lines.append("no new place"); return }
-        let status = lstat(trashed.path, &after)
-        lines.append("\(folder) -> \(trashed.deletingLastPathComponent().path): look \(outcome(status == 0)), same number: \(before.st_ino == after.st_ino)")
-        do {
-            try FileManager.default.moveItem(at: trashed, to: file)
-            lines.append("  put back: works, there: \(FileManager.default.fileExists(atPath: file.path))")
-            try FileManager.default.removeItem(at: file)
-        } catch { lines.append("  put back: FAILS: \(error)") }
-    } catch { lines.append("\(folder): FAILS: \(error)") }
-}
-
-// 3. The same with a file that another program has put there.
-func others() {
-    let path = home + "/.Trash/Someone else's.txt"
-    lines.append("someone else's file: move out \(outcome(rename(path, home + "/Someone else's.txt") == 0))")
+        guard let url = try await NSWorkspace.shared.recycle([file]).values.first else { return print("    recycle: no new place") }
+        trashed = url
+        print("    recycle: works, to \(url.path)")
+    } catch { return print("    recycle: FAILS: \(error)") }
+    var info = stat()
+    print("    look: \(outcome(lstat(trashed.path, &info) == 0))")
+    do {
+        try FileManager.default.moveItem(at: trashed, to: file)
+        print("    move directly: works")
+        return
+    } catch { print("    move directly: FAILS: \((error as NSError).domain) \((error as NSError).code), underneath \(String(describing: (error as NSError).userInfo[NSUnderlyingErrorKey]))") }
+    print("    rename: \(outcome(rename(trashed.path, file.path) == 0))")
+    let result = await Task.detached { Result { try askFinder(toMove: trashed, to: file) } }.value
+    lstat(file.path, &after)
+    print("    move with Finder: \(result), there: \(FileManager.default.fileExists(atPath: file.path)), same number: \(before.st_ino == after.st_ino)")
 }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 Task { @MainActor in
-    await roundTrip(home)
-    await roundTrip("/Users/Shared")
-    if CommandLine.arguments.count > 1 { await roundTrip(CommandLine.arguments[1]) }
-    others()
-    try? (lines.joined(separator: "\n") + "\n").write(toFile: "/Users/Shared/probe.txt", atomically: true, encoding: .utf8)
+    print("  list the Trash: \(outcome(opendir(NSHomeDirectory() + "/.Trash") != nil))")
+    await trip("Größe 1.txt")
+    await trip("Twice.txt")
     app.terminate(nil)
 }
 app.run()

@@ -17,30 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15-intel, macos-26-intel, macos-14]
+        system: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          app="$HOME/Probe.app"; mkdir -p "$app/Contents/MacOS"
-          cat > "$app/Contents/Info.plist" <<'P'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <plist version="1.0"><dict>
-          <key>CFBundleIdentifier</key><string>io.github.erfanj.probe</string>
-          <key>CFBundleName</key><string>Probe</string>
-          <key>CFBundleExecutable</key><string>Probe</string>
-          <key>CFBundlePackageType</key><string>APPL</string>
-          </dict></plist>
-          P
-          swiftc -swift-version 5 -o "$app/Contents/MacOS/Probe" .github/scripts/probe.swift
-          codesign --force --sign - "$app"
-          csrutil status
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select client, auth_value from access where service = 'kTCCServiceSystemPolicyAllFiles'" || true
-          echo "from this script:"; ls ~/.Trash > /dev/null && echo "can list the Trash"
-          hdiutil create -quiet -size 60m -fs APFS -volname Stick stick.dmg; hdiutil attach -quiet -nobrowse stick.dmg
-          echo hello > "$HOME/.Trash/Someone else's.txt"
-          rm -f /Users/Shared/probe.txt
-          open "$app" --args /Volumes/Stick
-          for _ in $(seq 40); do if [ -s /Users/Shared/probe.txt ]; then break; fi; sleep 1; done
-          echo "from an app of its own:"; cat /Users/Shared/probe.txt || screencapture -x stuck.png
+      - run: .github/scripts/probe.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Pictures from ${{ matrix.system }}
+          path: build/probe/*.png
+          retention-days: 3
