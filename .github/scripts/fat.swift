@@ -17,7 +17,7 @@ func run(_ tool: String, _ arguments: String...) -> String {
 func identifier(_ path: String) -> String {
     var request = attrlist()
     request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-    request.volattr = attrgroup_t(bitPattern: ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_UUID)
+    request.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_UUID)
     var reply = [UInt8](repeating: 0, count: 64)
     guard getattrlist(path, &request, &reply, reply.count, 0) == 0 else { return "error \(errno)" }
     return reply[4..<20].map { String(format: "%02x", $0) }.joined()

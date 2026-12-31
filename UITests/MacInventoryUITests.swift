@@ -18,8 +18,8 @@ final class MacInventoryUITests: XCTestCase {
     @MainActor
     private func launch(_ arguments: String...) -> XCUIApplication {
         let app = XCUIApplication()
-        // Starts with the standard view options, whatever was used last.
-        app.launchArguments = arguments + ["-viewOptions", "standard"]
+        // Starts with the standard view options and one new window, whatever the last test has left behind.
+        app.launchArguments = arguments + ["-viewOptions", "standard", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         return app
     }
