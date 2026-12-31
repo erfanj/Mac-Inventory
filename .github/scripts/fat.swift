@@ -40,11 +40,12 @@ func describe(_ mount: String, _ title: String) {
     print("    file \(item.st_ino) \(item.st_size) bytes, modified \(item.st_mtimespec.tv_sec).\(item.st_mtimespec.tv_nsec), born \(item.st_birthtimespec.tv_sec) | folder \(folder.st_ino), modified \(folder.st_mtimespec.tv_sec).\(folder.st_mtimespec.tv_nsec), born \(folder.st_birthtimespec.tv_sec)")
 }
 
+setvbuf(stdout, nil, _IOLBF, 0)
 print(ProcessInfo.processInfo.operatingSystemVersionString)
 let base = NSTemporaryDirectory() + "fat-\(getpid())"
 let mount = realpath(NSTemporaryDirectory(), nil).map { String(cString: $0) }! + "/fat-\(getpid())/disk"
 try FileManager.default.createDirectory(atPath: mount, withIntermediateDirectories: true)
-for format in ["MS-DOS FAT32", "ExFAT", "MS-DOS FAT16", "HFS+"] {
+for format in ["MS-DOS FAT32", "ExFAT"] {
     print(format)
     for name in ["one", "other"] {
         let image = "\(base)/\(name) \(format).dmg"
@@ -65,7 +66,10 @@ for format in ["MS-DOS FAT32", "ExFAT", "MS-DOS FAT16", "HFS+"] {
                 sync()
             }
             describe(mount, "\(name), \(["first", "second", "third, read-only"][time - 1]) time")
-            for _ in 1...20 where run("/usr/bin/hdiutil", "detach", mount).contains("ejected") == false { usleep(250_000) }
+            for _ in 1...20 {
+                if run("/sbin/mount").contains(mount) == false { break }
+                _ = run("/usr/bin/hdiutil", "detach", mount)
+            }
         }
     }
 }
