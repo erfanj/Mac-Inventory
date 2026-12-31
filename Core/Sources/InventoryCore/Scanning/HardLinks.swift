@@ -4,6 +4,9 @@ import Synchronization
 ///
 /// While scanning, whichever name is found first is counted. That depends on timing, so once the scan is done
 /// `settle` moves the size to the name that sorts first. Scanning the same disk twice gives the same result.
+///
+/// Files are told apart by their number. No number exists twice in a scan, because a scan stays on one volume. The
+/// startup disk has two that look like one, but their numbers don't overlap either, see `ScannedVolume.isSealed`.
 final class HardLinks: Sendable {
     private struct File {
         var allocated: Int64
@@ -54,8 +57,7 @@ final class HardLinks: Sendable {
     }
 
     private func sortKey(of entry: Int, in live: LiveTree) -> SortKey {
-        let folder = directory(containing: entry, in: live)
-        let path = live.pathBytes(ofDirectory: folder) + [UInt8(ascii: "/")] + live.name(ofEntry: entry)
+        let path = live.pathBytes(ofEntry: entry)
         return SortKey(depth: path.count { $0 == UInt8(ascii: "/") }, path: path)
     }
 

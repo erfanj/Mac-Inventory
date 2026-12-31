@@ -29,10 +29,12 @@ public struct NodeFlags: OptionSet, Sendable, Hashable {
     public static let mountPoint = NodeFlags(rawValue: 1 << 6)
     /// Not a file: stands for free space or for space that no visible file accounts for.
     public static let synthetic = NodeFlags(rawValue: 1 << 7)
-    /// Moved to the Trash since the scan.
+    /// Moved to the Trash since the scan. It keeps its size, but the folders around it don't include that any more.
     public static let removed = NodeFlags(rawValue: 1 << 8)
-    /// Protected by macOS. Even an administrator can't delete it.
+    /// Protected by macOS, or part of it. Even an administrator can't delete it.
     public static let systemProtected = NodeFlags(rawValue: 1 << 9)
+    /// A file with several names (hard links). The other names can also be outside the scanned folder.
+    public static let severalNames = NodeFlags(rawValue: 1 << 10)
 }
 
 /// Which of a file's two sizes to use.
@@ -56,6 +58,8 @@ public struct FileTree: Sendable {
         public internal(set) var allocated: Int64 = 0
         /// Bytes of content, including everything inside.
         public internal(set) var logical: Int64 = 0
+        /// Identifies a file or folder on its volume, whatever its name is. All names of a file have the same number.
+        var fileID: UInt64 = 0
         var parent: UInt32 = 0
         var firstChild: UInt32 = 0
         var childCount: UInt32 = 0
@@ -85,15 +89,17 @@ public struct FileTree: Sendable {
     public internal(set) var kinds: [FileKind]
     /// Absolute path of the scanned folder.
     public let rootPath: String
+    var volume = ScannedVolume()
 
     public subscript(id: NodeID) -> Node { nodes[id.index] }
 
     // MARK: Names and paths
 
-    public func name(of id: NodeID) -> String {
-        let node = nodes[id.index]
-        let start = Int(node.nameOffset)
-        return String(decoding: names[start..<start + Int(node.nameLength)], as: UTF8.self)
+    public func name(of id: NodeID) -> String { String(decoding: nameBytes(of: id.index), as: UTF8.self) }
+
+    func nameBytes(of index: Int) -> ContiguousArray<UInt8>.SubSequence {
+        let start = Int(nodes[index].nameOffset)
+        return names[start..<start + Int(nodes[index].nameLength)]
     }
 
     /// The absolute path, as the bytes the file system uses. Names aren't guaranteed to be valid Unicode.
@@ -107,9 +113,7 @@ public struct FileTree: Sendable {
         var bytes = Array(rootPath.utf8)
         for index in chain.reversed() {
             if bytes.last != UInt8(ascii: "/") { bytes.append(UInt8(ascii: "/")) }
-            let node = nodes[index]
-            let start = Int(node.nameOffset)
-            bytes.append(contentsOf: names[start..<start + Int(node.nameLength)])
+            bytes.append(contentsOf: nameBytes(of: index))
         }
         return bytes
     }
@@ -126,21 +130,21 @@ public struct FileTree: Sendable {
     }
 
     /// Finds the item at an absolute path, if it's part of this tree.
-    public func node(atPath path: String) -> NodeID? {
-        var remainder = Substring(path)
-        let prefix = rootPath == "/" ? "" : rootPath
-        guard remainder.hasPrefix(prefix) else { return nil }
-        remainder = remainder.dropFirst(prefix.count)
-        guard remainder.isEmpty || remainder.first == "/" else { return nil }
+    public func node(atPath path: String) -> NodeID? { node(atPath: Array(path.utf8)) }
+
+    /// Finds an item again by what `pathBytes` returned for it, perhaps in an earlier tree.
+    public func node(atPath path: [UInt8]) -> NodeID? {
+        let slash = UInt8(ascii: "/")
+        let prefix = rootPath == "/" ? [] : Array(rootPath.utf8)
+        guard path.starts(with: prefix) else { return nil }
+        let remainder = path.dropFirst(prefix.count)
+        guard remainder.isEmpty || remainder.first == slash else { return nil }
 
         var current = 0
-        for component in remainder.split(separator: "/") {
-            let wanted = Array(component.utf8)
+        for wanted in remainder.split(separator: slash) {
             let match = nodes[current].children.first { index in
-                let node = nodes[index]
-                guard Int(node.nameLength) == wanted.count, !node.flags.contains(.removed) else { return false }
-                let start = Int(node.nameOffset)
-                return names[start..<start + wanted.count].elementsEqual(wanted)
+                Int(nodes[index].nameLength) == wanted.count && !nodes[index].flags.contains(.removed)
+                    && nameBytes(of: index).elementsEqual(wanted)
             }
             guard let match else { return nil }
             current = match
@@ -177,6 +181,12 @@ public struct FileTree: Sendable {
     /// What's directly inside a folder, leaving out items that were moved to the Trash.
     public func children(of id: NodeID) -> [NodeID] {
         nodes[id.index].children.compactMap { nodes[$0].flags.contains(.removed) ? nil : NodeID($0) }
+    }
+
+    /// Whether an item can be moved to the Trash.
+    public func canMoveToTrash(_ id: NodeID) -> Bool {
+        id != .root && volume.hasTrash
+            && nodes[id.index].flags.isDisjoint(with: [.systemProtected, .mountPoint, .synthetic, .removed])
     }
 
     /// Whether an item can be opened up to show what's inside.

@@ -20,42 +20,6 @@ import Glibc
         return try DiskScanner(path: folder.path, threadPlan: plan, alwaysReadsPortably: portably).runBlocking()
     }
 
-    /// Everything about a tree except for its internal numbering.
-    private func describe(_ tree: FileTree) -> [String] {
-        tree.allIDs.map { id in
-            let node = tree[id]
-            return "\(tree.path(of: id)) \(node.allocated) \(node.logical) \(node.fileCount) \(node.modified)"
-                + " \(tree.kind(of: id).name) \(node.flags.rawValue)"
-        }
-    }
-
-    /// Fills the folder with a few thousand items, including links and unusual names.
-    private func makeRandomContents(seed: UInt64) throws {
-        var generator = SeededGenerator(seed: seed)
-        let names = ["plain", ".hidden", "with space", "ünïcödé", "emoji 🗂️", "line\nbreak", "日本語", "UPPER.JPG", "archive.tar.gz"]
-        var folders = [""]
-        for number in 0..<150 {
-            let parent = folders.randomElement(using: &generator)!
-            let name = "\(names.randomElement(using: &generator)!) \(number)"
-            folders.append(parent.isEmpty ? name : parent + "/" + name)
-            try folder.makeFolder(folders.last!)
-        }
-        var files: [String] = []
-        for number in 0..<2_500 {
-            let parent = folders.randomElement(using: &generator)!
-            let path = (parent.isEmpty ? "" : parent + "/") + "\(number) \(names.randomElement(using: &generator)!)"
-            let roll = Int.random(in: 0..<20, using: &generator)
-            if roll == 0, let target = files.randomElement(using: &generator) {
-                try #require(link(folder.absolute(target), folder.absolute(path)) == 0)
-            } else if roll == 1 {
-                try #require(symlink("/", folder.absolute(path)) == 0)
-            } else {
-                try folder.makeFile(path, bytes: Int.random(in: 0..<30_000, using: &generator))
-                files.append(path)
-            }
-        }
-    }
-
     @Test func emptyFolder() throws {
         let result = try scan()
         #expect(result.tree[.root].allocated == 0)
@@ -67,7 +31,7 @@ import Glibc
 
     @Test(arguments: [1, 2, 3])
     func matchesAPlainWalk(seed: UInt64) throws {
-        try makeRandomContents(seed: seed)
+        try folder.makeRandomContents(seed: seed)
         let reference = ReferenceWalk(folder.path)
         let result = try scan()
         let tree = result.tree
@@ -91,9 +55,9 @@ import Glibc
     }
 
     @Test func threadCountDoesNotChangeTheResult() throws {
-        try makeRandomContents(seed: 9)
-        let expected = describe(try scan(threads: 1).tree)
-        for threads in [2, 4, 8, 32] { #expect(describe(try scan(threads: threads).tree) == expected) }
+        try folder.makeRandomContents(seed: 9)
+        let expected = try scan(threads: 1).tree.summary
+        for threads in [2, 4, 8, 32] { #expect(try scan(threads: threads).tree.summary == expected) }
     }
 
     @Test func threadsCanComeAndGo() throws {
@@ -106,7 +70,7 @@ import Glibc
         let result = try DiskScanner(path: "/usr", threadPlan: plan).runBlocking()
         #expect(changes.value.load(ordering: .relaxed) > 10)
         result.tree.checkInvariants()
-        #expect(describe(result.tree) == describe(try DiskScanner(path: "/usr", threadCount: 4).runBlocking().tree))
+        #expect(result.tree.summary == (try DiskScanner(path: "/usr", threadCount: 4).runBlocking().tree.summary))
     }
 
     @Test func moreThreadsWhileWaitingForTheDisk() {
@@ -132,8 +96,8 @@ import Glibc
 
     #if canImport(Darwin)
     @Test func bulkReaderAgreesWithPortableReader() throws {
-        try makeRandomContents(seed: 11)
-        #expect(describe(try scan().tree) == describe(try scan(portably: true).tree))
+        try folder.makeRandomContents(seed: 11)
+        #expect(try scan().tree.summary == scan(portably: true).tree.summary)
     }
 
     @Test(arguments: ["/usr/lib", "/Library", "/System/Library/Frameworks"])
@@ -141,9 +105,9 @@ import Glibc
         var differences: Set<String> = []
         // macOS sometimes writes to one of these files between the two scans, so there's more than one try.
         for _ in 1...3 {
-            let bulk = describe(try DiskScanner(path: path).runBlocking().tree)
-            let portable = describe(
-                try DiskScanner(path: path, threadPlan: .automatic(), alwaysReadsPortably: true).runBlocking().tree)
+            let bulk = try DiskScanner(path: path).runBlocking().tree.summary
+            let portable =
+                try DiskScanner(path: path, threadPlan: .automatic(), alwaysReadsPortably: true).runBlocking().tree.summary
             #expect(bulk.count > 100)
             if bulk == portable { return }
             differences = Set(bulk).symmetricDifference(portable)
@@ -165,8 +129,8 @@ import Glibc
     @Test func hardLinksCountOnce() throws {
         try folder.makeFile("b/deep/original.bin", bytes: 50_000)
         try folder.makeFolder("a")
-        try #require(link(folder.absolute("b/deep/original.bin"), folder.absolute("a/copy.bin")) == 0)
-        try #require(link(folder.absolute("b/deep/original.bin"), folder.absolute("b/copy.bin")) == 0)
+        try folder.makeLink("a/copy.bin", to: "b/deep/original.bin")
+        try folder.makeLink("b/copy.bin", to: "b/deep/original.bin")
 
         for threads in [1, 2, 8] {
             let tree = try scan(threads: threads).tree

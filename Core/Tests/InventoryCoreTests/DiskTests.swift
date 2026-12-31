@@ -1,0 +1,142 @@
+#if canImport(Darwin)
+import Darwin
+import Foundation
+import Testing
+
+@testable import InventoryCore
+
+/// Tries out disks with the formats that Macs use, and the disk that macOS runs from.
+@Suite(.serialized) final class DiskTests {
+    private let folder: TemporaryFolder
+
+    init() throws {
+        folder = try TemporaryFolder()
+        try folder.makeFolder("disk")
+    }
+
+    deinit { try? eject("-force") }
+
+    // MARK: Disk images
+
+    private func makeImage(_ name: String, format: String) throws {
+        try hdiutil("create", "-size", "100m", "-fs", format, "-volname", "UNTITLED", folder.absolute("\(name).dmg"))
+    }
+
+    /// Makes the contents of an image appear in the folder "disk".
+    private func attach(_ name: String, _ options: String...) throws {
+        try hdiutil(["attach", "-nobrowse", "-mountpoint", folder.absolute("disk")] + options + [folder.absolute("\(name).dmg")])
+    }
+
+    private func eject(_ options: String...) throws { try hdiutil(["detach", folder.absolute("disk")] + options) }
+
+    private func hdiutil(_ arguments: String...) throws { try hdiutil(arguments) }
+
+    private func hdiutil(_ arguments: [String]) throws {
+        var status: Int32 = -1
+        // Disks are sometimes still busy right after something was written to them.
+        for attempt in 0..<5 where status != 0 {
+            if attempt > 0 { sleep(1) }
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+            process.arguments = arguments
+            (process.standardOutput, process.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
+            try process.run()
+            process.waitUntilExit()
+            status = process.terminationStatus
+        }
+        try #require(status == 0, "hdiutil \(arguments.joined(separator: " "))")
+    }
+
+    // MARK: Tests
+
+    @Test(arguments: ["APFS", "HFS+", "MS-DOS FAT32", "ExFAT"])
+    func itemsOnOtherDisks(format: String) throws {
+        // Like the memory cards of two cameras of the same model: same name, same folders, and files that look the same.
+        let names = ["Things/plain.txt", "Things/Größe.txt", "Things/folder/日本語.txt", "Things/folder/empty"]
+        for image in ["one", "other"] {
+            try makeImage(image, format: format)
+            try attach(image)
+            for name in names {
+                try folder.makeFile("disk/" + name, bytes: name.hasSuffix(".txt") ? 10_000 : 0)
+                let date = [FileAttributeKey.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)]
+                try FileManager.default.setAttributes(date, ofItemAtPath: folder.absolute("disk/" + name))
+            }
+            try eject()
+        }
+
+        try attach("one")
+        let tree = try DiskScanner(path: folder.absolute("disk")).runBlocking().tree
+        #expect(tree.volume.isLocal && !tree.volume.isReadOnly && !tree.volume.isStartupVolume)
+        #expect(tree.volume.hasLastingNumbers == !format.contains("FAT"))
+        #expect(tree.volume.identifier != nil)
+        let things = try tree.id("Things")
+        let ids = tree.allIDs.filter { tree.isInside($0, things) }
+        #expect(ids.count == 6)
+        func expect(_ status: ScannedItem.Status, _ moment: String) {
+            for id in ids { #expect(tree.scannedItem(id).status() == status, "\(tree.path(of: id)) \(moment)") }
+        }
+        for id in ids { #expect(tree.canMoveToTrash(id)) }
+        expect(.same, "after the scan")
+        #expect(tree[things].allocated >= 30_000)
+        #expect(ReclaimableSpace.measure(things, in: tree) == tree[things].allocated)
+
+        try eject()
+        expect(.missing, "without the disk")
+        try attach("other")
+        expect(.replaced, "with another disk")
+        try eject()
+        try attach("one", "-readonly")
+        expect(.same, "on the disk that can only be read")
+        let readOnly = try DiskScanner(path: folder.absolute("disk")).runBlocking().tree
+        for id in readOnly.allIDs { #expect(!readOnly.canMoveToTrash(id)) }
+        try eject()
+        try attach("one")
+        expect(.same, "with the first disk again")
+
+        let item = tree.scannedItem(try tree.id("Things/Größe.txt"))
+        var trashed: NSURL?
+        try FileManager.default.trashItem(at: item.url, resultingItemURL: &trashed)
+        let trashedURL = try #require(trashed as URL?)
+        #expect(item.status() == .missing)
+        #expect(item.status(at: trashedURL) == .same)
+        try FileManager.default.moveItem(at: trashedURL, to: item.url)
+        expect(.same, "after it was put back")
+
+        try folder.makeFile("disk/new.txt", bytes: 20_000)
+        try #require(rename(folder.absolute("disk/new.txt"), item.url.filePath) == 0)
+        #expect(item.status() == .replaced)
+    }
+
+    /// The startup disk has two volumes that look like one. Only one of them can be changed.
+    @Test func startupDisk() throws {
+        #expect(ScannedVolume(containing: "/").isStartupVolume)
+        #expect(ScannedVolume(containing: "/").hasTrash)
+        #expect(ScannedVolume(containing: "/").hasLastingNumbers)
+        #expect(!ScannedVolume(containing: "/Users").isStartupVolume)
+        #expect(ScannedVolume(containing: "/Users").hasTrash)
+
+        // The places where one volume leads to the other.
+        let list = try String(contentsOfFile: "/usr/share/firmlinks", encoding: .utf8)
+        let firmlinks = Set(list.split(separator: "\n").map { $0.prefix { $0 != "\t" } })
+        #expect(firmlinks.contains("/usr/local"))
+
+        let tree = try DiskScanner(path: "/usr").runBlocking().tree
+        let ids = tree.allIDs.dropFirst().filter { !tree[$0].flags.contains(.symbolicLink) }
+        var checked = (sealed: 0, other: 0)
+        for id in ids {
+            let path = tree.path(of: id)
+            var info = statfs()
+            guard statfs(path, &info) == 0 else { continue }
+            let mountPoint = withUnsafeBytes(of: info.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            let isSealed = mountPoint == "/" || firmlinks.contains(Substring(path))
+            #expect(tree.volume.isSealed(tree[id].fileID) == isSealed, "\(path)")
+            if isSealed { checked.sealed += 1 } else { checked.other += 1 }
+            if isSealed { #expect(!tree.canMoveToTrash(id), "\(path)") }
+            if (checked.sealed + checked.other) % 50 == 0 { #expect(tree.scannedItem(id).status() == .same, "\(path)") }
+        }
+        #expect(checked.sealed > 1_000)
+        #expect(tree.scannedItem(try tree.id("local")).status() == .same)
+        print("Items of macOS: \(checked.sealed), others: \(checked.other)")
+    }
+}
+#endif

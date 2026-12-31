@@ -239,6 +239,8 @@ final class MacInventoryUITests: XCTestCase {
         app.typeKey(.delete, modifierFlags: .command)
         let confirm = app.sheets.firstMatch.buttons["Move to Trash"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        let effect = NSPredicate(format: "value ENDSWITH %@", "That space becomes free when you empty the Trash.")
+        XCTAssertTrue(app.sheets.firstMatch.staticTexts.matching(effect).firstMatch.exists)
         keepScreenshot(of: app, "trash")
         confirm.click()
         XCTAssertTrue(tile.waitForNonExistence(timeout: 5))
@@ -252,6 +254,73 @@ final class MacInventoryUITests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
         XCTAssertTrue(files.staticTexts["Installer.dmg"].exists)
         XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+    }
+
+    /// What one window moves to the Trash is still on the map in another. The app has to notice that it's gone.
+    @MainActor
+    func testItemsThatAreGone() {
+        let app = launchWithDemoFolder()
+        let folder = Self.demoFolder + "/Downloads/"
+        func window(_ title: String) -> XCUIElement {
+            app.windows.matching(NSPredicate(format: "title BEGINSWITH %@", title)).firstMatch
+        }
+        let (first, second) = (window("Downloads"), window("Mac Inventory Demo"))
+        func tile(_ name: String, in window: XCUIElement) -> XCUIElement { window.groups["map"].buttons[name] }
+        func moveToTrash(_ name: String, in window: XCUIElement) {
+            tile(name, in: window).click()
+            app.typeKey(.delete, modifierFlags: .command)
+        }
+        func confirm(in window: XCUIElement) {
+            let button = window.sheets.firstMatch.buttons["Move to Trash"]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.click()
+        }
+        func expectRefusal(for name: String) {
+            let text = NSPredicate(format: "value == %@", "“\(name)” wasn’t moved to the Trash")
+            XCTAssertTrue(first.sheets.firstMatch.staticTexts.matching(text).firstMatch.waitForExistence(timeout: 5))
+        }
+        func switchWindow() { app.typeKey("`", modifierFlags: .command) }
+
+        tile("Installer.dmg", in: second).doubleClick()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        app.typeKey("n", modifierFlags: .command)
+        let recent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Mac Inventory Demo")).firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        recent.click()
+        XCTAssertTrue(tile("Dataset.csv", in: second).waitForExistence(timeout: 10))
+        moveToTrash("Dataset.csv", in: second)
+        confirm(in: second)
+        XCTAssertTrue(tile("Dataset.csv", in: second).waitForNonExistence(timeout: 5))
+
+        // It's gone before anyone was asked.
+        switchWindow()
+        moveToTrash("Dataset.csv", in: first)
+        expectRefusal(for: "Dataset.csv")
+        keepScreenshot(of: app, "gone")
+        first.sheets.firstMatch.buttons["Cancel"].click()
+
+        // It disappears while the dialog is open.
+        moveToTrash("Installer.dmg", in: first)
+        XCTAssertTrue(first.sheets.firstMatch.buttons["Move to Trash"].waitForExistence(timeout: 5))
+        switchWindow()
+        moveToTrash("Installer.dmg", in: second)
+        confirm(in: second)
+        XCTAssertTrue(tile("Installer.dmg", in: second).waitForNonExistence(timeout: 5))
+        switchWindow()
+        confirm(in: first)
+        expectRefusal(for: "Installer.dmg")
+        first.sheets.firstMatch.buttons["Scan Again"].click()
+        XCTAssertTrue(tile("Installer.dmg", in: first).waitForNonExistence(timeout: 5))
+        XCTAssertFalse(tile("Dataset.csv", in: first).exists)
+        XCTAssertTrue(tile("Old Phone Backup.tar", in: first).exists)
+
+        switchWindow()
+        for name in ["Installer.dmg", "Dataset.csv"] {
+            app.typeKey("z", modifierFlags: .command)
+            XCTAssertTrue(tile(name, in: second).waitForExistence(timeout: 5))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: folder + name))
+        }
+        app.typeKey("w", modifierFlags: .command)
     }
 
     /// Layout in a narrow window once was an endless loop, which made macOS stop the app.

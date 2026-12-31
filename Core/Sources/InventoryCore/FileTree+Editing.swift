@@ -1,28 +1,23 @@
 extension FileTree {
-    /// What it takes to undo a removal.
-    public struct Removal: Sendable {
-        public let id: NodeID
-        fileprivate let node: Node
-    }
-
-    /// Takes an item out of the tree and subtracts its size from every folder around it.
-    public mutating func remove(_ id: NodeID) -> Removal? {
+    /// Takes an item out of the tree and subtracts its size from every folder around it. Returns whether that's possible.
+    ///
+    /// Files that also have a name somewhere else stay on the disk, and count there from now on.
+    public mutating func remove(_ id: NodeID) -> Bool {
         let node = nodes[id.index]
-        guard id != .root, !node.flags.contains(.removed), !node.flags.contains(.synthetic) else { return nil }
+        guard id != .root, node.flags.isDisjoint(with: [.removed, .synthetic]) else { return false }
         adjustAncestors(of: id, allocated: -node.allocated, logical: -node.logical, files: -Int64(node.fileCount))
         nodes[id.index].flags.insert(.removed)
-        nodes[id.index].allocated = 0
-        nodes[id.index].logical = 0
-        nodes[id.index].fileCount = 0
-        return Removal(id: id, node: node)
+        recount(linkedFiles(in: id).filter { $0.value.size != nil })
+        return true
     }
 
     /// Puts a removed item back.
-    public mutating func restore(_ removal: Removal) {
-        guard nodes[removal.id.index].flags.contains(.removed) else { return }
-        let node = removal.node
-        nodes[removal.id.index] = node
-        adjustAncestors(of: removal.id, allocated: node.allocated, logical: node.logical, files: Int64(node.fileCount))
+    public mutating func restore(_ id: NodeID) {
+        let node = nodes[id.index]
+        guard node.flags.contains(.removed) else { return }
+        nodes[id.index].flags.remove(.removed)
+        adjustAncestors(of: id, allocated: node.allocated, logical: node.logical, files: Int64(node.fileCount))
+        recount(linkedFiles(in: id))
     }
 
     /// Replaces the contents of a folder with those from a newer scan of the same folder.
@@ -34,6 +29,7 @@ extension FileTree {
         let nodeShift = UInt32(nodes.count - 1)  // The fresh root isn't copied, so its children move down by one.
         let nameShift = UInt32(names.count)
         let kindMap = adopt(fresh.kinds)
+        let linkedBefore = linkedFiles(in: id)
 
         names.append(contentsOf: fresh.names)
         nodes.reserveCapacity(nodes.count + fresh.nodes.count)
@@ -53,12 +49,15 @@ extension FileTree {
         nodes[id.index].logical = new.logical
         nodes[id.index].fileCount = new.fileCount
         nodes[id.index].modified = new.modified
+        nodes[id.index].fileID = new.fileID
         if !old.flags.contains(.package) { nodes[id.index].tint = kindMap[Int(new.tint)] }
         nodes[id.index].flags.remove(.unreadable)
         nodes[id.index].flags.formUnion(new.flags.intersection(.unreadable))
         adjustAncestors(
             of: id, allocated: new.allocated - old.allocated, logical: new.logical - old.logical,
             files: Int64(new.fileCount) - Int64(old.fileCount))
+        // The new scan doesn't know about names outside the folder.
+        recount(linkedBefore.merging(linkedFiles(in: id)) { _, now in now }, includesNewLinks: true)
     }
 
     /// Adds entries for the parts of a volume that no scanned file accounts for.
@@ -99,7 +98,8 @@ extension FileTree {
         nodes[0].childCount = UInt32(nodes.count - start)
     }
 
-    private mutating func adjustAncestors(of id: NodeID, allocated: Int64, logical: Int64, files: Int64) {
+    mutating func adjustAncestors(of id: NodeID, allocated: Int64, logical: Int64, files: Int64) {
+        guard allocated != 0 || logical != 0 || files != 0 else { return }
         var index = id.index
         while index != 0 {
             index = Int(nodes[index].parent)

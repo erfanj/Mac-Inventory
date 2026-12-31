@@ -28,8 +28,13 @@ struct MainWindow: View {
             .focusedSceneValue(browser)
             .quickLookPreview($browser.previewURL)
             .modifier(TrashDialog(browser: browser))
-            .alert(browser.problem?.title ?? "", isPresented: hasProblem, presenting: browser.problem) { _ in
-                Button("OK") {}
+            .alert(browser.problem?.title ?? "", isPresented: hasProblem, presenting: browser.problem) { problem in
+                if let folder = problem.outdatedFolder {
+                    Button("Scan Again") { browser.rescanFolder(atPath: folder) }
+                    Button("Cancel", role: .cancel) {}
+                } else {
+                    Button("OK") {}
+                }
             } message: { problem in
                 Text(problem.message)
             }

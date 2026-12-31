@@ -115,6 +115,20 @@ extension FileTree {
         return result
     }
 
+    /// Everything about a tree except for its internal numbering.
+    var summary: [String] {
+        allIDs.map { id in
+            let node = self[id]
+            return "\(path(of: id)) \(node.allocated) \(node.logical) \(node.fileCount) \(node.modified)"
+                + " \(kind(of: id).name) \(node.flags.rawValue)"
+        }
+    }
+
+    mutating func removeExistingItem(_ id: NodeID, sourceLocation: SourceLocation = #_sourceLocation) {
+        let isRemoved = remove(id)
+        #expect(isRemoved, sourceLocation: sourceLocation)
+    }
+
     func id(_ relative: String) throws -> NodeID { try #require(node(atPath: rootPath + "/" + relative)) }
 
     /// Checks everything the rest of the code takes for granted about a tree. Edits can change sizes without

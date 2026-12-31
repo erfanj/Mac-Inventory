@@ -2,6 +2,7 @@
 struct TreeBuilder {
     let live: LiveTree
     let registry: KindRegistry
+    let volume: ScannedVolume
 
     /// A folder whose children are waiting to be copied.
     private struct Pending {
@@ -54,7 +55,7 @@ struct TreeBuilder {
 
         let names = ContiguousArray(UnsafeBufferPointer(start: live.names.base, count: live.names.count))
         issues.sort { $0.path < $1.path }
-        return (FileTree(nodes: nodes, names: names, kinds: kinds, rootPath: live.rootPath), issues)
+        return (FileTree(nodes: nodes, names: names, kinds: kinds, rootPath: live.rootPath, volume: volume), issues)
     }
 
     // MARK: Scan in progress
@@ -98,7 +99,7 @@ struct TreeBuilder {
             nodes[folder.node].childCount = UInt32(nodes.count - first)
         }
         tintFolders(&nodes)
-        return FileTree(nodes: nodes, names: names, kinds: kinds, rootPath: live.rootPath)
+        return FileTree(nodes: nodes, names: names, kinds: kinds, rootPath: live.rootPath, volume: volume)
     }
 
     // MARK: Shared
@@ -112,6 +113,7 @@ struct TreeBuilder {
     private func makeNode(entry index: Int, parent: Int, kinds: [FileKind]) -> FileTree.Node {
         let entry = live.entries.base[index]
         var node = FileTree.Node()
+        node.fileID = entry.fileID
         node.parent = UInt32(parent)
         node.nameOffset = entry.nameOffset
         node.nameLength = entry.nameLength

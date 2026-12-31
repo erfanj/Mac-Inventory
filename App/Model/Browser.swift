@@ -22,6 +22,8 @@ final class Browser {
     struct Problem: Equatable {
         let title: String
         let message: String
+        /// The path of a folder that has changed since the scan. Scanning it again would help.
+        var outdatedFolder: [UInt8]?
     }
 
     private(set) var target: Target?
@@ -81,10 +83,13 @@ final class Browser {
 
     // What the window's sheets and panels show.
     var previewURL: URL?
-    var trashCandidate: NodeID?
+    var trashCandidate: TrashCandidate?
     var problem: Problem?
 
     @ObservationIgnored weak var undoManager: UndoManager?
+    /// How much space deleting an item would free. That can take a while to find out, so this is the last answer.
+    @ObservationIgnored var reclaimable: (id: NodeID, revision: Int, bytes: Int64)?
+    @ObservationIgnored var trashTask: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
@@ -115,8 +120,8 @@ final class Browser {
         guard canRescan else { return }
         startScan { [self] result in
             guard let tree else { return }
-            let displayedPath = tree.path(of: displayed)
-            let selectedPath = selection.map(tree.path)
+            let displayedPath = tree.pathBytes(of: displayed)
+            let selectedPath = selection.map(tree.pathBytes)
             issues = result.issues
             scanDuration = result.duration
             replaceTree(with: result.tree)
@@ -134,8 +139,8 @@ final class Browser {
         startScan(of: path) { [self] result in
             // The folder may have been moved to the Trash in the meantime.
             guard let tree = self.tree, tree.node(atPath: path) == id else { return }
-            let displayedPath = tree.path(of: displayed)
-            let selectedPath = selection.map(tree.path)
+            let displayedPath = tree.pathBytes(of: displayed)
+            let selectedPath = selection.map(tree.pathBytes)
             self.tree?.replaceContents(of: id, with: result.tree)
             issues.removeAll { $0.path == path || $0.path.hasPrefix(path + "/") }
             issues += result.issues
@@ -146,6 +151,10 @@ final class Browser {
             treeWasEdited()
             select(selectedPath.flatMap { self.tree?.node(atPath: $0) })
         }
+    }
+
+    func rescanFolder(atPath path: [UInt8]) {
+        if let id = tree?.node(atPath: path) { rescan(id) }
     }
 
     var canRescan: Bool { tree != nil && !isScanning }
@@ -267,22 +276,22 @@ final class Browser {
         updateSearch()
     }
 
-    /// Takes an item out of the tree after it was moved to the Trash. Returns what's needed to undo that.
-    func removeFromTree(path: String) -> FileTree.Removal? {
-        guard let id = tree?.node(atPath: path), let removal = tree?.remove(id), let tree else { return nil }
+    /// Takes an item out of the tree after it was moved to the Trash. Returns what `returnToTree` needs to undo that.
+    func removeFromTree(path: [UInt8]) -> NodeID? {
+        guard let id = tree?.node(atPath: path), tree?.remove(id) == true, let tree else { return nil }
         if tree.isInside(displayed, id) { displayed = tree.parent(of: id) ?? .root }
         past.removeAll { tree.isInside($0, id) }
         future.removeAll { tree.isInside($0, id) }
         if let selection, tree.isInside(selection, id) { self.selection = nil }
         hover.item = nil
         treeWasEdited()
-        return removal
+        return id
     }
 
-    func returnToTree(_ removal: FileTree.Removal) {
-        tree?.restore(removal)
+    func returnToTree(_ id: NodeID) {
+        tree?.restore(id)
         treeWasEdited()
-        select(removal.id)
+        select(id)
     }
 
     // MARK: Navigation

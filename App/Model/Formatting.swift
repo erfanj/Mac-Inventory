@@ -3,6 +3,9 @@ import Foundation
 extension Int64 {
     /// The size the way Finder writes it, for example "4.2 GB".
     var asFileSize: String { formatted(.byteCount(style: .file, spellsOutZero: false)) }
+
+    /// Whether it's so much of another size that the difference doesn't matter to a person.
+    func isNearlyAll(of size: Int64) -> Bool { Double(self) >= Double(size) * 0.98 }
 }
 
 extension Int {

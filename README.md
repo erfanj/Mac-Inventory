@@ -20,9 +20,10 @@ exists for Intel Macs. This one is written from scratch in Swift for current Mac
   to see only where those files are.
 - **Finds things.** Search by name or extension, or see the largest files in any folder.
 - **Cleans up safely.** Move things to the Trash from the map, the list or the search results. ⌘Z puts them back. Nothing
-  is ever deleted right away.
-- **Tells the truth about sizes.** Files with several names count once, files in iCloud that aren't on your Mac don't
-  count at all, and the Info panel says when deleting a copy would free less than its size.
+  is ever deleted right away, and whatever was replaced since the scan is left alone.
+- **Tells the truth about sizes.** Files with several names count once, and files in iCloud that aren't on your Mac don't
+  count at all. Before anything goes to the Trash, the app says when that would free less than its size, for example
+  because a copy shares the same data.
 - **Fits in.** Light and dark mode, the keyboard, VoiceOver, Reduce Motion and Quick Look all work the way they do
   elsewhere on the Mac. To start from Finder, right-click a folder and choose **Scan with Mac Inventory**, or drop the
   folder on the app's icon or into its window.
