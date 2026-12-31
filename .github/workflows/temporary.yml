@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tests 1, tests 2, tests 3, plain]
+        part: [tests 1, tests 2, download, plain]
     runs-on: xcode-27
     timeout-minutes: 16
     steps:
