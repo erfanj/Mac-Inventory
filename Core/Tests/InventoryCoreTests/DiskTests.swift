@@ -39,17 +39,29 @@ import Testing
 
     private func run(_ arguments: [String], attempts: Int) throws -> Int32 {
         var status: Int32 = -1
+        let start = ContinuousClock.now
         for attempt in 0..<attempts where status != 0 {
             if attempt > 0 { usleep(250_000) }
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/bin/hdiutil")
-            process.arguments = arguments
-            (process.standardOutput, process.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
-            try process.run()
-            process.waitUntilExit()
-            status = process.terminationStatus
+            let (code, output) = try start_(["/usr/bin/hdiutil"] + arguments)
+            status = code
+            guard status != 0 else { continue }
+            print("BUSY \(ProcessInfo.processInfo.processIdentifier) attempt \(attempt) after \(ContinuousClock.now - start): \(arguments.joined(separator: " ")): \(status) \(output)")
+            if arguments.first == "detach" {
+                print("WHO", try start_(["/usr/bin/sudo", "-n", "/usr/sbin/lsof", "-w", "-n", "-P", arguments.last!]).1)
+            }
         }
         return status
+    }
+
+    private func start_(_ command: [String]) throws -> (Int32, String) {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(filePath: command[0])
+        process.arguments = Array(command.dropFirst())
+        (process.standardOutput, process.standardError) = (pipe, pipe)
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 
     // MARK: Tests
