@@ -103,8 +103,23 @@ import Testing
         #expect(tree.nodes.indices.allSatisfy { !items.contains(NodeID($0)) })
     }
 
-    @Test(arguments: [false, true]) func pickedFilesAddUp(opensPackages: Bool) {
-        let tree = FileTree.random(seed: 15)
+    /// What can happen to a tree after the scan. None of it may change the result.
+    enum Situation: CaseIterable { case new, wholeDisk, scannedAgain, thrownAway }
+
+    @Test(arguments: [false, true], Situation.allCases)
+    func pickedFilesAddUp(opensPackages: Bool, situation: Situation) throws {
+        var tree = FileTree.random(seed: 15)
+        let items = tree.children(of: tree.children(of: .root)[0])
+        let folder = try #require(items.first { tree[$0].fileCount > 50 })
+        switch situation {
+        case .new: break
+        case .wholeDisk: tree.setVolumeSpace(free: 9_000_000, other: 5_000_000)
+        case .scannedAgain:
+            for seed in 1...3 as ClosedRange<UInt64> { tree.replaceContents(of: folder, with: .random(seed: seed)) }
+        case .thrownAway:
+            let thrown = items.filter { $0 != folder } + [tree.children(of: folder)[0]]
+            #expect(tree.remove(thrown) == thrown)
+        }
         for filter in [
             FileFilter(minimumSize: 100_000), FileFilter(age: .before(days: 700)),
             FileFilter(minimumSize: 5_000, age: .within(days: 1_000)),
@@ -123,7 +138,7 @@ import Testing
                     #expect(items.contains(id) == (bytes > 0 && bytes * 2 >= tree[id].size(metric)))
                 }
                 let usage = tree.usage(in: .root, metric: metric, opensPackages: opensPackages, where: items.contains)
-                #expect(usage.reduce(0) { $0 + $1.bytes } == expected[.root])
+                #expect(usage.reduce(0) { $0 + $1.bytes } == expected[.root] ?? 0)
                 let largest = tree.largestFiles(
                     in: .root, limit: 50, metric: metric, opensPackages: opensPackages, where: items.contains)
                 #expect(largest.allSatisfy(items.contains))

@@ -41,6 +41,7 @@ extension FileTree {
                 if let key = ExtensionKey(filename: $0) { node.kind = lookup.number(for: key) }
             }
             node.tint = node.kind
+            node.fileID = UInt64(nodes.count + 1)
             nodes.append(node)
             return nodes.count - 1
         }

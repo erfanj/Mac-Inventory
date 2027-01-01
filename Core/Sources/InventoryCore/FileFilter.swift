@@ -63,17 +63,23 @@ extension FileTree {
         nodes.withUnsafeBufferPointer { nodes in
             func isClosed(_ index: Int) -> Bool { !opensPackages && index > 0 && nodes[index].flags.contains(.package) }
 
-            // Everything comes after the folder that it's in.
-            if !opensPackages {
-                for index in nodes.indices.dropFirst() {
-                    let parent = Int(nodes[index].parent)
-                    if packed.has(parent) || isClosed(parent) { packed.insert(index) }
+            // Everything in the tree, after the folder that it's in. The numbers don't tell: there are also nodes that
+            // another scan has replaced, and a disk's outermost folders move when its free space is added.
+            var order: ContiguousArray<UInt32> = [0]
+            order.reserveCapacity(nodes.count)
+            var position = 0
+            while position < order.count {
+                let folder = Int(order[position])
+                let isPacked = packed.has(folder) || isClosed(folder)
+                for index in nodes[folder].children where nodes[index].flags.isDisjoint(with: [.removed, .synthetic]) {
+                    order.append(UInt32(index))
+                    if isPacked { packed.insert(index) }
                 }
+                position += 1
             }
             // So on the way back, a folder's turn comes when everything in it has been added up.
-            for index in nodes.indices.reversed() where !packed.has(index) {
+            for index in order.lazy.reversed().map(Int.init) where !packed.has(index) {
                 let node = nodes[index]
-                guard node.flags.isDisjoint(with: [.removed, .synthetic]) else { continue }
                 if node.isDirectory, !isClosed(index) {
                     if picked[index] > 0, picked[index] >= node.size(metric) - picked[index] { result.insert(index) }
                 } else if filter.includes(node, metric, at: now) {
@@ -83,7 +89,7 @@ extension FileTree {
                 if index > 0 { picked[Int(node.parent)] += picked[index] }
             }
             if !opensPackages {
-                for index in nodes.indices where packed.has(index) && result.has(Int(nodes[index].parent)) {
+                for index in order.lazy.map(Int.init) where packed.has(index) && result.has(Int(nodes[index].parent)) {
                     result.insert(index)
                 }
             }
