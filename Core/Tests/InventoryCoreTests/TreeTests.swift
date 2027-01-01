@@ -209,15 +209,17 @@ import Testing
         var tree = FileTree.random(seed: 5)
         tree.checkInvariants()
         let original = tree[.root].allocated
+        // Things can also go from a folder that's in the Trash, and come back in any order. If something is thrown away with
+        // the app and the folder around it in Finder, the folder may be gone first.
+        let items = tree.allIDs.shuffled(using: &generator)
         var removed: [NodeID] = []
-        for id in tree.allIDs.shuffled(using: &generator).prefix(60) {
-            // Something inside an item that's already gone can't be removed separately in the app either.
-            guard !tree.ancestors(of: id).contains(where: { tree[$0].flags.contains(.removed) }) else { continue }
-            if tree.remove(id) { removed.append(id) }
-        }
-        #expect(removed.count > 10)
+        for id in items.prefix(200) where tree.remove(id) { removed.append(id) }
+        #expect(removed.contains { tree.ancestors(of: $0).contains { tree[$0].flags.contains(.removed) } })
         tree.checkInvariants(sorted: false)
-        for id in removed.reversed() { tree.restore(id) }
+        for id in removed.shuffled(using: &generator) {
+            tree.restore(id)
+            tree.checkInvariants(sorted: false)
+        }
         tree.checkInvariants()
         #expect(tree[.root].allocated == original)
     }

@@ -162,10 +162,12 @@ extension FileTree {
         nodes[0].childCount = UInt32(nodes.count - start)
     }
 
+    /// Passes a change on to the folders around an item. What's in the Trash doesn't count in the folders around it any more,
+    /// so if one of them is there, this ends with it.
     mutating func adjustAncestors(of id: NodeID, allocated: Int64, logical: Int64, files: Int64) {
         guard allocated != 0 || logical != 0 || files != 0 else { return }
         var index = id.index
-        while index != 0 {
+        while index != 0, !nodes[index].flags.contains(.removed) {
             index = Int(nodes[index].parent)
             nodes[index].allocated = min(max(0, nodes[index].allocated + allocated), SizeLimit.total)
             nodes[index].logical = min(max(0, nodes[index].logical + logical), SizeLimit.total)
