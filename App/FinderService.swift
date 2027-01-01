@@ -5,7 +5,9 @@ import AppKit
 @MainActor
 final class FinderService: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // If several things are opened at once, SwiftUI only passes on the first one.
+        // If several things are opened at once, SwiftUI only passes on the first one. Should it do all of this in another way
+        // one day, it has to do it alone.
+        guard NSApp.delegate?.responds(to: #selector(NSApplicationDelegate.application(_:open:))) == true else { return }
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(openPlaces), forEventClass: AEEventClass(kCoreEventClass),
             andEventID: AEEventID(kAEOpenDocuments))

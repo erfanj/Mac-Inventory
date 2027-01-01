@@ -31,10 +31,9 @@ extension SelfTest {
         }
         func act(_ activity: String) { Watchdog.note(activity) }
         /// Like Finder, if several things are dropped on the app's icon.
-        func open(_ range: Range<Int>) {
+        func open(_ places: some Sequence<URL>) {
             NSWorkspace.shared.open(
-                Array(places[range]), withApplicationAt: Bundle.main.bundleURL,
-                configuration: NSWorkspace.OpenConfiguration())
+                Array(places), withApplicationAt: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
         }
         func closeAll() async throws {
             for window in windows { window.performClose(nil) }
@@ -61,12 +60,19 @@ extension SelfTest {
         act("drop three folders on a window")
         browser.open(anyOf: Array(places[0..<3]))
         try await expect(opened.dropFirst() + names[0..<3], "dropped on a window")
+        let saved = folder.appending(path: "Saved.inventory")
+        guard let tree = browser.tree else { throw Failure("There’s nothing to save.") }
+        try SavedScan(tree: tree, details: .init(name: "Saved scan", date: .now)).write(to: saved)
+        try await closeAll()
+        act("open a saved scan and a folder")
+        open([saved, places[3]])
+        try await expect(["Saved scan", names[3]], "a saved scan and a folder")
         try await closeAll()
         act("open three folders without a window")
-        open(3..<6)
+        open(places[3..<6])
         try await expect(names[3..<6], "without a window")
         act("open two folders")
-        open(6..<8)
+        open(places[6..<8])
         try await expect(names[3..<8], "next to other windows")
         try await closeAll()
 
@@ -77,14 +83,14 @@ extension SelfTest {
         }
         try await expect(["Mac Inventory"], "a new window")
         act("open two folders")
-        open(3..<5)
+        open(places[3..<5])
         try await expect(names[3..<5], "with a window that’s still free")
 
         act("open too many folders")
-        open(5..<20)
+        open(places[5..<20])
         try await answer("Cancel")
         try await expect(names[3..<6], "too many")
-        open(6..<20)
+        open(places[6..<20])
         try await answer("Open")
         try await expect(names[3..<20], "a lot of them")
         act("close all windows")
