@@ -83,7 +83,7 @@ for name in $names; do
     defaults write "$id" SUEnableAutomaticChecks -bool false
     answer=$(start)
     check "$name: no access before it's allowed" yes \
-        "$(case $answer in "1 1" | "1 2") echo yes ;; *) echo "no ($answer)" ;; esac)"
+        "$([[ "$answer" == 1\ [12] ]] && echo yes || echo "no ($answer)")"
     quit
     allow
     [ $name = off ] || defaults delete "$id" SUEnableAutomaticChecks
