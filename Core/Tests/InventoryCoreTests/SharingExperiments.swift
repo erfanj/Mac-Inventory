@@ -63,110 +63,70 @@ import Testing
         return output
     }
 
-    /// The names of the snapshots of a volume, asked for by someone who isn't an administrator.
-    private func snapshotNames(of volume: String) -> String {
-        let folder = open(volume, O_RDONLY)
-        guard folder >= 0 else { return "can't open: \(String(cString: strerror(errno)))" }
-        defer { close(folder) }
-        var request = attrlist()
-        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-        request.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_NAME)
-        var buffer = [UInt8](repeating: 0, count: 65536)
-        var names: [String] = []
-        while true {
-            let count = fs_snapshot_list(folder, &request, &buffer, buffer.count, 0)
-            guard count > 0 else {
-                return "\(names), then \(count)" + (count < 0 ? " \(String(cString: strerror(errno)))" : "")
-            }
-            buffer.withUnsafeBytes { bytes in
-                var start = 0
-                for _ in 0..<count {
-                    let length = Int(bytes.loadUnaligned(fromByteOffset: start, as: UInt32.self))
-                    let field = start + 4 + MemoryLayout<attribute_set_t>.size
-                    let offset = Int(bytes.loadUnaligned(fromByteOffset: field, as: Int32.self))
-                    names.append(String(cString: bytes.baseAddress!.advanced(by: field + offset).assumingMemoryBound(to: CChar.self)))
-                    start += length
-                }
-            }
-        }
-    }
-
-    @Test func compressedFiles() throws {
-        let folder = try TemporaryFolder()
-        let text = Data((0..<200_000).map { "Line \($0 % 977) of a file that gets smaller\n" }.joined().utf8)
-        try text.write(to: URL(fileURLWithPath: folder.absolute("plain.txt")))
-        let (source, archive) = (folder.absolute("plain.txt"), folder.absolute("archive.zip"))
-        let packed = folder.absolute("packed")
-        print("COMPRESSED zip: \(shell("ditto -c -k '\(source)' '\(archive)' && ditto -x -k --hfsCompression '\(archive)' '\(packed)'; ls -lO '\(packed)'"))")
-        print("COMPRESSED single: \(ask(packed + "/plain.txt"))")
-    }
-
+    /// What local snapshots of Time Machine do to the files that they have.
     @Test func snapshots() throws {
         let folder = try TemporaryFolder()
-        let image = folder.absolute("disk.dmg")
-        let volume = "/Volumes/SnapshotTest"
-        print("SNAPSHOT create: \(run("/usr/bin/hdiutil", "create", "-size", "200m", "-fs", "APFS", "-volname", "SnapshotTest", image))")
-        print("SNAPSHOT attach: \(run("/usr/bin/hdiutil", "attach", "-owners", "off", image))")
-        defer { print("SNAPSHOT detach: \(run("/usr/bin/hdiutil", "detach", "-force", volume))") }
         func write(_ name: String) throws {
-            try Data((0..<1_000_000).map { UInt8(truncatingIfNeeded: $0 &* 7919 >> 3) }).write(to: URL(fileURLWithPath: path(name, in: volume)))
+            try Data((0..<1_000_000).map { UInt8(truncatingIfNeeded: $0 &* 7919 >> 3) })
+                .write(to: URL(fileURLWithPath: folder.absolute(name)))
         }
         func say(_ title: String, _ names: String...) {
-            for name in names { print("SNAPSHOT \(title): \(name): \(ask(path(name, in: volume)))") }
+            for name in names { print("SNAPSHOT \(title): \(name): \(ask(folder.absolute(name)))") }
         }
         func free() -> Int64 {
             var info = statfs()
-            statfs(volume, &info)
+            statfs(folder.path, &info)
             return Int64(info.f_bfree) * Int64(info.f_bsize)
         }
-        for name in ["old", "cloned", "changed"] { try write(name) }
-        try #require(clonefile(path("cloned", in: volume), path("its clone", in: volume), 0) == 0)
+        for name in ["old", "grows", "cloned", "changed", "was cloned"] { try write(name) }
+        for (source, target) in [("cloned", "its clone"), ("was cloned", "gone")] {
+            try #require(clonefile(folder.absolute(source), folder.absolute(target), 0) == 0)
+        }
+        unlink(folder.absolute("gone"))
+        run("/usr/bin/ditto", "/System/Library/Fonts/Menlo.ttc", folder.absolute("compressed"))
+        try Data(repeating: 1, count: 300_000).write(to: URL(fileURLWithPath: folder.absolute("old") + "/..namedfork/rsrc"))
         sync()
-        say("before", "old", "cloned", "its clone", "changed")
-        for place in ["/", "/System/Volumes/Data", volume] { print("SNAPSHOT names of \(place): \(snapshotNames(of: place))") }
+        let all = ["old", "grows", "cloned", "its clone", "changed", "was cloned", "compressed"]
+        for name in all { say("before", name) }
         let script = """
-            echo '--- about Time Machine'
-            sudo -n tmutil version; sudo -n tmutil destinationinfo
-            defaults read /Library/Preferences/com.apple.TimeMachine
-            sudo -n launchctl print system/com.apple.backupd 2>&1 | head -12
-            sudo -n launchctl print-disabled system | grep -i 'backup\\|apfs\\|snapshot'
-            echo '--- enable'
-            sudo -n tmutil enable
-            sudo -n tmutil localsnapshot /
-            sudo -n tmutil localsnapshot \(volume)
-            sudo -n log show --last 1m --style compact --predicate 'process == "backupd" OR process == "tmutil"' | tail -25 | cut -c1-260
-            echo '--- bless'
-            sudo -n bless --mount \(volume) --create-snapshot --verbose 2>&1 | tail -15
-            mkdir -p \(volume)/System/Library/CoreServices
-            sudo -n bless --folder \(volume)/System/Library/CoreServices --create-snapshot --verbose 2>&1 | tail -15
-            echo '--- asr'
-            asr help 2>&1 | grep -i snapshot
-            echo '--- result'
-            diskutil apfs listSnapshots \(volume); diskutil apfs listSnapshots /System/Volumes/Data
+            sdk="$(xcrun --show-sdk-path)"
+            grep -rn 'snapshot' "$sdk"/usr/include/*.modulemap | head -5
+            grep -n 'LIST_SNAPSHOT\\|CLONE_REFCNT\\|EF_SHARES' "$sdk"/usr/include/sys/*.h
+            sudo -n launchctl enable system/com.apple.backupd
+            ls /System/Library/LaunchDaemons | grep -i backupd
+            for name in com.apple.backupd com.apple.backupd-helper; do
+              sudo -n launchctl bootstrap system /System/Library/LaunchDaemons/$name.plist
+            done
+            sleep 2
+            sudo -n launchctl print system/com.apple.backupd 2>&1 | head -8
+            tmutil localsnapshot; tmutil listlocalsnapshots /
             """
         print(shell(script).split(separator: "\n").map { "SNAPSHOT script: \($0)" }.joined(separator: "\n"))
-        say("after", "old", "cloned", "its clone", "changed")
-        for place in ["/", "/System/Volumes/Data", volume] { print("SNAPSHOT names of \(place): \(snapshotNames(of: place))") }
+        print("SNAPSHOT names: \(Snapshot.all(onDiskOf: folder.path)?.map(\.name) ?? ["?"])")
+        for name in all { say("after", name) }
         try write("new")
-        let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path("changed", in: volume)))
-        try handle.write(contentsOf: Data(repeating: 7, count: 300_000))
-        try handle.synchronize()
-        try handle.close()
-        say("later", "old", "cloned", "its clone", "changed", "new")
+        for (name, isAppending) in [("changed", false), ("grows", true)] {
+            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: folder.absolute(name)))
+            if isAppending { try handle.seekToEnd() }
+            try handle.write(contentsOf: Data(repeating: 7, count: 300_000))
+            try handle.synchronize()
+            try handle.close()
+        }
+        for name in all + ["new"] { say("later", name) }
+        let tree = try DiskScanner(path: folder.path).runBlocking().tree
+        for id in tree.children(of: .root) {
+            print("SNAPSHOT freed: \(tree.name(of: id)): \(tree[id].allocated), \(ReclaimableSpace().measure([id], in: tree) as Any)")
+        }
+        for name in ["old", "new"] {
+            sync()
+            let before = free()
+            unlink(folder.absolute(name))
+            sync()
+            print("SNAPSHOT deleting \(name) frees \(free() - before)")
+        }
+        print("SNAPSHOT end: \(shell("tmutil deletelocalsnapshots /; tmutil listlocalsnapshots /"))")
         sync()
-        let before = free()
-        unlink(path("old", in: volume))
-        sync()
-        print("SNAPSHOT deleting frees \(free() - before)")
-        // Parts of macOS that aren't compressed, which a snapshot holds on to.
-        print(shell("find /System/Library -type f ! -flags +compressed -size +1M 2>/dev/null | head -4").split(separator: "\n")
-            .map { "SNAPSHOT of macOS: \($0): \(ask(String($0)))" }.joined(separator: "\n"))
+        for name in all where name != "old" { say("without it", name) }
     }
 }
-
-@_silgen_name("fs_snapshot_list")
-private func fs_snapshot_list(
-    _ folder: Int32, _ attributes: UnsafeMutablePointer<attrlist>, _ buffer: UnsafeMutableRawPointer, _ size: Int,
-    _ flags: UInt32
-) -> Int32
 #endif
