@@ -7,12 +7,9 @@ struct InfoView: View {
     let tree: FileTree
     let id: NodeID
 
-    private enum Reclaimable: Equatable {
-        case measuring, unknown
-        case bytes(Int64)
-    }
-
-    @State private var reclaimable = Reclaimable.unknown
+    @State private var measurement = Measurement()
+    /// The item that should be measured although it has a lot of files.
+    @State private var wanted: NodeID?
 
     var body: some View {
         let node = tree[id]
@@ -40,7 +37,7 @@ struct InfoView: View {
                 LabeledContent("Size on disk", value: node.allocated.asFileSize)
                 if !node.flags.contains(.synthetic) {
                     LabeledContent("Size of contents", value: node.logical.asFileSize)
-                    reclaimableRow(node)
+                    ReclaimableRow(measurement: measurement, size: node.allocated, isWanted: isWanted)
                     if node.isDirectory {
                         LabeledContent("Files", value: Int(node.fileCount).formatted())
                     }
@@ -88,43 +85,21 @@ struct InfoView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .task(id: Subject(id: id, revision: browser.revision)) { await measure() }
+        .task(id: Subject(id: id, revision: browser.revision, isWanted: wanted == id)) {
+            let items = node.flags.contains(.synthetic) ? [] : [id]
+            await measurement.measure(items, in: tree, with: browser.reclaimableSpace, isWanted: wanted == id)
+        }
     }
 
     /// What to measure again when it changes.
     private struct Subject: Hashable {
         let id: NodeID
         let revision: Int
+        let isWanted: Bool
     }
 
-    private func measure() async {
-        let node = tree[id]
-        guard node.allocated > 0, !node.flags.contains(.synthetic) else {
-            reclaimable = .unknown
-            return
-        }
-        reclaimable = .measuring
-        let (tree, id, revision) = (tree, id, browser.revision)
-        let bytes = await inBackground { ReclaimableSpace.measure(id, in: tree) }
-        guard !Task.isCancelled else { return }
-        reclaimable = bytes.map(Reclaimable.bytes) ?? .unknown
-        browser.reclaimable = bytes.map { (id, revision, $0) }
-    }
-
-    /// Only shown if deleting the item frees less than its size.
-    @ViewBuilder
-    private func reclaimableRow(_ node: FileTree.Node) -> some View {
-        switch reclaimable {
-        case .bytes(let bytes) where !bytes.isNearlyAll(of: node.allocated):
-            LabeledContent("Freed by deleting", value: "at least \(bytes.asFileSize)")
-                .help(
-                    "The rest is shared with copies, snapshots or other names of the same files. It stays on disk "
-                        + "until all of them are gone.")
-        case .measuring where node.fileCount > 1000:
-            LabeledContent("Freed by deleting") { ProgressView().controlSize(.small) }
-        default:
-            EmptyView()
-        }
+    private var isWanted: Binding<Bool> {
+        Binding { wanted == id } set: { wanted = $0 ? id : nil }
     }
 
     private func note(about node: FileTree.Node) -> String? {

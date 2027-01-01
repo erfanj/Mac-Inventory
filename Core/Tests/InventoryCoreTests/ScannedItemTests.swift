@@ -203,14 +203,14 @@ import Glibc
         try folder.makeFolder("b")
         try folder.makeLink("b/link.bin", to: "a/original.bin")
         var tree = try scan()
-        func freed(_ relative: String) throws -> Int64? { ReclaimableSpace.measure(try tree.id(relative), in: tree) }
+        func freed(_ relative: String) throws -> Int64? { ReclaimableSpace().measure([try tree.id(relative)], in: tree) }
         let (whole, alone) = (tree[.root].allocated, tree[try tree.id("a/alone.bin")].allocated)
         #expect(whole > alone)
-        #expect(ReclaimableSpace.measure(.root, in: tree) == whole)
+        #expect(ReclaimableSpace().measure([.root], in: tree) == whole)
         #expect(try freed("a") == alone, "The other file also has a name in the other folder")
         #expect(try freed("a/original.bin") == 0)
         #expect(try freed("b") == 0)
-        #expect(ReclaimableSpace.measure(.root, in: tree, within: .zero) == nil, "There's no time for that")
+        #expect(ReclaimableSpace().measure([.root], in: tree, within: .zero) == nil, "There's no time for that")
 
         // With one name in the Trash, the other one is the last.
         tree.removeExistingItem(try tree.id("a/original.bin"))
@@ -224,5 +224,43 @@ import Glibc
         #if canImport(Darwin)
         #expect(try freed("a") == 0)
         #endif
+    }
+
+    @Test func noFileIsAskedAboutTwice() throws {
+        for number in 1...3 { try folder.makeFile("a/\(number).bin", bytes: number * 10_000) }
+        for number in 1...2 { try folder.makeFile("b/c/\(number).bin", bytes: number * 20_000) }
+        try folder.makeFile("b/empty")
+        var tree = try scan()
+        let (whole, a, b) = (tree[.root].allocated, try tree.id("a"), try tree.id("b"))
+        let space = ReclaimableSpace()
+        #expect(space.measure([b], in: tree) == tree[b].allocated)
+        #expect(space.askedFiles == 2, "An empty file has nothing to free")
+        #expect(space.unknownFiles(in: [a, b], of: tree) == 3)
+        #expect(space.measure([a, b], in: tree) == whole)
+        #expect(space.askedFiles == 5)
+        #expect(space.unknownFiles(in: [.root], of: tree) == 0)
+        #expect(space.measure([.root], in: tree, within: .zero) == whole, "Now it doesn't take any time")
+
+        // To the Trash and back.
+        let size = tree[b].allocated
+        tree.removeExistingItem(b)
+        #expect(space.measure([.root], in: tree) == whole - size)
+        tree.restore(b)
+        #expect(space.measure([.root], in: tree) == whole)
+        #expect(space.askedFiles == 5)
+
+        // Only what was scanned again is new.
+        try folder.makeFile("a/4.bin", bytes: 40_000)
+        tree.replaceContents(of: a, with: try DiskScanner(path: folder.absolute("a")).runBlocking().tree)
+        #expect(space.unknownFiles(in: [.root], of: tree) == 4)
+        #expect(space.measure([.root], in: tree) == tree[.root].allocated)
+        #expect(space.askedFiles == 9)
+
+        // Where files can't share anything, there's nothing to ask about.
+        tree.volume.sharesData = false
+        let other = ReclaimableSpace()
+        #expect(other.unknownFiles(in: [.root], of: tree) == 0)
+        #expect(other.measure([.root], in: tree, within: .zero) == tree[.root].allocated)
+        #expect(other.askedFiles == 0)
     }
 }

@@ -256,6 +256,33 @@ final class MacInventoryUITests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: path))
     }
 
+    /// Nobody has to wait for the disk, or listen to the fans, unless they want to know.
+    @MainActor
+    func testMeasuringManyFiles() {
+        let app = launch("--scan", Self.demoFolder, "-measuringLimit", "1000")
+        let files = app.outlines["files"]
+        XCTAssertTrue(files.staticTexts["Pictures"].waitForExistence(timeout: 10))
+        app.radioButtons["Info"].click()
+        let measure = app.buttons["Measure"]
+        XCTAssertTrue(measure.waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "many files")
+        // There are 544 files in here, so this doesn't need a decision.
+        files.staticTexts["Pictures"].click()
+        XCTAssertTrue(measure.waitForNonExistence(timeout: 5))
+        files.staticTexts["Developer"].click()
+        XCTAssertTrue(measure.waitForExistence(timeout: 5))
+        measure.click()
+        let answer = app.staticTexts["all of it"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 10))
+        keepScreenshot(of: app, "measured")
+
+        // Those of this folder aren't asked about again, so what's left isn't too much any more.
+        app.buttons["scannedFolder"].click()
+        XCTAssertTrue(answer.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(measure.waitForExistence(timeout: 1))
+        app.radioButtons["Kinds"].click()
+    }
+
     /// What one window moves to the Trash is still on the map in another. The app has to notice that it's gone.
     @MainActor
     func testItemsThatAreGone() {

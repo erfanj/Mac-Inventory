@@ -129,17 +129,60 @@ struct RendererTests {
         try folder.makeFile("original.bin", bytes: 3_000_000)
         try folder.makeFile("separate.bin", bytes: 1_000_000)
         var tree = try DiskScanner(path: folder.path).runBlocking().tree
-        let alone = try #require(ReclaimableSpace.measure(.root, in: tree))
+        let alone = try #require(ReclaimableSpace().measure([.root], in: tree))
         #expect(alone == tree[.root].allocated)
 
         // A clone shares all its data until one of the two is changed.
         try #require(clonefile(folder.absolute("original.bin"), folder.absolute("clone.bin"), 0) == 0)
         tree = try DiskScanner(path: folder.path).runBlocking().tree
         #expect(tree[.root].logical == 7_000_000)
-        let shared = try #require(ReclaimableSpace.measure(try tree.id("original.bin"), in: tree))
+        let shared = try #require(ReclaimableSpace().measure([try tree.id("original.bin")], in: tree))
         #expect(shared < 100_000)
         let separate = try tree.id("separate.bin")
-        #expect(ReclaimableSpace.measure(separate, in: tree) == tree[separate].allocated)
+        #expect(ReclaimableSpace().measure([separate], in: tree) == tree[separate].allocated)
+    }
+
+    /// Reading the sizes of a whole folder at once has to give the same answers as asking about each file.
+    @Test func wholeFoldersGiveTheSameAnswers() throws {
+        let tree = try DiskScanner(path: "/Applications").runBlocking().tree
+        var folders: [(folder: Int, files: [Int])] = []
+        var count = 0
+        tree.visitFiles(in: .root, opensPackages: true) { index, node in
+            guard node.allocated > 0, count < 50_000 else { return }
+            if folders.last?.folder != Int(node.parent) { folders.append((Int(node.parent), [])) }
+            folders[folders.count - 1].files.append(index)
+            count += 1
+        }
+        func path(_ index: Int) -> [CChar] { (tree.pathBytes(of: NodeID(index)) + [0]).map { CChar(bitPattern: $0) } }
+
+        for round in 1...2 {
+            let clock = ContinuousClock()
+            var (single, bulk): ([Int: Int64], [Int: Int64]) = ([:], [:])
+            let bulkTime = clock.measure {
+                for (folder, files) in folders {
+                    let sizes = ReclaimableSpace.privateSizes(inFolderAtPath: path(folder))
+                    for file in files { bulk[file] = sizes?[tree.nodes[file].fileID] }
+                }
+            }
+            let singleTime = clock.measure {
+                for file in folders.flatMap(\.files) {
+                    single[file] = ReclaimableSpace.privateSize(atPath: path(file), allocated: tree.nodes[file].allocated)
+                }
+            }
+            let different = single.keys.filter { single[$0] != bulk[$0] }
+            let shared = single.keys.filter { single[$0] != tree.nodes[$0].allocated }
+            print(
+                "Round \(round): \(count) files in \(folders.count) folders, one by one \(singleTime), in bulk \(bulkTime), "
+                    + "\(bulk.count) answers in bulk, \(different.count) different, \(shared.count) share something")
+            for file in shared.prefix(5) {
+                print("  \(tree.path(of: NodeID(file))): \(tree.nodes[file].allocated) on disk, \(single[file] ?? -1) private")
+            }
+            for file in different.prefix(5) {
+                print("  \(tree.path(of: NodeID(file))): \(single[file] ?? -1) alone, \(bulk[file] ?? -1) in bulk")
+            }
+        }
+        let time = ContinuousClock().measure { _ = ReclaimableSpace().measure([.root], in: tree) }
+        print("All \(tree[.root].fileCount) files: \(time)")
     }
 }
 

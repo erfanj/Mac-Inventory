@@ -89,7 +89,7 @@ import Testing
         expect(first, .same, "after the scan")
         let things = try first.tree.id("Things")
         #expect(first.tree[things].allocated >= 30_000)
-        #expect(ReclaimableSpace.measure(things, in: first.tree) == first.tree[things].allocated)
+        #expect(ReclaimableSpace().measure([things], in: first.tree) == first.tree[things].allocated)
 
         try eject()
         expect(first, .missing, "without the disk")

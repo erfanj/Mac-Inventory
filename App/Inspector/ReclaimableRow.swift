@@ -1,0 +1,42 @@
+import InventoryCore
+import SwiftUI
+
+/// Tells how much space some items would really free. It's only there if that's less than their size, or if it takes so
+/// long to find out that someone has to ask for it.
+struct ReclaimableRow: View {
+    let measurement: Measurement
+    /// What the items take up now.
+    let size: Int64
+    /// Whether someone has asked for it.
+    @Binding var isWanted: Bool
+
+    private let title = "Freed by deleting"
+
+    var body: some View {
+        switch measurement.result {
+        case .bytes(let bytes) where !bytes.isNearlyAll(of: size):
+            LabeledContent(title, value: "at least \(bytes.asFileSize)")
+                .help(
+                    "The rest is shared with copies, snapshots or other names of the same files. It stays on disk "
+                        + "until all of them are gone.")
+        case .bytes where isWanted:
+            LabeledContent(title, value: "all of it")
+        case .tooManyFiles(let count):
+            LabeledContent(title) {
+                Button("Measure") { isWanted = true }
+                    .controlSize(.small)
+            }
+            .help(
+                "Copies, snapshots and other names can share space with these files. Asking the disk about "
+                    + "\(count.asFileCount) takes a while.")
+        case .measuring(let progress):
+            LabeledContent(title) {
+                ProgressView(value: progress)
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+            }
+        default:
+            EmptyView()
+        }
+    }
+}

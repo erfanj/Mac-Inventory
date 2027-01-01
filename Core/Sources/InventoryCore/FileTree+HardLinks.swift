@@ -66,12 +66,14 @@ extension FileTree {
         }
     }
 
-    /// How many names of each file would be in the Trash together with an item. Only includes files inside the item that
-    /// have several names, and also counts names that were moved to the Trash before.
-    func namesInTrash(with id: NodeID) -> [UInt64: Int] {
+    /// How many names of each file would be in the Trash together with some items. Only includes files inside the items
+    /// that have several names, and also counts names that were moved to the Trash before.
+    func namesInTrash(with ids: [NodeID]) -> [UInt64: Int] {
         var counts: [UInt64: Int] = [:]
-        visitFiles(in: id, opensPackages: true) { _, node in
-            if node.flags.contains(.severalNames) { counts[node.fileID, default: 0] += 1 }
+        for id in ids {
+            visitFiles(in: id, opensPackages: true) { _, node in
+                if node.flags.contains(.severalNames) { counts[node.fileID, default: 0] += 1 }
+            }
         }
         guard !counts.isEmpty else { return [:] }
         visitAllFiles { _, node, _, isInTrash in

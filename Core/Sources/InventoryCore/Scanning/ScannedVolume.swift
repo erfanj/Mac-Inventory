@@ -13,6 +13,8 @@ struct ScannedVolume: Sendable {
     var isStartupVolume = false
     /// Whether every file keeps its number for good. On USB sticks and memory cards (FAT and exFAT), only folders do.
     var hasLastingNumbers = true
+    /// Whether files can share their data with copies of them and with snapshots. If not, every file's space is its own.
+    var sharesData = true
     /// Tells volumes with the same name apart. Nil if this one doesn't have an identifier.
     var identifier: String?
 }
@@ -29,8 +31,10 @@ extension ScannedVolume {
             isStartupVolume = info.f_flags & UInt32(MNT_ROOTFS) != 0
         }
         let url = URL(filePath: path, directoryHint: .isDirectory)
-        let values = try? url.resourceValues(forKeys: [.volumeSupportsPersistentIDsKey, .volumeUUIDStringKey])
+        let values = try? url.resourceValues(
+            forKeys: [.volumeSupportsPersistentIDsKey, .volumeSupportsFileCloningKey, .volumeUUIDStringKey])
         hasLastingNumbers = values?.volumeSupportsPersistentIDs != false
+        sharesData = isLocal && values?.volumeSupportsFileCloning != false
         identifier = values?.volumeUUIDString
         #endif
     }

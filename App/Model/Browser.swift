@@ -100,8 +100,8 @@ final class Browser {
     var problem: Problem?
 
     @ObservationIgnored weak var undoManager: UndoManager?
-    /// How much space deleting an item would free. That can take a while to find out, so this is the last answer.
-    @ObservationIgnored var reclaimable: (id: NodeID, revision: Int, bytes: Int64)?
+    /// Knows how much space deleting an item would free, as far as that was needed since the scan.
+    @ObservationIgnored private(set) var reclaimableSpace = ReclaimableSpace()
     @ObservationIgnored var trashTask: Task<Void, Never>?
     @ObservationIgnored var lastMove: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
@@ -296,6 +296,7 @@ final class Browser {
         self.isPreview = isPreview
         scanRevision += 1
         // None of this means anything in the new tree.
+        reclaimableSpace = ReclaimableSpace()
         displayed = .root
         (past, future) = ([], [])
         selection = nil

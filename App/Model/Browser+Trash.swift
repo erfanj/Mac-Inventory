@@ -19,15 +19,14 @@ extension Browser {
         let item = tree.scannedItem(id)
         guard TrashDialog.isWanted else { return moveToTrash(item) }
 
-        let revision = revision
-        let known = reclaimable.flatMap { $0.id == id && $0.revision == revision ? $0.bytes : nil }
+        let (revision, space) = (revision, reclaimableSpace)
         trashTask?.cancel()
         trashTask = Task {
             let (status, reclaimable) = await inBackground { () -> (ScannedItem.Status, Int64?) in
                 let status = item.status()
                 guard status == .same else { return (status, nil) }
                 // The dialog should come up right away, so there isn't time for a lot of files.
-                return (status, known ?? ReclaimableSpace.measure(id, in: tree, within: .milliseconds(300)))
+                return (status, space.measure([id], in: tree, within: .milliseconds(300)))
             }
             guard !Task.isCancelled, revision == self.revision else { return }
             guard status == .same else { return await explain(status, of: item) }
