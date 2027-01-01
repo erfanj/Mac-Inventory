@@ -110,7 +110,7 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         outline.doubleAction = #selector(openClickedItem)
         outline.setAccessibilityIdentifier("files")
         outline.menuForRow = { [unowned self] row in menu(forRow: row) }
-        outline.pressSpace = { [unowned self] in browser.perform(.quickLook, on: browser.selectedItems) }
+        outline.pressSpace = { browser.perform(.quickLook, on: browser.selectedItems) }
     }
 
     private func item(atRow row: Int) -> Item? { row < 0 ? nil : outline.item(atRow: row) as? Item }

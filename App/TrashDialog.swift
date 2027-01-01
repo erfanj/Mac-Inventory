@@ -56,7 +56,7 @@ extension TrashCandidate {
                     : "\(contents) take up no space of their own, so this won’t free any."
             ]
         } else {
-            sentences = ["\(contents) \(use) \(size.asFileSize).", effect]
+            sentences = ["\(contents) \(use) \(size.asFileSize).", effect] + [delay].compactMap(\.self)
         }
         if changedItems > 0 {
             sentences.append(
@@ -69,14 +69,26 @@ extension TrashCandidate {
 
     private var effect: String {
         let isOneFile = isSingle && fileCount == nil
-        let shared = "shared with copies, snapshots or other names of the same \(isOneFile ? "file" : "files")"
-        return switch reclaimable {
+        let shared = "shared with copies or other names of the same \(isOneFile ? "file" : "files")"
+        return switch reclaimable?.bytes {
         case nil: "Up to that much becomes free when you empty the Trash."
         case let bytes? where bytes.isNearlyAll(of: size): "That space becomes free when you empty the Trash."
         case let bytes? where (size - bytes).isNearlyAll(of: size):
             "Little or none of it becomes free when you empty the Trash, because it’s \(shared)."
-        case let bytes?: "At least \(bytes.asFileSize) of it becomes free when you empty the Trash. The rest is \(shared)."
+        case let bytes?:
+            "At least \(bytes.asFileSize) of it becomes free when you empty the Trash. The rest is \(shared)."
         }
+    }
+
+    /// Why some of the space doesn't become free right away.
+    private var delay: String? {
+        guard let reclaimable, !snapshots.isEmpty else { return nil }
+        let (bytes, held) = (reclaimable.bytes, reclaimable.held)
+        if (bytes - held).isNearlyAll(of: bytes) { return nil }
+        let part = held.isNearlyAll(of: bytes) ? "it" : "\(held.asFileSize) of it"
+        return snapshots.allSatisfy(\.isFromTimeMachine)
+            ? "Local Time Machine snapshots can keep \(part) for another day, unless macOS needs the space sooner."
+            : "Snapshots of the disk keep \(part) until they’re deleted as well."
     }
 
     /// For example: “Movie.mov”, “Music” and 10 more

@@ -1,0 +1,280 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import InventoryCore
+
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+@Suite struct ReclaimableSpaceTests {
+    let folder: TemporaryFolder
+
+    init() throws { folder = try TemporaryFolder() }
+
+    private func scan() throws -> FileTree { try DiskScanner(path: folder.path).runBlocking().tree }
+
+    @Test func whatDeletingFrees() throws {
+        try folder.makeFile("a/original.bin", bytes: 40_000)
+        try folder.makeFile("a/alone.bin", bytes: 90_000)
+        try folder.makeFolder("b")
+        try folder.makeLink("b/link.bin", to: "a/original.bin")
+        var tree = try scan()
+        func freed(_ relative: String) throws -> Int64? {
+            ReclaimableSpace().measure([try tree.id(relative)], in: tree)?.bytes
+        }
+        let (whole, alone) = (tree[.root].allocated, tree[try tree.id("a/alone.bin")].allocated)
+        #expect(whole > alone)
+        #expect(ReclaimableSpace().measure([.root], in: tree)?.bytes == whole)
+        #expect(try freed("a") == alone, "The other file also has a name in the other folder")
+        #expect(try freed("a/original.bin") == 0)
+        #expect(try freed("b") == 0)
+        #expect(ReclaimableSpace().measure([.root], in: tree, within: .zero) == nil, "There's no time for that")
+
+        // With one name in the Trash, the other one is the last.
+        tree.removeExistingItem(try tree.id("a/original.bin"))
+        #expect(try freed("b") == whole - alone)
+        #expect(try freed("a") == alone)
+        // Now there's another one that the scan doesn't know.
+        try folder.makeLink("new.bin", to: "b/link.bin")
+        #expect(try freed("b") == 0)
+        // Files that are already gone don't stand in the way.
+        try #require(unlink(folder.absolute("a/alone.bin")) == 0)
+        #expect(try freed("a") == 0)
+    }
+
+    @Test func noFileIsAskedAboutTwice() throws {
+        for number in 1...3 { try folder.makeFile("a/\(number).bin", bytes: number * 10_000) }
+        for number in 1...2 { try folder.makeFile("b/c/\(number).bin", bytes: number * 20_000) }
+        try folder.makeFile("b/empty")
+        var tree = try scan()
+        let (whole, a, b) = (tree[.root].allocated, try tree.id("a"), try tree.id("b"))
+        let space = ReclaimableSpace()
+        #expect(space.measure([b], in: tree)?.bytes == tree[b].allocated)
+        #expect(space.askedFiles == 2, "An empty file has nothing to free")
+        #expect(space.unknownFiles(in: [a, b], of: tree) == 3)
+        #expect(space.measure([a, b], in: tree)?.bytes == whole)
+        #expect(space.askedFiles == 5)
+        #expect(space.unknownFiles(in: [.root], of: tree) == 0)
+        #expect(space.measure([.root], in: tree, within: .zero)?.bytes == whole, "Now it doesn't take any time")
+
+        // To the Trash and back.
+        let size = tree[b].allocated
+        tree.removeExistingItem(b)
+        #expect(space.measure([.root], in: tree)?.bytes == whole - size)
+        tree.restore(b)
+        #expect(space.measure([.root], in: tree)?.bytes == whole)
+        #expect(space.askedFiles == 5)
+
+        // Only what was scanned again is new.
+        try folder.makeFile("a/4.bin", bytes: 40_000)
+        tree.replaceContents(of: a, with: try DiskScanner(path: folder.absolute("a")).runBlocking().tree)
+        #expect(space.unknownFiles(in: [.root], of: tree) == 4)
+        #expect(space.measure([.root], in: tree)?.bytes == tree[.root].allocated)
+        #expect(space.askedFiles == 9)
+
+        // Where files can't share anything, there's nothing to ask about.
+        tree.volume.sharesData = false
+        let other = ReclaimableSpace()
+        #expect(other.unknownFiles(in: [.root], of: tree) == 0)
+        #expect(other.measure([.root], in: tree, within: .zero)?.bytes == tree[.root].allocated)
+        #expect(other.askedFiles == 0)
+    }
+
+    // MARK: With a disk that only exists in the test
+
+    /// Says what it's told to about some files. The others don't share anything.
+    private func space(_ answers: [String: FileSharing]) -> ReclaimableSpace {
+        ReclaimableSpace { path, allocated, _ in
+            answers[URL(fileURLWithPath: String(cString: path)).lastPathComponent] ?? FileSharing(own: allocated)
+        }
+    }
+
+    /// These are the answers of real disks, with macOS 15, 26 and 27.
+    @Test func whatADiskSaysAboutAFile() {
+        func file(_ size: Int64, exclusive: Int64, flags: UInt64, copies: Int?) -> FileSharing {
+            FileSharing(allocated: size, exclusive: exclusive, flags: flags, copies: copies, copyID: 7)
+        }
+        #expect(file(7_380_992, exclusive: 7_380_992, flags: 2, copies: 1) == FileSharing(own: 7_380_992))
+        let clone = FileSharing(own: 0, copies: 2, copyID: 7)
+        #expect(file(7_380_992, exclusive: 0, flags: 67, copies: 2) == clone)
+        #expect(file(7_380_992, exclusive: 0, flags: 67, copies: nil) == FileSharing(own: 0))
+        // One of two copies was changed or deleted afterwards.
+        #expect(file(1_003_520, exclusive: 303_104, flags: 3, copies: 1) == FileSharing(own: 303_104))
+        #expect(file(1_003_520, exclusive: 1_003_520, flags: 3, copies: 1) == FileSharing(own: 1_003_520))
+        // Compressed by macOS: alone, with a copy, and after that copy was deleted. Then a file with only a resource fork.
+        #expect(file(507_904, exclusive: 0, flags: 0, copies: 0) == FileSharing(own: 507_904))
+        #expect(file(507_904, exclusive: 0, flags: 65, copies: 0) == FileSharing(own: 0))
+        #expect(file(507_904, exclusive: 0, flags: 1, copies: 0) == FileSharing(own: 507_904))
+        #expect(file(303_104, exclusive: 0, flags: 0, copies: 0) == FileSharing(own: 303_104))
+        // A snapshot has all of it, or what was there before the file grew.
+        #expect(file(1_003_520, exclusive: 0, flags: 2, copies: 1) == FileSharing(own: 1_003_520, held: 1_003_520))
+        #expect(file(1_003_520, exclusive: 3_520, flags: 2, copies: 1) == FileSharing(own: 1_003_520, held: 1_000_000))
+    }
+
+    @Test func copiesFreeTheirSpaceTogether() throws {
+        var tree = FileTree([
+            .folder("Movies", [.file("film", 900), .file("draft", 200), .file("other", 50)]),
+            .folder("Backup", [.file("film copy", 900), .file("draft copy", 200)]),
+            .file("third film", 900),
+        ])
+        let film = FileSharing(own: 0, copies: 3, copyID: 1)
+        let draft = FileSharing(own: 0, copies: 2, copyID: 2)
+        let space = space([
+            "film": film, "film copy": film, "third film": film, "draft": draft, "draft copy": draft,
+        ])
+        func freed(_ names: String...) throws -> Int64? {
+            space.measure(try names.map { try tree.id($0) }, in: tree)?.bytes
+        }
+        #expect(try freed("Movies") == 50)
+        #expect(try freed("Movies", "Backup") == 250, "The film is still there a third time")
+        #expect(try freed("Movies", "Backup", "third film") == 1150)
+        #expect(space.measure([.root], in: tree)?.bytes == 1150)
+
+        // What's in the Trash already goes together with the rest.
+        let backup = try tree.id("Backup")
+        tree.removeExistingItem(backup)
+        #expect(try freed("Movies") == 250)
+        #expect(try freed("Movies", "third film") == 1150)
+        tree.removeExistingItem(try tree.id("third film"))
+        #expect(try freed("Movies") == 1150)
+        tree.restore(backup)
+        #expect(try freed("Movies") == 50)
+
+        // After another scan, what the earlier one has found doesn't count any more, even if it was in the Trash then.
+        tree.removeExistingItem(backup)
+        #expect(try freed("Movies") == 1150)
+        tree.replaceContents(of: .root, with: FileTree([.folder("Movies", [.file("film", 900)]), .file("third film", 900)]))
+        #expect(try freed("Movies") == 0)
+        #expect(try freed("Movies", "third film") == 0)
+    }
+
+    @Test func snapshotsHoldSomeOfIt() throws {
+        let tree = FileTree([.folder("Old", [.file("a", 1_000), .file("b", 500)]), .file("new", 300)])
+        let space = space(["a": FileSharing(own: 1_000, held: 1_000), "b": FileSharing(own: 500, held: 200)])
+        #expect(space.measure([.root], in: tree) == FreedSpace(bytes: 1_800, held: 1_200))
+        #expect(space.measure([try tree.id("new")], in: tree) == FreedSpace(bytes: 300))
+        #expect(space.measure([try tree.id("Old")], in: tree) == FreedSpace(bytes: 1_500, held: 1_200), "From memory")
+        #expect(space.askedFiles == 3)
+    }
+
+    @Test func aFewUnknownFilesDoNotMatter() throws {
+        let tree = FileTree([.folder("fine", [.file("a", 990), .file("secret", 10)]), .folder("no", [.file("broken", 10)])])
+        let space = ReclaimableSpace { path, allocated, _ in
+            ["secret", "broken"].contains { String(cString: path).hasSuffix($0) } ? nil : FileSharing(own: allocated)
+        }
+        #expect(space.measure([try tree.id("fine")], in: tree) == FreedSpace(bytes: 990))
+        #expect(space.measure([try tree.id("no")], in: tree) == nil)
+        #expect(space.measure([], in: tree) == FreedSpace())
+    }
+
+    @Test func manyFilesAreAskedAboutAtTheSameTime() async throws {
+        let tree = FileTree((0..<30).map { folder in
+            .folder("\(folder)", (0..<100).map { .file("\(folder)-\($0)", Int64($0 + folder)) })
+        })
+        let asked = Mutex<[String: Int]>([:])
+        let space = ReclaimableSpace { path, allocated, _ in
+            asked.withLock { $0[String(cString: path), default: 0] += 1 }
+            return FileSharing(own: allocated)
+        }
+        #expect(space.measure([.root], in: tree)?.bytes == tree[.root].allocated)
+        // The very first file is empty, so there's nothing to ask about.
+        #expect(asked.withLock { $0.count } == 2_999)
+        #expect(asked.withLock { $0.values.allSatisfy { $0 == 1 } })
+        #expect(space.askedFiles == 2_999)
+
+        // Someone may not want to wait any longer. What's known by then stays known.
+        let isCancelled = Mutex(false)
+        let slow = ReclaimableSpace { _, allocated, _ in
+            repeat { usleep(500) } while !isCancelled.withLock { $0 }
+            return FileSharing(own: allocated)
+        }
+        let task = Task.detached { slow.measure([.root], in: tree) }
+        task.cancel()
+        isCancelled.withLock { $0 = true }
+        #expect(await task.value == nil)
+        let known = slow.askedFiles
+        #expect(known < 2_999)
+        #expect(slow.unknownFiles(in: [.root], of: tree) == 2_999 - known)
+    }
+}
+
+#if canImport(Darwin)
+/// How real disks answer, which is what the rest relies on.
+@Suite struct SharedFileTests {
+    let folder: TemporaryFolder
+
+    init() throws { folder = try TemporaryFolder() }
+
+    private func makeClone(_ relative: String, of existing: String) throws {
+        try #require(clonefile(folder.absolute(existing), folder.absolute(relative), 0) == 0)
+    }
+
+    /// What would become free right now. Nothing is remembered between two calls.
+    private func freed(_ names: String...) throws -> Int64? {
+        let tree = try DiskScanner(path: folder.path).runBlocking().tree
+        return ReclaimableSpace().measure(try names.map { try tree.id($0) }, in: tree)?.bytes
+    }
+
+    @Test func copiesShareTheirData() throws {
+        try folder.makeFile("original", bytes: 3_000_000)
+        try folder.makeFile("separate", bytes: 1_000_000)
+        let whole = try #require(try freed("original"))
+        #expect(whole >= 3_000_000)
+
+        try makeClone("clone", of: "original")
+        #expect(try freed("original") == 0)
+        #expect(try freed("original", "clone") == whole)
+        try makeClone("another", of: "clone")
+        #expect(try freed("original", "clone") == 0)
+        #expect(try freed("original", "clone", "another") == whole)
+        #expect(try #require(try freed("separate")) >= 1_000_000)
+
+        // A changed copy needs space for what's different.
+        let file = try FileHandle(forWritingTo: URL(filePath: folder.absolute("another")))
+        try file.write(contentsOf: Data(repeating: 7, count: 500_000))
+        try file.synchronize()
+        try file.close()
+        let changed = try #require(try freed("another"))
+        #expect((500_000..<1_000_000).contains(changed))
+        #expect(try freed("original", "clone") == 0, "The other one still has some of it")
+
+        // The last one has it all to itself.
+        for name in ["clone", "another"] { try #require(unlink(folder.absolute(name)) == 0) }
+        #expect(try freed("original") == whole)
+    }
+
+    /// The disk says that these don't have any space to themselves. But they aren't shared with anything either.
+    @Test func compressedFilesAreTheirOwn() throws {
+        // Copying it from another volume keeps it compressed.
+        let ditto = Process()
+        ditto.executableURL = URL(filePath: "/usr/bin/ditto")
+        ditto.arguments = ["/System/Library/Fonts/Menlo.ttc", folder.absolute("packed/font.ttc")]
+        try ditto.run()
+        ditto.waitUntilExit()
+        try #require(ditto.terminationStatus == 0)
+        var info = stat()
+        try #require(lstat(folder.absolute("packed/font.ttc"), &info) == 0)
+        try #require(info.st_flags & UInt32(UF_COMPRESSED) != 0)
+        let size = Int64(info.st_blocks) * 512
+        #expect(size < info.st_size)
+        #expect(try freed("packed") == size)
+        try makeClone("copy", of: "packed/font.ttc")
+        #expect(try freed("packed") == 0)
+        try #require(unlink(folder.absolute("copy")) == 0)
+        #expect(try freed("packed") == size)
+    }
+
+    @Test func theStartupDiskHasASnapshotOfMacOS() throws {
+        let snapshots = try #require(Snapshot.all(onDiskOf: "/System/Library"))
+        #expect(snapshots.contains { $0.name.hasPrefix("com.apple.os.update-") })
+        #expect(snapshots.allSatisfy { !$0.isFromTimeMachine })
+        #expect(Snapshot.all(onDiskOf: folder.path) != nil)
+        #expect(Snapshot.all(onDiskOf: "/dev") == nil, "That isn't a disk")
+        #expect(Snapshot.all(onDiskOf: folder.absolute("nothing here")) == nil)
+    }
+}
+#endif

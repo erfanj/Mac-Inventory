@@ -12,7 +12,7 @@ final class Measurement {
         case tooManyFiles(Int)
         /// How far it is, from 0 to 1.
         case measuring(Double)
-        case bytes(Int64)
+        case freed(FreedSpace)
     }
 
     /// What to measure. When this changes, it's time to measure again.
@@ -50,9 +50,9 @@ final class Measurement {
         }
         // Ends together with the measurement.
         async let _ = follow(space, count: count)
-        let bytes = await inBackground { space.measure(items, in: tree) }
+        let freed = await inBackground { space.measure(items, in: tree) }
         guard !Task.isCancelled else { return }
-        result = bytes.map(Result.bytes) ?? .unknown
+        result = freed.map(Result.freed) ?? .unknown
     }
 
     private func follow(_ space: ReclaimableSpace, count: Int) async {

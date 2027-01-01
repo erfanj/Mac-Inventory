@@ -12,7 +12,9 @@ struct TrashCandidate {
     /// Number of files inside. Nil if none of the items is a folder.
     let fileCount: Int?
     /// How much space becomes free, or at least how much. Nil if it would take too long to find out.
-    let reclaimable: Int64?
+    let reclaimable: FreedSpace?
+    /// What holds on to some of that space for a while.
+    let snapshots: [Snapshot]
     /// How many others have changed since the scan. They stay where they are.
     let changedItems: Int
 }
@@ -39,9 +41,11 @@ extension Browser {
                 let hasFolders = group.items.contains { tree[$0].isDirectory }
                 // The dialog should come up right away, so there isn't time for a lot of files.
                 let reclaimable = space.measure(group.items, in: tree, within: .milliseconds(300))
+                let isHeld = reclaimable.map { $0.held > 0 } ?? false
                 let candidate = TrashCandidate(
                     items: items, scanRevision: scanRevision, names: group.items.prefix(3).map(tree.name(of:)),
                     size: group.allocated, fileCount: hasFolders ? group.fileCount : nil, reclaimable: reclaimable,
+                    snapshots: isHeld ? Snapshot.all(onDiskOf: tree.path(of: group.items[0])) ?? [] : [],
                     changedItems: changed.count)
                 return (candidate, changed)
             }
@@ -54,7 +58,8 @@ extension Browser {
     func moveToTrash(_ chosen: [ScannedItem], scanRevision: Int) {
         inOrder { [self] in
             // Something else can have taken their place since the scan, or while the dialog was open.
-            let (items, changed) = await inBackground { Self.check(chosen) }
+            let checked = await inBackground { Self.check(chosen) }
+            let (items, changed) = checked
             guard !items.isEmpty else { return await explain(changed) }
 
             let (places, error) = await NSWorkspace.shared.moveToTrash(items.map(\.url))

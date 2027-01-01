@@ -123,26 +123,6 @@ struct RendererTests {
     }
 }
 
-@Suite struct ReclaimableSpaceTests {
-    @Test func copiesOnlyFreeWhatTheyDoNotShare() throws {
-        let folder = try TemporaryFolder()
-        try folder.makeFile("original.bin", bytes: 3_000_000)
-        try folder.makeFile("separate.bin", bytes: 1_000_000)
-        var tree = try DiskScanner(path: folder.path).runBlocking().tree
-        let alone = try #require(ReclaimableSpace().measure([.root], in: tree))
-        #expect(alone == tree[.root].allocated)
-
-        // A clone shares all its data until one of the two is changed.
-        try #require(clonefile(folder.absolute("original.bin"), folder.absolute("clone.bin"), 0) == 0)
-        tree = try DiskScanner(path: folder.path).runBlocking().tree
-        #expect(tree[.root].logical == 7_000_000)
-        let shared = try #require(ReclaimableSpace().measure([try tree.id("original.bin")], in: tree))
-        #expect(shared < 100_000)
-        let separate = try tree.id("separate.bin")
-        #expect(ReclaimableSpace().measure([separate], in: tree) == tree[separate].allocated)
-    }
-}
-
 @Suite struct SystemKindTests {
     @Test func usesNamesAndTypesFromTheSystem() {
         let movie = KindCatalog.kind(id: 16, fileExtension: "mov")
