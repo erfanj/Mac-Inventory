@@ -107,12 +107,13 @@ struct InfoView: View {
                 : "Used space that isn’t in any file found by the scan. This includes other parts of macOS, local "
                     + "Time Machine snapshots, purgeable files, and folders that can’t be read or are left out."
         }
-        if tree.isInTrash(id) { return "This is in the Trash. Its space becomes free when you empty the Trash." }
         if node.flags.contains(.mountPoint) { return "This is another disk. It isn’t part of this scan." }
         if node.flags.contains(.leftOut) {
             return tree.isSaved ? "This folder was left out of the scan." : "Scans leave this folder out. You can change that."
         }
         if node.flags.contains(.unreadable) { return "This folder couldn’t be read, so its size isn’t complete." }
+        if node.flags.contains(.trash) { return "What’s in here was thrown away. It takes up space until you empty the Trash." }
+        if tree.isInTrash(id) { return "This is in the Trash already. It takes up space until you empty the Trash." }
         if node.flags.contains(.cloudOnly) { return "Its contents are in the cloud. They take up no space on this Mac." }
         if node.flags.contains(.hardLink) {
             return "This is another name for a file that’s already counted elsewhere. It takes up no space of its own."
@@ -122,7 +123,7 @@ struct InfoView: View {
         }
         if node.flags.contains(.systemProtected) { return "macOS protects this item. It can’t be deleted." }
         if node.flags.contains(.essential), id != .root {
-            return "Your Mac needs this folder, so it has to stay. What’s inside can go."
+            return "Your Mac or an app needs this folder, so it has to stay. What’s inside can go."
         }
         return nil
     }
