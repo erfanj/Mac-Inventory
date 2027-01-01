@@ -28,6 +28,9 @@ What counts:
 - **Other disks** mounted inside the scanned folder are listed but not entered. Scanning the startup disk follows the
   firmlinks to its data volume, so it shows what Finder shows.
 - Folders that only exist in **iCloud** are never downloaded. They have no size on disk.
+- **Folders to leave out** are listed like other disks, without a look inside. They're chosen in the settings. Comparing
+  every path with that list would slow a scan down, so `LeftOutFolders` arranges it like the folders on the disk, and a
+  scan only looks for names on the few paths that lead to one of them. Whoever scans such a folder itself gets to see it.
 - On network volumes, a slower but more portable way of reading is used, because there are reports of servers that don't
   handle bulk reads properly.
 - **APFS clones** share data, so deleting one of them may free less than its size. Finding out takes a question to the disk
@@ -40,7 +43,7 @@ What counts:
   snapshots if there are any. (More about this in [RESEARCH.md](RESEARCH.md).)
 
 Finding out about free space needs no scan. What's used but wasn't found is shown as "System & hidden space": other
-volumes on the same disk, local snapshots, purgeable files, and folders that can't be read.
+volumes on the same disk, local snapshots, purgeable files, and folders that can't be read or are left out.
 
 ## The map
 
@@ -86,6 +89,82 @@ is hard):
 
 Colour is never the only way to tell: large files have their name on them, the path bar names whatever is under the
 pointer, and the Kinds panel can highlight one kind at a time.
+
+### Colours for age
+
+Instead of kinds, colours can stand for the date when a file was last changed. Dates have an order, so there's only one
+hue, in steps of lightness. The oldest files are always furthest from the background, because that's what people look for:
+darkest in light mode and brightest in dark mode.
+
+| | Last 7 days | 30 days | 12 months | 1 to 2 years | 2 to 5 years | Over 5 years | No date |
+|---|---|---|---|---|---|---|---|
+| Light | `57B8E3` | `2199D6` | `007AC1` | `005BA8` | `093C8E` | `11206A` | `C3C6CD` |
+| Contrast with the background | 2.0 | 2.9 | 4.2 | 6.2 | 9.3 | 13.3 | |
+| Dark | `2C4A96` | `326AB9` | `368CDC` | `51AEF2` | `85CFFB` | `C4ECFE` | `4B4D53` |
+| Contrast with the background | 2.1 | 3.2 | 4.9 | 7.1 | 10.1 | 13.7 | |
+
+Each step is about as large as any other (0.09 in OKLab lightness). Ages are seen from the moment of the scan. Otherwise
+there would be nothing new in a scan that was saved a month ago.
+
+### Colours for changes
+
+In a comparison, blue stands for less and orange for more, and grey for the same. The stronger the colour, the larger the
+part of a file or folder that's different: below 10 %, 33 %, 67 %, and more than that. What's new has the strongest orange.
+
+| | Smaller | | | | Same | | | | Larger | Unknown |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Light | `1968DA` | `4880D9` | `6F97D7` | `94ACD4` | `C3C6CD` | `D6AB9E` | `E19479` | `EA7A4E` | `F05C04` | `DCDEE4` |
+| Dark | `4996F5` | `4D85CE` | `4E74A6` | `4E6381` | `4B4D53` | `7D5B4F` | `A46449` | `CC6B3E` | `F47129` | `333539` |
+
+Steps next to each other are 6 to 10 apart (OKLab × 100), and the two ends 33 or more. With protanopia or tritanopia, the
+ends are still 27 apart.
+
+## Filters
+
+`FileFilter` picks files by size and date. What it doesn't pick is dimmed on the map and missing in the numbers, the list
+of the largest files and the search results, but still in the list of files on the left. A closed package counts as one
+file. A folder that's too small to show its contents, and a tile that stands for many small items, are bright if at least
+half of what they stand for is picked. The result is a set with one bit for each item (`NodeSet`), so the map only has to
+look things up.
+
+## Saved scans
+
+`SavedScan` keeps a scan in a file with the extension `inventory`: the name, size, date and number of every item, and nothing
+of what's in the files. That's about ten bytes for each item. It can be opened again on any Mac, and with the command line
+tool.
+
+1. Seven bytes that tell what sort of file it is, and one for the version of the format.
+2. A header in JSON, after its length in four bytes: the folder, the date, what couldn't be read, how much room the disk
+   had, and the length of every column.
+3. The columns, each compressed for itself. All names are next to each other, and so are all sizes, all dates and so on,
+   because what's alike gets a lot smaller that way. Numbers only take as many bytes as they need. Dates and the disk's
+   numbers for files are stored as the difference to the one before.
+4. A checksum of everything before it.
+
+Items are in the same order as in a tree, so the number of items in each folder is enough to put them back together. The
+sums of folders aren't stored, because they follow from the files. A later version can add columns that an older one skips.
+
+A file like that can come from anywhere, so nothing in it is taken for granted: not lengths, not sums, not names. Tests
+open thousands of damaged files with the right checksum, and use everything that comes out of them. A file is either
+refused, or what's in it is as sound as after a scan.
+
+The Trash can't be used with a saved scan, and nothing in it can be measured, because nobody knows what's on the disk by now.
+
+For other programs, `ScanExport` writes a table (CSV) or folders inside folders (JSON).
+
+### Comparing scans
+
+`TreeComparison` goes through two scans at the same time, folder by folder, and matches what's in them by name. Most
+folders haven't changed, and then everything is at the same place in both, so that only takes about 15 ms for 200,000
+items. Something that was moved is gone from one place and new in another.
+
+What one of the scans couldn't look into says nothing about what has changed there. Otherwise everything in Mail would be
+new after someone has turned on Full Disk Access. Such folders are grey, and there's a line for them in the list.
+
+For a whole disk, the sum at the top is what the disk says: it includes space that isn't in any file, such as snapshots.
+
+The earlier scan stays in memory. After something has gone to the Trash or has been scanned again, everything is compared
+anew in the background.
 
 ## The app
 
