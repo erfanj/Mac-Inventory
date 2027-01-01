@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       tests:
-        description: Only run these tests of the app, such as "testKeyboard testNarrowWindow". Nothing is published then.
+        description: Only run these tests of the app, such as "testKeyboard testNarrowWindow", or "engine" for those of the engine. Nothing is published then.
         type: string
         default: ""
 
@@ -39,7 +39,7 @@ jobs:
   engine:
     name: Test the engine (${{ matrix.system }})
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && !inputs.tests }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || inputs.tests == 'engine') }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +55,7 @@ jobs:
   app:
     name: Build and test the app
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' }}
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
