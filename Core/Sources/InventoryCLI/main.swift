@@ -36,11 +36,12 @@ func number(_ text: String, for argument: String) -> Int {
 }
 
 let usage = """
-    usage: inventory <folder or saved scan> [--exclude folder] [--compare saved-scan] [--output file]
-                     [--image file.ppm] [--color kind|age] [--size WIDTHxHEIGHT] [--dark] [--zoom path]
-                     [--logical] [--threads n] [--runs n]
+    usage: inventory <folder or saved scan> [--exclude folder] [--suggest] [--compare saved-scan]
+                     [--output file] [--image file.ppm] [--color kind|age] [--size WIDTHxHEIGHT] [--dark]
+                     [--zoom path] [--logical] [--threads n] [--runs n]
 
     Scans a folder and prints where its space goes. With --exclude, leaves out a folder in it. This can be repeated.
+    With --suggest, also prints what you can probably do without. It deletes nothing.
     With --compare, also prints what has changed since an earlier scan.
     With --output, also saves the scan, so that this tool and the app can open it later. If the file's name ends in .csv
     or .json, it's made for other programs instead.
@@ -53,6 +54,7 @@ var path: String?
 var threads: Int?
 var runs = 1
 var excluded: [String] = []
+var suggests = false
 var earlier: String?
 var output: String?
 var image: String?
@@ -69,6 +71,7 @@ while let argument = arguments.next() {
     case "--threads": threads = number(value(), for: argument)
     case "--runs": runs = number(value(), for: argument)
     case "--exclude": excluded.append(DiskScanner.canonicalPath(value()))
+    case "--suggest": suggests = true
     case "--compare": earlier = value()
     case "--output", "-o": output = value()
     case "--image": image = value()
@@ -143,6 +146,20 @@ if !excluded.isEmpty {
 for category in tree.usage(in: .root, metric: options.metric, opensPackages: true) where category.bytes > 0 {
     let kinds = category.kinds.prefix(3).map(\.kind.name).joined(separator: ", ")
     print("  \(formatted(category.bytes))\t\(category.category.title) (\(category.files) files: \(kinds))")
+}
+
+if suggests {
+    let home = DiskScanner.canonicalPath(ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory())
+    let (found, time) = measure {
+        tree.suggestions(home: home, metric: options.metric, at: scan.details.date.treeSeconds)
+    }
+    print(String(format: "what you can probably do without (found in %.0f ms)", time))
+    if found.isEmpty { print("  nothing that this tool knows of") }
+    for suggestion in found {
+        print("  \(formatted(suggestion.bytes))\t\(suggestion.kind.title). \(suggestion.kind.explanation)")
+        for item in suggestion.items.prefix(5) { print("    \(formatted(item.bytes))\t\(tree.path(of: item.id))") }
+        if suggestion.items.count > 5 { print("    and \(suggestion.items.count - 5) more") }
+    }
 }
 
 func withSign(_ bytes: Int64) -> String { (bytes > 0 ? "+" : "") + formatted(bytes) }

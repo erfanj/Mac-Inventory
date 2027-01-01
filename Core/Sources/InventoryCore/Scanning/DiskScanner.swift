@@ -300,7 +300,6 @@ public final class DiskScanner: Sendable {
         }
     }
 
-    /// Resolves symbolic links, so that the tree's paths are the real ones.
     /// The path without symbolic links. If nothing is there, that's the path itself.
     public static func canonicalPath(_ path: String) -> String {
         guard let resolved = realpath(path, nil) else { return path }

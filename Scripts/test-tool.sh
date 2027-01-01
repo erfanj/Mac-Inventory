@@ -35,6 +35,15 @@ grep -q "1 folder left out" partly.txt || fail "$(cat partly.txt)"
 grep -q "1 files in" partly.txt || fail "$(cat partly.txt)"
 summary stuff --exclude elsewhere | grep -q "0 folders left out" || fail "nothing should be left out"
 
+mkdir -p home/Library/Caches/{Player,JetBrains} home/.Trash
+for file in Library/Caches/Player/a Library/Caches/JetBrains/b .Trash/c; do head -c 2000000 /dev/zero > "home/$file"; done
+HOME="$folder/home" "$tool" home --suggest > suggestions.txt
+for line in "App Caches" "home/Library/Caches/Player$" "Trash" "home/.Trash$"; do
+    grep -q "$line" suggestions.txt || fail "“${line}” is missing in $(cat suggestions.txt)"
+done
+if grep -q "JetBrains" suggestions.txt; then fail "what doesn't come back shouldn't be suggested"; fi
+HOME="$folder/home" "$tool" stuff --suggest | grep -q "nothing that this tool knows of" || fail "nothing should be suggested"
+
 "$tool" stuff --output stuff.inventory > /dev/null
 summary stuff.inventory | diff scanned.txt - || fail "the saved scan is different"
 "$tool" stuff.inventory -o again.inventory > /dev/null

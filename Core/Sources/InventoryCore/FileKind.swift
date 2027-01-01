@@ -63,6 +63,11 @@ enum KindCatalog {
         return FileKind(id: id, fileExtension: fileExtension, name: name, category: category, isPackage: isPackage)
     }
 
+    /// Whether a folder with this name is shown as a single item.
+    static func isPackage(name: [UInt8]) -> Bool {
+        name.withUnsafeBufferPointer { ExtensionKey(filename: $0) }.map { kind(id: 0, fileExtension: $0.string).isPackage } ?? false
+    }
+
     #if canImport(UniformTypeIdentifiers)
     /// Nil if neither the system nor an app has declared one.
     private static func type(for fileExtension: String, conformingTo supertype: UTType) -> UTType? {
