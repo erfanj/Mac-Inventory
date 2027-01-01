@@ -187,6 +187,8 @@ final class Browser {
     /// Whether this has moved something since then.
     @ObservationIgnored private var hasUsedTrash = false
     @ObservationIgnored private(set) var trashCheck: Task<Void, Never>?
+    /// Whether someone has asked for another look while one was going on.
+    @ObservationIgnored private var needsTrashCheck = false
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var writeTask: Task<Void, Never>?
@@ -354,6 +356,7 @@ final class Browser {
         scanTask = nil
         missedPaths = []
         trashCheck?.cancel()
+        trashCheck = nil
         isScanning = false
         target = nil
         issues = []
@@ -560,38 +563,49 @@ final class Browser {
     /// - Parameter isChanged: Whether something was moved just now. Otherwise, the date of the Trash tells.
     func checkTrash(isChanged: Bool = false) {
         if isChanged { hasUsedTrash = true }
+        // One look at a time. If the disk doesn't answer, it doesn't help to ask again and again.
+        guard trashCheck == nil else { return needsTrashCheck = true }
         // At the end of a scan, this is called again.
-        guard let tree, let target, !isPreview, !isScanning, !tree.isSaved else { return }
-        let (revision, knownDate, isChanged) = (revision, trashDate, hasUsedTrash)
-        trashCheck?.cancel()
+        guard let target, let tree, !isPreview, !isScanning, !tree.isSaved else { return }
+        needsTrashCheck = false
         trashCheck = Task {
-            let trash = await inBackground { TrashFolder(for: target.url) }
-            guard !Task.isCancelled, isChanged || trash?.date != knownDate else { return }
-            var changes: TrashChanges?
-            if let trash {
-                changes = await .find(in: tree, trash: trash.path, leavingOut: ScanSettings.leftOutFolders)
-            }
-            let (newTree, space) = await inBackground { [changes] in
-                var newTree = changes?.tree ?? tree
-                let space = target.space == nil ? nil : Volume(url: target.url)?.space
-                if let space { newTree.setSpace(space) }
-                return (newTree, space)
-            }
+            let isDone = await lookIntoTrash(of: target)
+            // There may be something else in this window by now.
             guard !Task.isCancelled else { return }
-            // Something else may have happened in the meantime.
-            guard revision == self.revision else { return checkTrash() }
-            (trashDate, hasUsedTrash) = (trash?.date, false)
-            if let space { self.target?.space = space }
-            guard let changes, !changes.isEmpty else {
-                if space == target.space { return }
-                self.tree = newTree
-                return treeWasEdited()
-            }
+            trashCheck = nil
+            if !isDone || needsTrashCheck { checkTrash() }
+        }
+    }
+
+    /// Returns false if something else has happened in the meantime, so that this has to be done once more.
+    private func lookIntoTrash(of target: Target) async -> Bool {
+        let trash = await inBackground { TrashFolder(for: target.url) }
+        guard !Task.isCancelled, !isScanning, let tree else { return false }
+        let (revision, isChanged) = (revision, hasUsedTrash)
+        guard isChanged || trash?.date != trashDate else { return true }
+        var changes: TrashChanges?
+        if let trash { changes = await .find(in: tree, trash: trash.path, leavingOut: ScanSettings.leftOutFolders) }
+        let (newTree, space) = await inBackground { [changes] in
+            var newTree = changes?.tree ?? tree
+            let space = target.space == nil ? nil : Volume(url: target.url)?.space
+            if let space { newTree.setSpace(space) }
+            return (newTree, space)
+        }
+        guard !Task.isCancelled, revision == self.revision else { return false }
+        trashDate = trash?.date
+        hasUsedTrash = hasUsedTrash && needsTrashCheck
+        let hasOtherSpace = space != nil && space != self.target?.space
+        if hasOtherSpace { self.target?.space = space }
+        if let changes, !changes.isEmpty {
             for (folder, result) in changes.scans { replaceIssues(in: tree.path(of: folder), with: result.issues) }
             // If someone has emptied the Trash, other files may be the last ones that have some data.
             if !isChanged { reclaimableSpace = ReclaimableSpace() }
             showChanges(in: newTree)
+        } else if hasOtherSpace {
+            self.tree = newTree
+            treeWasEdited()
         }
+        return true
     }
 
     // MARK: Navigation
