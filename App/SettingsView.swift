@@ -9,6 +9,15 @@ struct SettingsView: View {
             Section {
                 Toggle("Ask before moving items to the Trash", isOn: $confirmsTrash)
             }
+            if let updates = Updates.shared {
+                @Bindable var updates = updates
+                Section {
+                    Toggle("Update automatically", isOn: $updates.isAutomatic)
+                } footer: {
+                    Text("New versions come from GitHub and are installed when you quit the app.")
+                        .foregroundStyle(.secondary)
+                }
+            }
             Section {
                 LabeledContent("Full Disk Access") {
                     HStack {

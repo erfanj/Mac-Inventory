@@ -4,6 +4,10 @@ import SwiftUI
 struct MacInventoryApp: App {
     @NSApplicationDelegateAdaptor private var finderService: FinderService
 
+    init() {
+        _ = Updates.shared  // Starts looking for updates, if that's wanted.
+    }
+
     var body: some Scene {
         WindowGroup {
             MainWindow()

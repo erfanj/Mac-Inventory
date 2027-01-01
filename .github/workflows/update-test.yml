@@ -1,0 +1,52 @@
+# Temporary: tests on this branch whether the app can update itself without losing its permissions.
+name: Update test
+on:
+  push:
+    branches: [claude/vigilant-euler-nf7n55]
+    paths-ignore: ["**.md", "update-test/**"]
+concurrency:
+  group: update-test
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app, with the probe and without
+        run: |
+          cp Scripts/update-test/probe.m App/
+          Scripts/build-app.sh
+          mv "build/Mac Inventory.app" build/Probe.app
+          rm App/probe.m
+          Scripts/build-app.sh
+          cat MacInventory.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - run: Scripts/update-test/make-versions.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: update-test
+          path: build/update-test.tar
+          retention-days: 7
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: update-test
+          path: build
+      - run: tar -C build -xf build/update-test.tar && Scripts/update-test/run.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: results-${{ matrix.system }}
+          path: /tmp/update-test*
+          retention-days: 7

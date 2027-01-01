@@ -1,11 +1,12 @@
 #!/bin/sh
 # Packs "build/Mac Inventory.app" into a disk image for the download, next to a shortcut to the Applications folder.
+# Another app and disk image in the "build" folder can be named instead.
 set -eu
 cd "$(dirname "$0")/.."
 
-name="Mac Inventory"
-app="build/$name.app"
-image="build/Mac-Inventory.dmg"
+app=${1:-build/Mac Inventory.app}
+image=${2:-build/Mac-Inventory.dmg}
+name=$(basename "$app" .app)
 disk="/Volumes/$name"
 device=
 work=$(mktemp -d)

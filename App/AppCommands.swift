@@ -9,6 +9,10 @@ struct AppCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About Mac Inventory", systemImage: "info.circle", action: AboutPanel.show)
+            if let updates = Updates.shared {
+                Button("Check for Updates…", systemImage: "arrow.down.circle", action: updates.check)
+                    .disabled(!updates.canCheck)
+            }
         }
 
         CommandGroup(after: .newItem) {
