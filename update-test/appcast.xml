@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Mac Inventory</title>
+    <item>
+      <title>Test 2</title>
+      <sparkle:version>2</sparkle:version>
+      <sparkle:shortVersionString>Test 2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://raw.githubusercontent.com/erfanj/Mac-Inventory/claude/vigilant-euler-nf7n55/update-test/Mac-Inventory-Test-2.dmg" type="application/octet-stream" sparkle:edSignature="3DObXcA8WoztKOeUJbmAiIJuh8l+OR4fMfimWO0Lexqr6I4kr6l7qQ8DrF+tRFmOA059qXEcB3ChskTMLlS9Cg==" length="3050978"/>
+    </item>
+  </channel>
+</rss>
