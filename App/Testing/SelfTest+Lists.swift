@@ -37,7 +37,7 @@ extension SelfTest {
 
         var random = RandomNumbers(state: seed)
         func pause(_ milliseconds: ClosedRange<Int>) async throws {
-            try await Task.sleep(for: .milliseconds(.random(in: milliseconds, using: &random)))
+            try await Task.sleep(for: .milliseconds(Int.random(in: milliseconds, using: &random)))
         }
         func contents(_ argument: String) -> [Content] {
             Self.value(of: argument).flatMap(Content.init(rawValue:)).map { [$0] } ?? Content.allCases
