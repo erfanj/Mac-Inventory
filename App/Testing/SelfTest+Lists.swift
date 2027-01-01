@@ -62,8 +62,9 @@ extension SelfTest {
         while ContinuousClock.now < end {
             let (first, second) = (before.randomElement(using: &random)!, after.randomElement(using: &random)!)
             let place = Place.allCases.randomElement(using: &random)!
-            let height = (heights[second] ?? .random(in: lowest...800, using: &random)) - .random(in: -4...50, using: &random)
-            let size = CGSize(width: 1024, height: max(height.rounded(), lowest))
+            let height = heights[second] ?? .random(in: lowest...800, using: &random)
+            let missing = CGFloat(Int.random(in: -4...50, using: &random))
+            let size = CGSize(width: 1024, height: max((height - missing).rounded(), lowest))
             let situation = "at height \(Int(size.height)), with the pointer over the \(place)"
             Watchdog.note("show \(first) \(situation)")
             window.setContentSize(size)
