@@ -11,17 +11,9 @@ struct ScrollingRows<Rows: View>: View {
 
     var body: some View {
         ScrollView {
-            if Self.isLazy {
-                LazyVStack(alignment: .leading, spacing: 2) { rows }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 12)
-            } else {
-                VStack(alignment: .leading, spacing: 2) { rows }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 12)
-            }
+            VStack(alignment: .leading, spacing: 2) { rows }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 12)
         }
     }
-
-    private static var isLazy: Bool { UserDefaults.standard.string(forKey: "variant") == "lazy" }
 }
