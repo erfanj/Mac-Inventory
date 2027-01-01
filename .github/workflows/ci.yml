@@ -164,17 +164,13 @@ jobs:
         run: |
           ditto -x -k app.zip .
           mkdir results
-          for variant in lazy plain; do
-            for part in "655 675" "676 700"; do
-              set -- $part
-              name="$variant $1"
-              status=0
-              VARIANT=$variant FROM=$1 TO=$2 "Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test comparing \
-                -AppleShowScrollBars Always -ApplePersistenceIgnoreState YES -viewOptions standard -inspectorTab kinds \
-                -showsInspector YES -leftOutFolders "()" > "results/$name.txt" 2>&1 || status=$?
-              echo "$name: $status $(grep -E '^(passed|failed)' "results/$name.txt")"
-              grep -E '^(6|7|scroll)' "results/$name.txt" || true
-            done
+          for variant in lazy plain steady; do
+            status=0
+            VARIANT=$variant "Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test lists \
+              -AppleShowScrollBars Always -ApplePersistenceIgnoreState YES -viewOptions standard \
+              -leftOutFolders "()" > "results/$variant.txt" 2>&1 || status=$?
+            echo "$variant: $status"
+            grep -E '^(passed|failed|  +[0-9]+ ms)' "results/$variant.txt" || true
           done
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

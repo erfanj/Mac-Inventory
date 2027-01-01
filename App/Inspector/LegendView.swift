@@ -10,7 +10,7 @@ struct LegendView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if browser.comparison == nil || Variant.has("picker") {
+                if browser.comparison == nil || Variant.has("steady") {
                     Picker("Color by", selection: $browser.options.coloring) {
                         ForEach(ViewOptions.Coloring.allCases) { Text($0.title) }
                     }
@@ -29,7 +29,7 @@ struct LegendView: View {
                     NoFilesView(browser: browser)
                 } else {
                     ScrollView {
-                        if Variant.has("plain") {
+                        if Variant.has("plain") || Variant.has("steady plain") {
                             VStack(spacing: 2) { rows(of: legend) }
                                 .padding(.horizontal, 8)
                                 .padding(.bottom, 12)
