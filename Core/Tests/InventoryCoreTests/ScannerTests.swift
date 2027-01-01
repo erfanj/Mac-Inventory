@@ -63,18 +63,24 @@ import Glibc
         #else
         let folder = folder
         #endif
+        // Not every disk allows the longest file that there can be.
+        var length = Int64.max - 65_535
         for name in ["a", "b", "c/d", "c/e"] {
             try folder.makeFile(name)
-            try #require(truncate(folder.absolute(name), .max - 65_535) == 0, "\(String(cString: strerror(errno)))")
+            while truncate(folder.absolute(name), off_t(length)) != 0 {
+                try #require(length > 1 << 50, "\(String(cString: strerror(errno)))")
+                length -= length / 8
+            }
         }
+        print("The longest file here has \(length) bytes")
         try folder.makeFile("c/small", bytes: 10_000)
         let tree = try DiskScanner(path: folder.path, threadCount: 1).runBlocking().tree
         tree.checkInvariants()
-        #expect(tree[.root].logical >= 1 << 60)
         #expect(tree[.root].logical <= SizeLimit.total)
         #expect(tree[try tree.id("c/small")].logical == 10_000)
         let sizes = tree.largestFiles(in: .root, limit: 9, metric: .logical, opensPackages: true).map { tree[$0].logical }
-        #expect(sizes == [1 << 60, 1 << 36, 1 << 36, 1 << 36, 10_000])
+        let isTooMuch = length >= 1 << 60
+        #expect(sizes == (isTooMuch ? [1 << 60, 1 << 36, 1 << 36, 1 << 36] : Array(repeating: length, count: 4)) + [10_000])
         #expect(tree[.root].allocated < 1_000_000, "They don't use any space")
     }
 

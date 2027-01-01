@@ -280,17 +280,20 @@ import Glibc
 
     /// The disk says that these don't have any space to themselves. But they aren't shared with anything either.
     @Test func compressedFilesAreTheirOwn() throws {
-        // Copying it from another volume keeps it compressed. This always ends with an error, because macOS protects the
-        // original and not the copy.
-        try folder.makeFolder("packed")
-        let answer = try run("/usr/bin/ditto", "/System/Library/Fonts/Menlo.ttc", folder.absolute("packed/font.ttc"))
+        // macOS can only be told to compress a file while it's being copied. On the same disk, macOS 27 makes a clone
+        // instead, but what's in an archive has to be written anew.
+        let text = (0..<400_000).map { "Line \($0) of a long text. " }.joined()
+        try Data(text.utf8).write(to: URL(filePath: folder.absolute("text")))
+        try run("/usr/bin/ditto", "-c", "-k", folder.absolute("text"), folder.absolute("archive.zip"))
+        let answer = try run(
+            "/usr/bin/ditto", "-x", "-k", "--hfsCompression", folder.absolute("archive.zip"), folder.absolute("packed"))
         var info = stat()
-        try #require(lstat(folder.absolute("packed/font.ttc"), &info) == 0, "\(answer)")
+        try #require(lstat(folder.absolute("packed/text"), &info) == 0, "\(answer)")
         try #require(info.st_flags & UInt32(UF_COMPRESSED) != 0)
         let size = Int64(info.st_blocks) * 512
-        #expect(size < info.st_size)
+        #expect(size > 0 && size < info.st_size / 2, "\(size) of \(info.st_size)")
         #expect(try measure("packed") == FreedSpace(bytes: size, held: size))
-        try makeClone("copy", of: "packed/font.ttc")
+        try makeClone("copy", of: "packed/text")
         #expect(try freed("packed") == 0)
         try #require(unlink(folder.absolute("copy")) == 0)
         #expect(try freed("packed") == size)

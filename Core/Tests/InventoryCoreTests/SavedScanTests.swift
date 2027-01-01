@@ -438,7 +438,8 @@ import Glibc
             let size = compression_decode_buffer(
                 &unpacked, unpacked.count, packed, packed.count, nil, COMPRESSION_LZ4_RAW)
             #expect(Array(unpacked[..<size]) == bytes)
-            var theirs = [UInt8](repeating: 0, count: bytes.count * 2 + 64)
+            // It wants more room than it needs.
+            var theirs = [UInt8](repeating: 0, count: bytes.count * 2 + 1024)
             let length = compression_encode_buffer(&theirs, theirs.count, bytes, bytes.count, nil, COMPRESSION_LZ4_RAW)
             #expect(LZ4.decompressed(theirs[..<length], count: bytes.count) == bytes)
             #endif
