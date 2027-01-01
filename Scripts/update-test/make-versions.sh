@@ -58,6 +58,8 @@ make() {
     plutil -replace CFBundleShortVersionString -string "Test $5" "$plist"
     plutil -replace SUPublicEDKey -string "$public" "$plist"
     plutil -replace SUFeedURL -string "$7/appcast.xml" "$plist"
+    # On a real Mac, allowing Full Disk Access can quit the app. That shouldn't install the update yet.
+    [ "$2/$5" = real/1 ] && plutil -replace SUEnableAutomaticChecks -bool NO "$plist"
     case $7 in http:*) plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking": true}' "$plist" ;; esac
     Scripts/sign-app.sh "$app" "$6"
     codesign -d -r- "$app" 2>/dev/null
