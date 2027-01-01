@@ -6,7 +6,7 @@ import Synchronization
 public struct FreedSpace: Sendable, Equatable {
     /// At least this much.
     public var bytes: Int64
-    /// The part of it that snapshots still hold on to. It becomes free when they're gone as well.
+    /// The part of it that snapshots may still have. If there are any, it only becomes free when they're gone as well.
     public var held: Int64
 
     public init(bytes: Int64 = 0, held: Int64 = 0) {
@@ -85,7 +85,10 @@ public final class ReclaimableSpace: Sendable {
                 copies[answer.copyID]?.add(answer, size: tree.nodes[index].allocated)
             }
         }
-        for group in copies.values where group.isComplete { freed.bytes += group.size }
+        for group in copies.values where group.isComplete {
+            freed.bytes += group.size
+            freed.held += group.size
+        }
         return freed
     }
 
@@ -136,7 +139,10 @@ public final class ReclaimableSpace: Sendable {
     }
 }
 
-/// Some copies of the same file, all of which use the same space.
+/// Some exact copies of the same file, all of which use the same space.
+///
+/// Another one that was changed since can also have some of it. There's no way to find out, and it's rare: most copies are
+/// either never changed, or there's only one other.
 private struct Copies {
     /// How many of them would be gone.
     private var gone = 0

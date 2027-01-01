@@ -4,7 +4,7 @@
 //
 //     swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo" [scale]
 //
-// With a scale of 1, the folder takes up about 19 GB.
+// With a scale of 1, the folder takes up about 21 GB. Next to it, there's a small folder with files that share their data.
 import Foundation
 
 let arguments = CommandLine.arguments
@@ -93,3 +93,15 @@ file("Downloads/Dataset.csv", megabytes: 330)
 file("Downloads/Old Phone Backup.tar", megabytes: 690)
 files("Downloads/Receipt #.pdf", 20, megabytes: 0.1...1)
 file("Downloads/Notes without extension", megabytes: 95)
+
+// A copy that Finder makes shares its data with the original until one of them changes.
+let copies = URL(fileURLWithPath: root + " Copies", isDirectory: true)
+try? FileManager.default.removeItem(at: copies)
+for folder in ["Films", "Backup"] {
+    try! FileManager.default.createDirectory(at: copies.appending(path: folder), withIntermediateDirectories: true)
+}
+for (name, megabytes) in [("Premiere.mov", 60), ("Trailer.mov", 20)] {
+    try! Data(repeating: 1, count: megabytes * 1_000_000).write(to: copies.appending(path: "Films/\(name)"))
+}
+try! FileManager.default.copyItem(
+    at: copies.appending(path: "Films/Premiere.mov"), to: copies.appending(path: "Backup/Premiere.mov"))

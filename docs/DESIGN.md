@@ -30,9 +30,14 @@ What counts:
 - Folders that only exist in **iCloud** are never downloaded. They have no size on disk.
 - On network volumes, a slower but more portable way of reading is used, because there are reports of servers that don't
   handle bulk reads properly.
-- **APFS clones** share data, so deleting one of them may free less than its size. Finding out needs extra work for each
-  file, so it isn't part of the scan. The Info panel does it for the selected item, and so does the question that comes
-  up before something is moved to the Trash.
+- **APFS clones** share data, so deleting one of them may free less than its size. Finding out takes a question to the disk
+  for each file, so it isn't part of the scan. The Info panel does it for the selected items, and so does the question that
+  comes up before something is moved to the Trash. `ReclaimableSpace` keeps the answers while the scan is shown, so after a
+  change only files that are new have to be looked at. Above 50,000 files, the Info panel leaves it to the person to start
+  this.
+- **Local snapshots**, such as those that Time Machine makes every hour, keep what's deleted until they're gone as well.
+  The disk mixes that up with clones and with compressed files. `FileSharing` tells them apart, and the question mentions
+  snapshots if there are any. (More about this in [RESEARCH.md](RESEARCH.md).)
 
 Finding out about free space needs no scan. What's used but wasn't found is shown as "System & hidden space": other
 volumes on the same disk, local snapshots, purgeable files, and folders that can't be read.

@@ -280,7 +280,8 @@ final class MacInventoryUITests: XCTestCase {
         click(files.staticTexts["Music"], holding: .command)
         app.menuBars.firstMatch.hover()
         waitForSize("2 items, 5.7 GB", in: app)
-        XCTAssertTrue(app.staticTexts["2 items"].exists)
+        let title = app.descendants(matching: .any)["selectedItems"].label
+        XCTAssertTrue(title.hasPrefix("2 items"), title)
         keepScreenshot(of: app, "several in the list")
         click(files.staticTexts["Pictures"], holding: .command)
         app.menuBars.firstMatch.hover()
@@ -346,7 +347,7 @@ final class MacInventoryUITests: XCTestCase {
         XCTAssertTrue(sheet.staticTexts["Move 3 items to the Trash?"].exists)
         let message = "“Holiday in Norway.mov”, “Installer.dmg” and “Linux.utm” contain 3 files and use 5.26 GB. "
             + "That space becomes free when you empty the Trash."
-        XCTAssertTrue(sheet.staticTexts[message].exists)
+        XCTAssertTrue(sheet.staticTexts.matching(NSPredicate(format: "value == %@", message)).firstMatch.exists)
         keepScreenshot(of: app, "trash several")
         confirm.click()
         for name in names { XCTAssertTrue(map.buttons[name].waitForNonExistence(timeout: 5)) }
@@ -367,39 +368,41 @@ final class MacInventoryUITests: XCTestCase {
 
     /// Puts things from all over the folder aside, and then moves them to the Trash together.
     @MainActor
-    func testCollecting() throws {
-        // Two copies that share their data. Only together do they free anything.
-        let (original, copy) = (Self.demoFolder + "/Movies/Anna’s Wedding.mp4", Self.demoFolder + "/Music/Wedding Copy.mp4")
-        try FileManager.default.copyItem(atPath: original, toPath: copy)
-        defer { try? FileManager.default.removeItem(atPath: copy) }
-
+    func testCollecting() {
         let app = launchWithDemoFolder()
         let map = app.groups["map"]
+        let paths = ["Downloads/Installer.dmg", "Movies/Anna’s Wedding.mp4"]
+        func areThere() -> [Bool] { paths.map { FileManager.default.fileExists(atPath: Self.demoFolder + "/" + $0) } }
         let collected = app.descendants(matching: .any)["collected"]
+        func waitForCollected(_ text: String, line: UInt = #line) {
+            let size = collected.staticTexts.matching(NSPredicate(format: "value == %@", text)).firstMatch
+            XCTAssertTrue(size.waitForExistence(timeout: 5), "It should say: \(text)", line: line)
+        }
+
         XCTAssertFalse(collected.exists)
         map.buttons["Installer.dmg"].click()
         app.typeKey("d", modifierFlags: .command)
-        XCTAssertTrue(collected.waitForExistence(timeout: 5))
+        waitForCollected("1 item, 860 MB")
+        // It stays there whatever else the inspector shows.
         app.radioButtons["Largest"].click()
-        XCTAssertTrue(collected.staticTexts["1 item, 860 MB"].exists)
-        map.buttons["Wedding Copy.mp4"].rightClick()
-        app.menuItems.matching(NSPredicate(format: "title == %@ AND isEnabled == YES", "Add to Collected"))
-            .allElementsBoundByIndex.last?.click()
-        XCTAssertTrue(collected.staticTexts["2 items, 2.11 GB"].waitForExistence(timeout: 5))
-        // The copy alone frees nothing.
-        XCTAssertTrue(collected.staticTexts["at least 860 MB"].waitForExistence(timeout: 5))
+        waitForCollected("1 item, 860 MB")
+        map.buttons["Linux.utm"].rightClick()
+        // The menu bar has one of these as well, but that isn't open.
+        let add = app.menuItems.matching(NSPredicate(format: "title == %@", "Add to Collected"))
+        XCTAssertTrue(add.firstMatch.waitForExistence(timeout: 5))
+        add.allElementsBoundByIndex.first { $0.isHittable }?.click()
+        waitForCollected("2 items, 3.16 GB")
         map.buttons["Anna’s Wedding.mp4"].click()
         app.typeKey("d", modifierFlags: .command)
-        XCTAssertTrue(collected.staticTexts["3 items, 3.36 GB"].waitForExistence(timeout: 5))
-        XCTAssertTrue(collected.staticTexts["at least 2.11 GB"].waitForExistence(timeout: 5))
+        waitForCollected("3 items, 4.41 GB")
         keepScreenshot(of: app, "collected")
 
         // They're still there after another scan.
         app.typeKey("r", modifierFlags: .command)
-        app.groups["map"].buttons["Installer.dmg"].click()
-        XCTAssertTrue(collected.staticTexts["3 items, 3.36 GB"].exists)
-        collected.buttons["Remove “Installer.dmg” from Collected"].click()
-        XCTAssertTrue(collected.staticTexts["2 items, 2.5 GB"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        waitForCollected("3 items, 4.41 GB")
+        collected.buttons["Remove “Linux.utm” from Collected"].click()
+        waitForCollected("2 items, 2.11 GB")
 
         collected.buttons["Move to Trash…"].click()
         let confirm = app.sheets.firstMatch.buttons["Move to Trash"]
@@ -407,12 +410,39 @@ final class MacInventoryUITests: XCTestCase {
         keepScreenshot(of: app, "trash collected")
         confirm.click()
         XCTAssertTrue(collected.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: original))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: copy))
+        XCTAssertEqual(areThere(), [false, false])
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(map.buttons["Anna’s Wedding.mp4"].waitForExistence(timeout: 5))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: original))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: copy))
+        XCTAssertTrue(map.buttons["Installer.dmg"].exists)
+        XCTAssertEqual(areThere(), [true, true])
+        app.radioButtons["Kinds"].click()
+    }
+
+    /// Two copies that share their data only free something together.
+    @MainActor
+    func testCollectingCopies() {
+        let app = launch("--scan", Self.demoFolder + " Copies")
+        let map = app.groups["map"]
+        XCTAssertTrue(map.buttons["Trailer.mov"].waitForExistence(timeout: 10))
+        let copies = map.buttons.matching(NSPredicate(format: "label == %@", "Premiere.mov"))
+        XCTAssertEqual(copies.count, 2)
+        app.radioButtons["Info"].click()
+        copies.element(boundBy: 0).click()
+        let answer = app.staticTexts["little or nothing"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        app.typeKey("d", modifierFlags: .command)
+        let collected = app.descendants(matching: .any)["collected"]
+        XCTAssertTrue(collected.staticTexts["little or nothing"].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "one of two copies")
+        map.buttons["Trailer.mov"].click()
+        app.typeKey("d", modifierFlags: .command)
+        XCTAssertTrue(collected.staticTexts["at least 20 MB"].waitForExistence(timeout: 5))
+        copies.element(boundBy: 1).click()
+        app.typeKey("d", modifierFlags: .command)
+        XCTAssertTrue(collected.staticTexts["3 items, 140 MB"].waitForExistence(timeout: 5))
+        // All of it becomes free, which isn't worth mentioning.
+        XCTAssertTrue(collected.staticTexts["at least 20 MB"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(answer.exists, "It's still about the last one that was selected")
         app.radioButtons["Kinds"].click()
     }
 

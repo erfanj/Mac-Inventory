@@ -65,7 +65,18 @@ used are descriptions, screenshots and the way the original behaves.
 - How much of a file's size it has to itself (`ATTR_CMNEXT_PRIVATESIZE`) can also be read for a whole folder at once with
   `getattrlistbulk`, and the answers are the same. But it isn't faster: on GitHub's Macs with macOS 15 and 26, 50,000
   files in `/Applications` took 5.4 to 10.8 s that way, and 4.5 to 6.6 s one by one. Finding the answer is what takes the
-  time, not looking up the path.
+  time, not looking up the path. Four threads at the same time need about half as long as one.
+- That number isn't the whole truth, as experiments with macOS 15, 26 and 27 have shown:
+  - Files that macOS has compressed, such as most of those in apps, have nothing to themselves according to the disk. But
+    nobody else uses their space either. The number of clones (`ATTR_CMNEXT_CLONE_REFCNT`) is 0 for them, and at least 1
+    for all others.
+  - Everything that's in a snapshot has nothing to itself either. With Time Machine, that's nearly every file older than an
+    hour. Only files that were cloned at some time have the flag `EF_MAY_SHARE_BLOCKS`. Without it, what the file doesn't
+    have to itself has to be in a snapshot.
+  - Exact copies have the same `ATTR_CMNEXT_CLONEID`, so it's clear when all of them go together. But once one is changed,
+    it counts as a file of its own, and nothing tells that the others still share the rest with it.
+- `fs_snapshot_list` names the snapshots of a disk, and doesn't need an administrator. It's `getattrlistbulk` with one more
+  option.
 
 ## Treemaps
 

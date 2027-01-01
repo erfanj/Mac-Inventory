@@ -15,10 +15,11 @@ struct ReclaimableRow: View {
     var body: some View {
         switch measurement.result {
         case .freed(let freed) where !freed.bytes.isNearlyAll(of: size):
-            LabeledContent(title, value: "at least \(freed.bytes.asFileSize)")
+            let isHardlyAny = (size - freed.bytes).isNearlyAll(of: size)
+            LabeledContent(title, value: isHardlyAny ? "little or nothing" : "at least \(freed.bytes.asFileSize)")
                 .help(
-                    "The rest is shared with copies or other names of the same files. It stays on disk until all of "
-                        + "them are gone.")
+                    "The rest is shared with copies, snapshots or other names of the same files. It stays on disk "
+                        + "until all of them are gone.")
         case .freed where isWanted:
             LabeledContent(title, value: "all of it")
         case .tooManyFiles(let count):
@@ -27,7 +28,7 @@ struct ReclaimableRow: View {
                     .controlSize(.small)
             }
             .help(
-                "Copies and other names can share space with these files. Asking the disk about "
+                "Copies, snapshots and other names can share space with these files. Asking the disk about "
                     + "\(count.asFileCount) takes a while.")
         case .measuring(let progress):
             LabeledContent(title) {

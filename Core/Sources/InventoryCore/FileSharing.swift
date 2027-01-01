@@ -12,7 +12,7 @@ struct FileSharing: Equatable {
     var names = 1
     /// The part of its space that no other file needs.
     var own: Int64
-    /// The part of `own` that snapshots still hold on to.
+    /// The part of `own` that snapshots keep, or could keep. Only the disk's list of snapshots tells whether there are any.
     var held: Int64 = 0
     /// How many exact copies there are, including the file itself. They all use the same space, and it only becomes free
     /// when the last of them is deleted.
@@ -36,6 +36,7 @@ extension FileSharing {
             // macOS compresses many apps, and the disk keeps what's left of their files in another place than usual. But
             // it only looks at the usual one, so it says that nothing of such a file is exclusive, and can't count copies.
             own = sharesAll ? 0 : allocated
+            held = own
         } else if !mayShare {
             // What isn't exclusive then is in a snapshot.
             own = allocated
@@ -43,7 +44,8 @@ extension FileSharing {
         } else if let copies, copies > 1 {
             (own, self.copies, self.copyID) = (0, copies, copyID)
         } else {
-            // This was copied once, and then one of the two was changed or deleted. Nobody knows about the rest.
+            // This was copied once, and then one of the two was changed or deleted. The rest can be in the other one or in a
+            // snapshot, and there's no way to tell.
             own = min(exclusive, allocated)
         }
     }

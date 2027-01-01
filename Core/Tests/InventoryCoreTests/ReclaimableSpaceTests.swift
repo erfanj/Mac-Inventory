@@ -106,13 +106,16 @@ import Glibc
         #expect(file(1_003_520, exclusive: 303_104, flags: 3, copies: 1) == FileSharing(own: 303_104))
         #expect(file(1_003_520, exclusive: 1_003_520, flags: 3, copies: 1) == FileSharing(own: 1_003_520))
         // Compressed by macOS: alone, with a copy, and after that copy was deleted. Then a file with only a resource fork.
-        #expect(file(507_904, exclusive: 0, flags: 0, copies: 0) == FileSharing(own: 507_904))
+        // The disk doesn't tell whether they are in a snapshot, but they can be.
+        #expect(file(507_904, exclusive: 0, flags: 0, copies: 0) == FileSharing(own: 507_904, held: 507_904))
         #expect(file(507_904, exclusive: 0, flags: 65, copies: 0) == FileSharing(own: 0))
-        #expect(file(507_904, exclusive: 0, flags: 1, copies: 0) == FileSharing(own: 507_904))
-        #expect(file(303_104, exclusive: 0, flags: 0, copies: 0) == FileSharing(own: 303_104))
+        #expect(file(507_904, exclusive: 0, flags: 1, copies: 0) == FileSharing(own: 507_904, held: 507_904))
+        #expect(file(303_104, exclusive: 0, flags: 0, copies: 0) == FileSharing(own: 303_104, held: 303_104))
         // A snapshot has all of it, or what was there before the file grew.
         #expect(file(1_003_520, exclusive: 0, flags: 2, copies: 1) == FileSharing(own: 1_003_520, held: 1_003_520))
         #expect(file(1_003_520, exclusive: 3_520, flags: 2, copies: 1) == FileSharing(own: 1_003_520, held: 1_000_000))
+        #expect(file(1_003_520, exclusive: 0, flags: 67, copies: 2) == clone)
+        #expect(file(1_003_520, exclusive: 0, flags: 3, copies: 1) == FileSharing(own: 0), "Or is it in a changed copy?")
     }
 
     @Test func copiesFreeTheirSpaceTogether() throws {
@@ -132,7 +135,7 @@ import Glibc
         #expect(try freed("Movies") == 50)
         #expect(try freed("Movies", "Backup") == 250, "The film is still there a third time")
         #expect(try freed("Movies", "Backup", "third film") == 1150)
-        #expect(space.measure([.root], in: tree)?.bytes == 1150)
+        #expect(space.measure([.root], in: tree) == FreedSpace(bytes: 1150, held: 1100), "Snapshots can have copies, too")
 
         // What's in the Trash already goes together with the rest.
         let backup = try tree.id("Backup")
@@ -203,8 +206,8 @@ import Glibc
 }
 
 #if canImport(Darwin)
-/// How real disks answer, which is what the rest relies on.
-@Suite struct SharedFileTests {
+/// How real disks answer, which is what the rest relies on. One after another, because a snapshot changes the answers.
+@Suite(.serialized) struct SharedFileTests {
     let folder: TemporaryFolder
 
     init() throws { folder = try TemporaryFolder() }
@@ -214,9 +217,38 @@ import Glibc
     }
 
     /// What would become free right now. Nothing is remembered between two calls.
+    private func measure(_ names: String...) throws -> FreedSpace? {
+        let tree = try DiskScanner(path: folder.path).runBlocking().tree
+        return ReclaimableSpace().measure(try names.map { try tree.id($0) }, in: tree)
+    }
+
     private func freed(_ names: String...) throws -> Int64? {
         let tree = try DiskScanner(path: folder.path).runBlocking().tree
         return ReclaimableSpace().measure(try names.map { try tree.id($0) }, in: tree)?.bytes
+    }
+
+    /// Writes into a file without replacing it.
+    private func overwrite(_ relative: String, at offset: UInt64, bytes: Int) throws {
+        let file = try FileHandle(forWritingTo: URL(filePath: folder.absolute(relative)))
+        try file.seek(toOffset: offset)
+        try file.write(contentsOf: Data(repeating: 7, count: bytes))
+        try file.synchronize()
+        try file.close()
+    }
+
+    /// Returns what the program said, and how it ended.
+    @discardableResult
+    private func run(_ program: String, _ arguments: String...) throws -> (output: String, status: Int32) {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(filePath: program)
+        process.arguments = arguments
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return (text, process.terminationStatus)
     }
 
     @Test func copiesShareTheirData() throws {
@@ -234,34 +266,29 @@ import Glibc
         #expect(try #require(try freed("separate")) >= 1_000_000)
 
         // A changed copy needs space for what's different.
-        let file = try FileHandle(forWritingTo: URL(filePath: folder.absolute("another")))
-        try file.write(contentsOf: Data(repeating: 7, count: 500_000))
-        try file.synchronize()
-        try file.close()
+        try overwrite("another", at: 0, bytes: 500_000)
         let changed = try #require(try freed("another"))
         #expect((500_000..<1_000_000).contains(changed))
-        #expect(try freed("original", "clone") == 0, "The other one still has some of it")
+        #expect(try freed("original", "clone") == whole, "The changed one still has some of it, but the disk doesn't tell")
+        try #require(unlink(folder.absolute("clone")) == 0)
+        #expect(try freed("original") == changed, "Here it does")
 
         // The last one has it all to itself.
-        for name in ["clone", "another"] { try #require(unlink(folder.absolute(name)) == 0) }
+        try #require(unlink(folder.absolute("another")) == 0)
         #expect(try freed("original") == whole)
     }
 
     /// The disk says that these don't have any space to themselves. But they aren't shared with anything either.
     @Test func compressedFilesAreTheirOwn() throws {
-        // Copying it from another volume keeps it compressed.
-        let ditto = Process()
-        ditto.executableURL = URL(filePath: "/usr/bin/ditto")
-        ditto.arguments = ["/System/Library/Fonts/Menlo.ttc", folder.absolute("packed/font.ttc")]
-        try ditto.run()
-        ditto.waitUntilExit()
-        try #require(ditto.terminationStatus == 0)
+        // Copying it from another volume keeps it compressed. This always ends with an error, because macOS protects the
+        // original and not the copy.
+        try run("/usr/bin/ditto", "/System/Library/Fonts/Menlo.ttc", folder.absolute("packed/font.ttc"))
         var info = stat()
         try #require(lstat(folder.absolute("packed/font.ttc"), &info) == 0)
         try #require(info.st_flags & UInt32(UF_COMPRESSED) != 0)
         let size = Int64(info.st_blocks) * 512
         #expect(size < info.st_size)
-        #expect(try freed("packed") == size)
+        #expect(try measure("packed") == FreedSpace(bytes: size, held: size))
         try makeClone("copy", of: "packed/font.ttc")
         #expect(try freed("packed") == 0)
         try #require(unlink(folder.absolute("copy")) == 0)
@@ -275,6 +302,34 @@ import Glibc
         #expect(Snapshot.all(onDiskOf: folder.path) != nil)
         #expect(Snapshot.all(onDiskOf: "/dev") == nil, "That isn't a disk")
         #expect(Snapshot.all(onDiskOf: folder.absolute("nothing here")) == nil)
+    }
+
+    /// Takes a snapshot of the startup disk, so this only runs on GitHub's Macs.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil))
+    func timeMachineKeepsWhatItHas() throws {
+        for name in ["old", "growing"] { try folder.makeFile(name, bytes: 1_000_000) }
+        let size = try #require(try freed("old"))
+        #expect(try measure("old", "growing") == FreedSpace(bytes: 2 * size))
+        sync()
+
+        let before = Set(try #require(Snapshot.all(onDiskOf: folder.path)))
+        let answer = try run("/usr/bin/tmutil", "localsnapshot")
+        let new = Set(try #require(Snapshot.all(onDiskOf: folder.path))).subtracting(before)
+        try #require(new.count == 1, "\(answer)")
+        let snapshot = try #require(new.first)
+        defer {
+            let date = snapshot.name.split(separator: ".").first { $0.hasPrefix("20") }
+            _ = try? run("/usr/bin/tmutil", "deletelocalsnapshots", String(date ?? ""))
+        }
+        #expect(snapshot.isFromTimeMachine)
+
+        #expect(try measure("old") == FreedSpace(bytes: size, held: size))
+        try overwrite("growing", at: 1_000_000, bytes: 500_000)
+        let grown = try #require(try measure("growing"))
+        #expect(grown.bytes >= 1_500_000)
+        #expect((900_000...size).contains(grown.held))
+        try folder.makeFile("new", bytes: 1_000_000)
+        #expect(try measure("new") == FreedSpace(bytes: size))
     }
 }
 #endif

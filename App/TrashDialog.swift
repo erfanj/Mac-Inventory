@@ -69,7 +69,7 @@ extension TrashCandidate {
 
     private var effect: String {
         let isOneFile = isSingle && fileCount == nil
-        let shared = "shared with copies or other names of the same \(isOneFile ? "file" : "files")"
+        let shared = "shared with copies, snapshots or other names of the same \(isOneFile ? "file" : "files")"
         return switch reclaimable?.bytes {
         case nil: "Up to that much becomes free when you empty the Trash."
         case let bytes? where bytes.isNearlyAll(of: size): "That space becomes free when you empty the Trash."
