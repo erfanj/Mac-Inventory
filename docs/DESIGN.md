@@ -24,7 +24,8 @@ What counts:
 - **Size on disk** is the default. That's the space a file takes up, which can be more or less than its length.
 - A file with several names (**hard links**) counts once, at the name that's inside the fewest folders. If that name is
   moved to the Trash, the file stays on the disk and counts at its next name. `FileTree+HardLinks` takes care of that,
-  also when a single folder is scanned again.
+  also when a single folder is scanned again. Names in the Trash come last, because emptying it frees nothing as long as
+  there's another one.
 - **Other disks** mounted inside the scanned folder are listed but not entered. Scanning the startup disk follows the
   firmlinks to its data volume, so it shows what Finder shows.
 - Folders that only exist in **iCloud** are never downloaded. They have no size on disk.

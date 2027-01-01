@@ -1,7 +1,8 @@
 /// Keeps the sizes of files with several names (hard links) right when a tree changes after its scan.
 ///
 /// Such a file counts once: at the name that's inside the fewest folders, or at the one that sorts first if there are
-/// several of those. `HardLinks` does the same at the end of a scan, so an edited tree and a new scan agree.
+/// several of those. Names in the Trash come last, because emptying it frees nothing as long as there's another name.
+/// `HardLinks` does the same at the end of a scan, so an edited tree and a new scan agree.
 extension FileTree {
     struct LinkedFile {
         struct Size {
@@ -12,7 +13,7 @@ extension FileTree {
         /// Nil as long as it isn't known.
         var size: Size?
         /// The name at which the file should count.
-        fileprivate var best: (index: Int, depth: Int)?
+        fileprivate var best: (index: Int, depth: Int, isInTrash: Bool)?
     }
 
     /// The files with several names inside an item, by their number. Those that count there come with their size.
@@ -37,7 +38,7 @@ extension FileTree {
         guard !files.isEmpty else { return }
         var files = files
         var names: [Int] = []
-        visitAllFiles { index, node, depth, isInTrash in
+        visitAllFiles { index, node, depth, around in
             guard
                 includesNewLinks || node.flags.contains(.severalNames), let position = files.index(forKey: node.fileID)
             else { return }
@@ -45,12 +46,14 @@ extension FileTree {
             if files.values[position].size == nil, !node.flags.contains(.hardLink) {
                 files.values[position].size = .init(allocated: node.allocated, logical: node.logical)
             }
-            if isInTrash { return }
+            if around.contains(.removed) { return }
             names.append(index)
+            let isInTrash = around.contains(.trash)
             let isBest = files.values[position].best.map { best in
-                depth != best.depth ? depth < best.depth : isSorted(index, before: best.index)
+                if isInTrash != best.isInTrash { return best.isInTrash }
+                return depth != best.depth ? depth < best.depth : isSorted(index, before: best.index)
             }
-            if isBest ?? true { files.values[position].best = (index, depth) }
+            if isBest ?? true { files.values[position].best = (index, depth, isInTrash) }
         }
 
         for index in names {
@@ -67,36 +70,56 @@ extension FileTree {
     }
 
     /// How many names of each file would be in the Trash together with some items. Only includes files inside the items
-    /// that have several names, and also counts names that were moved to the Trash before.
+    /// that have several names, and also counts names that are in the Trash already.
     func namesInTrash(with ids: [NodeID]) -> [UInt64: Int] {
-        var counts: [UInt64: Int] = [:]
+        var counts: [UInt64: (chosen: Int, moved: Int, found: Int)] = [:]
         for id in ids {
             visitFiles(in: id, opensPackages: true) { _, node in
-                if node.flags.contains(.severalNames) { counts[node.fileID, default: 0] += 1 }
+                if node.flags.contains(.severalNames) { counts[node.fileID] = (0, 0, 0) }
             }
         }
         guard !counts.isEmpty else { return [:] }
-        visitAllFiles { _, node, _, isInTrash in
-            guard isInTrash, node.flags.contains(.severalNames), let position = counts.index(forKey: node.fileID) else {
-                return
+        var chosen = NodeSet(room: nodes.count)
+        for id in ids { chosen.insert(id.index) }
+        visitAllFiles(marking: chosen) { _, node, _, around in
+            guard node.flags.contains(.severalNames), let position = counts.index(forKey: node.fileID) else { return }
+            if around.contains(.removed) {
+                counts.values[position].moved += 1
+            } else if around.contains(.trash) {
+                counts.values[position].found += 1
+            } else if around.contains(.chosen) {
+                counts.values[position].chosen += 1
             }
-            counts.values[position] += 1
         }
-        return counts
+        // After another look into the Trash, what was moved there is in the tree twice: where it was, and where it is now.
+        return counts.mapValues { $0.chosen + max($0.moved, $0.found) }
     }
 
     /// Calls `body` for every file of the scan, also for those that were moved to the Trash since.
-    private func visitAllFiles(_ body: (_ index: Int, _ node: Node, _ depth: Int, _ isInTrash: Bool) -> Void) {
+    ///
+    /// - Parameters:
+    ///   - chosen: These get the flag `chosen`.
+    ///   - body: `around` has all flags of the file and of every folder around it. Every folder with the name of a Trash
+    ///     has the flag `trash`.
+    private func visitAllFiles(
+        marking chosen: NodeSet? = nil, _ body: (_ index: Int, _ node: Node, _ depth: Int, _ around: NodeFlags) -> Void
+    ) {
+        func flags(of index: Int) -> NodeFlags {
+            var flags = nodes[index].flags
+            if flags.contains(.directory), SpecialFolders.isNameOfTrash(nameBytes(of: index)) { flags.insert(.trash) }
+            if chosen?.has(index) == true { flags.insert(.chosen) }
+            return flags
+        }
         nodes.withUnsafeBufferPointer { nodes in
-            var stack = [(folder: 0, depth: 0, isInTrash: false)]
-            while let (folder, depth, isInTrash) = stack.popLast() {
+            var stack = [(folder: 0, depth: 0, around: flags(of: 0))]
+            while let (folder, depth, around) = stack.popLast() {
                 for index in nodes[folder].children {
                     let node = nodes[index]
-                    let isInTrash = isInTrash || node.flags.contains(.removed)
+                    let around = around.union(flags(of: index))
                     if !node.isDirectory {
-                        body(index, node, depth, isInTrash)
+                        body(index, node, depth, around)
                     } else if node.childCount > 0 {
-                        stack.append((index, depth + 1, isInTrash))
+                        stack.append((index, depth + 1, around))
                     }
                 }
             }
@@ -113,4 +136,9 @@ extension FileTree {
         }
         return (nameBytes(of: first) + end).lexicographicallyPrecedes(nameBytes(of: second) + end)
     }
+}
+
+extension NodeFlags {
+    /// One of the items that something is about. Only `visitAllFiles` has this, and never a tree.
+    fileprivate static let chosen = NodeFlags(rawValue: 1 << 15)
 }

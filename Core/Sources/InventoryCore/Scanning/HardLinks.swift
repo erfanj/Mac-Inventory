@@ -3,7 +3,8 @@ import Synchronization
 /// Makes sure that a file with several names is only counted once.
 ///
 /// While scanning, whichever name is found first is counted. That depends on timing, so once the scan is done
-/// `settle` moves the size to the name that sorts first. Scanning the same disk twice gives the same result.
+/// `settle` moves the size to the name that sorts first. Scanning the same disk twice gives the same result. Names in the
+/// Trash come last, because emptying it frees nothing as long as the file has another name.
 ///
 /// Files are told apart by their number. No number exists twice in a scan, because a scan stays on one volume. The
 /// startup disk has two that look like one, but their numbers don't overlap either, see `ScannedVolume.isSealed`.
@@ -48,18 +49,24 @@ final class HardLinks: Sendable {
     }
 
     private struct SortKey: Comparable {
+        let isInTrash: Bool
         let depth: Int
         let path: [UInt8]
 
+        init(_ path: [UInt8]) {
+            let folders = path.split(separator: UInt8(ascii: "/")).dropLast()
+            isInTrash = folders.contains { SpecialFolders.isNameOfTrash($0) }
+            depth = folders.count
+            self.path = path
+        }
+
         static func < (a: SortKey, b: SortKey) -> Bool {
-            a.depth != b.depth ? a.depth < b.depth : a.path.lexicographicallyPrecedes(b.path)
+            if a.isInTrash != b.isInTrash { return b.isInTrash }
+            return a.depth != b.depth ? a.depth < b.depth : a.path.lexicographicallyPrecedes(b.path)
         }
     }
 
-    private func sortKey(of entry: Int, in live: LiveTree) -> SortKey {
-        let path = live.pathBytes(ofEntry: entry)
-        return SortKey(depth: path.count { $0 == UInt8(ascii: "/") }, path: path)
-    }
+    private func sortKey(of entry: Int, in live: LiveTree) -> SortKey { SortKey(live.pathBytes(ofEntry: entry)) }
 
     private func directory(containing entry: Int, in live: LiveTree) -> Int {
         Int(live.entries.base[Int(live.entries.base[entry].parent)].directory)

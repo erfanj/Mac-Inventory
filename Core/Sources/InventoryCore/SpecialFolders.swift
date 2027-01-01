@@ -23,6 +23,13 @@ enum SpecialFolders {
     }
 
     private static func homes(including home: String) -> [String] { ["Users/*", home] }
+
+    /// Whether a folder is a Trash, or was one before someone copied the folder around it.
+    static func isNameOfTrash(_ name: some Collection<UInt8>) -> Bool {
+        (name.count == 6 || name.count == 8) && namesOfTrash.contains { name.elementsEqual($0) }
+    }
+
+    private static let namesOfTrash = [".Trash", ".Trashes"].map { Array($0.utf8) }
 }
 
 /// A path in which each name can have a star. It stands for any characters.
