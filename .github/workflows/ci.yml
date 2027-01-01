@@ -75,6 +75,11 @@ jobs:
           xcodebuild test -quiet -project MacInventory.xcodeproj -scheme MacInventory \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
             -resultBundlePath build/ui.xcresult "$@"
+      - name: Say what went wrong
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        run: |
+          xcrun xcresulttool get test-results summary --path build/ui.xcresult |
+            jq -r '.testFailures[] | "\(.testName): \(.failureText)"'
       # Whether everything still looks right is for a person to say.
       - name: Collect the screenshots
         if: ${{ !cancelled() && (success() || steps.test.outcome == 'failure') }}
