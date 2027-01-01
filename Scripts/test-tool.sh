@@ -30,10 +30,24 @@ head -c 5000 /dev/zero > $'stuff/line\nbreak.txt'
 summary stuff > scanned.txt
 grep -q "3 files in 3 folders, 0 folders unreadable" scanned.txt || fail "$(cat scanned.txt)"
 
+summary stuff --exclude "stuff/Films, old" > partly.txt
+grep -q "1 folder left out" partly.txt || fail "$(cat partly.txt)"
+grep -q "1 files in" partly.txt || fail "$(cat partly.txt)"
+summary stuff --exclude elsewhere | grep -q "0 folders left out" || fail "nothing should be left out"
+
 "$tool" stuff --output stuff.inventory > /dev/null
 summary stuff.inventory | diff scanned.txt - || fail "the saved scan is different"
 "$tool" stuff.inventory -o again.inventory > /dev/null
 cmp stuff.inventory again.inventory || fail "saving it again changes it"
+
+head -c 900000 /dev/zero > "stuff/Films, old/new.mov"
+rm stuff/line*
+"$tool" stuff --compare stuff.inventory --image changes.ppm --size 200x100 > changes.txt
+for line in "New: .*stuff/Films, old/new.mov" "Gone: .*stuff/line" "Unchanged (2 files)" "compared with the scan from"; do
+    grep -q "$line" changes.txt || fail "“${line}” is missing in $(cat changes.txt)"
+done
+mkdir elsewhere
+refuses "has nothing to do with this one" elsewhere --compare stuff.inventory
 rm -r stuff
 summary stuff.inventory | diff scanned.txt - || fail "a saved scan shouldn't need the folder"
 
@@ -52,7 +66,11 @@ assert [item["type"] for item in root["contents"]["contents"]] == ["folder", "fi
 PYTHON
 
 "$tool" stuff.inventory --image map.ppm --size 200x100 > /dev/null
-[ "$(head -c 15 map.ppm | tr '\n' ' ')" = "P6 200 100 255 " ] || fail "that isn't a picture"
+"$tool" stuff.inventory --image ages.ppm --size 200x100 --color age > /dev/null
+for picture in map.ppm ages.ppm changes.ppm; do
+    [ "$(head -c 15 $picture | tr '\n' ' ')" = "P6 200 100 255 " ] || fail "$picture isn't a picture"
+done
+if cmp -s map.ppm ages.ppm; then fail "ages should have other colors than kinds"; fi
 
 head -c 200 stuff.inventory > damaged.inventory
 refuses "The file is damaged" damaged.inventory
@@ -61,6 +79,8 @@ refuses "Not a directory" map.ppm
 refuses "--threads needs a number" stuff.inventory --threads many
 refuses "--runs needs a number" stuff.inventory --runs 0
 refuses "--size needs a width" stuff.inventory --size big
+refuses "--color needs" stuff.inventory --color red
+refuses "Couldn't open missing" stuff.inventory --compare missing
 refuses "--output needs a value" stuff.inventory --output
 refuses "Couldn't write" stuff.inventory --output missing/file.csv
 refuses "isn't inside" stuff.inventory --image map.ppm --zoom /elsewhere

@@ -48,7 +48,7 @@ import Testing
         let closed = tree.largestFiles(in: .root, limit: 3, metric: .allocated, opensPackages: false)
         #expect(names(closed) == ["clip.mov", "Tool.app", "beach.jpg"])
         let images = tree.largestFiles(in: .root, limit: 9, metric: .allocated, opensPackages: true) {
-            $0.category == .images
+            tree.kind(of: $0).category == .images
         }
         #expect(names(images) == ["beach.jpg", "Été.jpg"])
     }
@@ -72,8 +72,8 @@ import Testing
         for (path, expected) in [
             ("Pictures", true), ("Pictures/beach.jpg", true), ("Pictures/clip.mov", false), ("Tool.app", false),
             ("Café beach/menu.pdf", true), ("Café beach/beach plan.pdf", true),
-        ] { #expect(matches.touches(try tree.id(path)) == expected, "\(path)") }
-        #expect(matches.touches(.root))
+        ] { #expect(matches.touched.contains(try tree.id(path)) == expected, "\(path)") }
+        #expect(matches.touched.contains(.root))
     }
 
     @Test(arguments: ["é", "É", "café", "CAFÉ", "Cafe\u{301}", "été"])

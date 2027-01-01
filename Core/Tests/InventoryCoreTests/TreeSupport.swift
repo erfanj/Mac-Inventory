@@ -4,19 +4,19 @@ import Testing
 
 /// Describes a tree for tests that don't need a real disk.
 indirect enum Item {
-    case file(String, Int64, logical: Int64? = nil)
+    case file(String, Int64, logical: Int64? = nil, modified: UInt32 = 1_700_000_000)
     case folder(String, [Item])
 
     var allocated: Int64 {
         switch self {
-        case .file(_, let size, _): size
+        case .file(_, let size, _, _): size
         case .folder(_, let items): items.reduce(0) { $0 + $1.allocated }
         }
     }
 
     var name: String {
         switch self {
-        case .file(let name, _, _), .folder(let name, _): name
+        case .file(let name, _, _, _), .folder(let name, _): name
         }
     }
 }
@@ -55,11 +55,11 @@ extension FileTree {
             nodes[index].childCount = UInt32(children.count)
             for (child, item) in zip(children, sorted) {
                 switch item {
-                case .file(_, let size, let logical):
+                case .file(_, let size, let logical, let modified):
                     nodes[child].allocated = size
                     nodes[child].logical = logical ?? size
                     nodes[child].fileCount = 1
-                    nodes[child].modified = 1_700_000_000
+                    nodes[child].modified = modified
                 case .folder(_, let items):
                     fill(child, with: items)
                 }
@@ -91,13 +91,21 @@ extension FileTree {
                 let suffix = extensions.randomElement(using: &generator)!
                 let magnitude = Double.random(in: 0...9, using: &generator)
                 let size = Int64.random(in: 0..<10, using: &generator) == 0 ? 0 : Int64(exp10(magnitude))
-                return .file("file \(number)" + (suffix.isEmpty ? "" : ".\(suffix)"), size, logical: size / 2 + 7)
+                // Up to ten years old, seen from `randomNow`. Takes its date from the size, so that other tests stay as
+                // they are.
+                let age = UInt32(truncatingIfNeeded: size &* 7_919) % (10 * 365 * 24 * 60 * 60)
+                return .file(
+                    "file \(number)" + (suffix.isEmpty ? "" : ".\(suffix)"), size, logical: size / 2 + 7,
+                    modified: size % 17 == 3 ? 0 : randomNow - age)
             }
         }
         var all: [Item] = []
         while remaining > 0 { all.append(.folder("top \(all.count)", contents(depth: 0))) }
         return FileTree(all)
     }
+
+    /// The moment when a random tree was scanned.
+    static let randomNow: UInt32 = 1_800_000_000
 
     private static func exp10(_ value: Double) -> Double {
         var result = 1.0

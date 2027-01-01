@@ -21,24 +21,25 @@ public struct CategoryUsage: Sendable, Identifiable, Hashable {
     public var id: FileCategory { category }
 }
 
+/// How much space the files of one age use.
+public struct AgeUsage: Sendable, Identifiable, Hashable {
+    public let age: FileAge
+    public fileprivate(set) var bytes: Int64 = 0
+    public fileprivate(set) var files = 0
+
+    public var id: FileAge { age }
+}
+
 /// The items whose name contains some text.
 public struct SearchMatches: Sendable {
-    fileprivate var bits: ContiguousArray<UInt64>
+    /// Everything that matches, is inside a match, or is a folder with a match inside.
+    public fileprivate(set) var touched: NodeSet
     /// Matching items, not counting what's inside a matching folder. Largest first, at most as many as asked for.
     public fileprivate(set) var items: [NodeID] = []
     /// Number of matching items, including any left out of `items`.
     public fileprivate(set) var count = 0
     /// Total size of the matching items.
     public fileprivate(set) var bytes: Int64 = 0
-
-    /// Whether an item matches, is inside a match, or is a folder with a match inside.
-    public func touches(_ id: NodeID) -> Bool {
-        let word = id.index / 64
-        return word < bits.count && bits[word] & (1 << UInt64(id.index % 64)) != 0
-    }
-
-    fileprivate mutating func insert(_ index: Int) { bits[index / 64] |= 1 << UInt64(index % 64) }
-    fileprivate func has(_ index: Int) -> Bool { bits[index / 64] & (1 << UInt64(index % 64)) != 0 }
 }
 
 extension FileTree {
@@ -78,10 +79,13 @@ extension FileTree {
     }
 
     /// Breaks a folder's contents down by category and kind, largest first.
-    public func usage(in id: NodeID, metric: SizeMetric, opensPackages: Bool) -> [CategoryUsage] {
+    public func usage(
+        in id: NodeID, metric: SizeMetric, opensPackages: Bool, where isIncluded: (NodeID) -> Bool = { _ in true }
+    ) -> [CategoryUsage] {
         var bytes = [Int64](repeating: 0, count: kinds.count)
         var files = [Int](repeating: 0, count: kinds.count)
-        visitFiles(in: id, opensPackages: opensPackages) { _, node in
+        visitFiles(in: id, opensPackages: opensPackages) { index, node in
+            guard isIncluded(NodeID(index)) else { return }
             bytes[Int(node.kind)] += node.size(metric)
             files[Int(node.kind)] += 1
         }
@@ -96,20 +100,38 @@ extension FileTree {
         .sorted { ($0.bytes, $1.category.rawValue) > ($1.bytes, $0.category.rawValue) }
     }
 
+    /// Breaks a folder's contents down by when files were last changed, newest first.
+    ///
+    /// - Parameter now: The moment from which that's seen, in seconds since 1970.
+    public func ages(
+        in id: NodeID, metric: SizeMetric, opensPackages: Bool, at now: UInt32,
+        where isIncluded: (NodeID) -> Bool = { _ in true }
+    ) -> [AgeUsage] {
+        var usage = FileAge.allCases.map { AgeUsage(age: $0) }
+        visitFiles(in: id, opensPackages: opensPackages) { index, node in
+            guard isIncluded(NodeID(index)) else { return }
+            let position = Int(FileAge(modified: node.modified, at: now).rawValue)
+            usage[position].bytes += node.size(metric)
+            usage[position].files += 1
+        }
+        return usage.filter { $0.files > 0 }
+    }
+
     /// The largest files inside a folder, largest first.
     public func largestFiles(
         in id: NodeID, limit: Int, metric: SizeMetric, opensPackages: Bool,
-        where isIncluded: (FileKind) -> Bool = { _ in true }
+        where isIncluded: (NodeID) -> Bool = { _ in true }
     ) -> [NodeID] {
-        let included = kinds.map(isIncluded)
         // Keeps the best candidates with the smallest on top, ready to be replaced.
         var best = Heap<Int>()
         visitFiles(in: id, opensPackages: opensPackages) { index, node in
             let size = node.size(metric)
-            guard size > 0, included[Int(node.kind)] else { return }
+            guard size > 0 else { return }
             if best.count >= limit {
-                guard let smallest = best.topPriority, size > -smallest else { return }
+                guard let smallest = best.topPriority, size > -smallest, isIncluded(NodeID(index)) else { return }
                 _ = best.popLargest()
+            } else if !isIncluded(NodeID(index)) {
+                return
             }
             best.insert(index, priority: -size)
         }
@@ -119,8 +141,11 @@ extension FileTree {
     }
 
     /// Finds items by name. Case doesn't matter.
-    public func search(for text: String, in id: NodeID, limit: Int, metric: SizeMetric) -> SearchMatches {
-        var result = SearchMatches(bits: ContiguousArray(repeating: 0, count: nodes.count / 64 + 1))
+    public func search(
+        for text: String, in id: NodeID, limit: Int, metric: SizeMetric,
+        where isIncluded: (NodeID) -> Bool = { _ in true }
+    ) -> SearchMatches {
+        var result = SearchMatches(touched: NodeSet(room: nodes.count))
         guard !text.isEmpty else { return result }
         // Names are compared as bytes, ignoring case for A to Z only. Other letters need a pattern for each way
         // they're likely to be written, and accented ones can also be stored in two ways.
@@ -136,7 +161,7 @@ extension FileTree {
         let blocks = (nodes.count + blockSize - 1) / blockSize
         nodes.withUnsafeBufferPointer { nodes in
             names.withUnsafeBufferPointer { names in
-                result.bits.withUnsafeMutableBufferPointer { bits in
+                result.touched.bits.withUnsafeMutableBufferPointer { bits in
                     nonisolated(unsafe) let (nodes, names, bits) = (nodes, names, bits)
                     DispatchQueue.concurrentPerform(iterations: blocks) { block in
                         for index in block * blockSize..<min((block + 1) * blockSize, nodes.count) {
@@ -152,24 +177,24 @@ extension FileTree {
         }
 
         // Then walk the folder: everything inside a match is highlighted with it, and so is the way to it.
-        let named = result
-        result.bits = ContiguousArray(repeating: 0, count: named.bits.count)
+        let named = result.touched
+        result.touched = NodeSet(room: nodes.count)
         var best = Heap<Int>()
         var stack: [(index: Int, isInsideMatch: Bool)] = [(id.index, false)]
         while let (folder, isInsideMatch) = stack.popLast() {
             for index in nodes[folder].children {
                 let node = nodes[index]
                 if !node.flags.isDisjoint(with: [.removed, .synthetic]) { continue }
-                let isMatch = named.has(index)
-                if isMatch || isInsideMatch { result.insert(index) }
+                let isMatch = named.has(index) && isIncluded(NodeID(index))
+                if isMatch || isInsideMatch { result.touched.insert(index) }
                 if isMatch && !isInsideMatch {
                     result.count += 1
                     result.bytes += node.size(metric)
                     best.insert(index, priority: -node.size(metric))
                     if best.count > limit { _ = best.popLargest() }
                     var parent = folder
-                    while !result.has(parent) {
-                        result.insert(parent)
+                    while !result.touched.has(parent) {
+                        result.touched.insert(parent)
                         parent = Int(nodes[parent].parent)
                     }
                 }

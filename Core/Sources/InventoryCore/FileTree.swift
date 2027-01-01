@@ -35,6 +35,8 @@ public struct NodeFlags: OptionSet, Sendable, Hashable {
     public static let systemProtected = NodeFlags(rawValue: 1 << 9)
     /// A file with several names (hard links). The other names can also be outside the scanned folder.
     public static let severalNames = NodeFlags(rawValue: 1 << 10)
+    /// A folder that someone didn't want to have scanned. Nobody knows what's in it.
+    public static let leftOut = NodeFlags(rawValue: 1 << 11)
 }
 
 /// Which of a file's two sizes to use.

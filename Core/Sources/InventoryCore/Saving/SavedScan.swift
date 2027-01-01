@@ -138,11 +138,11 @@ extension SavedScan {
     /// Everything that a file may say about an item. Nothing else has a meaning outside of a running app.
     private static let storedFlags: NodeFlags = [
         .directory, .package, .symbolicLink, .unreadable, .cloudOnly, .hardLink, .mountPoint, .systemProtected,
-        .severalNames,
+        .severalNames, .leftOut,
     ]
     /// These only make sense for a file, or for a folder.
     private static let fileFlags: NodeFlags = [.symbolicLink, .hardLink, .severalNames]
-    private static let folderFlags: NodeFlags = [.package, .mountPoint]
+    private static let folderFlags: NodeFlags = [.package, .mountPoint, .leftOut]
 
     // MARK: Writing
 

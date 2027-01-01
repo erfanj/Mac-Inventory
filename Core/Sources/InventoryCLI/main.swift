@@ -36,20 +36,27 @@ func number(_ text: String, for argument: String) -> Int {
 }
 
 let usage = """
-    usage: inventory <folder or saved scan> [--output file] [--threads n] [--runs n]
-                     [--image file.ppm] [--size WIDTHxHEIGHT] [--dark] [--zoom path] [--logical]
+    usage: inventory <folder or saved scan> [--exclude folder] [--compare saved-scan] [--output file]
+                     [--image file.ppm] [--color kind|age] [--size WIDTHxHEIGHT] [--dark] [--zoom path]
+                     [--logical] [--threads n] [--runs n]
 
-    Scans a folder and prints where its space goes. With --runs, repeats the scan and prints timings.
+    Scans a folder and prints where its space goes. With --exclude, leaves out a folder in it. This can be repeated.
+    With --compare, also prints what has changed since an earlier scan.
     With --output, also saves the scan, so that this tool and the app can open it later. If the file's name ends in .csv
     or .json, it's made for other programs instead.
-    With --image, also draws the treemap.
+    With --image, also draws the treemap. Its colors stand for kinds of files, for their age, or for what has changed
+    since the scan to compare with.
+    With --runs, repeats the scan and prints timings.
     """
 
 var path: String?
 var threads: Int?
 var runs = 1
+var excluded: [String] = []
+var earlier: String?
 var output: String?
 var image: String?
+var isColoredByAge = false
 var imageSize = (width: 1600, height: 1000)
 var isDark = false
 var zoom: String?
@@ -61,8 +68,14 @@ while let argument = arguments.next() {
     switch argument {
     case "--threads": threads = number(value(), for: argument)
     case "--runs": runs = number(value(), for: argument)
+    case "--exclude": excluded.append(DiskScanner.canonicalPath(value()))
+    case "--compare": earlier = value()
     case "--output", "-o": output = value()
     case "--image": image = value()
+    case "--color":
+        let name = value()
+        guard ["kind", "age"].contains(name) else { fail("--color needs “kind” or “age”") }
+        isColoredByAge = name == "age"
     case "--size":
         let parts = value().split(separator: "x").compactMap { Int($0) }
         guard parts.count == 2, parts.allSatisfy({ (1...16_384).contains($0) }) else {
@@ -82,17 +95,19 @@ while let argument = arguments.next() {
 }
 guard let path else { fail(usage) }
 
-/// What to show, and how it was obtained.
-func load(_ path: String, threads: Int?) -> (scan: SavedScan, verb: String) {
-    let url = URL(fileURLWithPath: path)
-    if SavedScan.isSavedScan(url) {
-        do { return (try SavedScan(contentsOf: url), "opened") } catch {
-            fail("Couldn't open \(path): \(error.localizedDescription)")
-        }
+func load(saved path: String) -> SavedScan {
+    do { return try SavedScan(contentsOf: URL(fileURLWithPath: path)) } catch {
+        fail("Couldn't open \(path): \(error.localizedDescription)")
     }
+}
+
+/// What to show, and how it was obtained.
+func load(_ path: String, leavingOut excluded: [String], threads: Int?) -> (scan: SavedScan, verb: String) {
+    if SavedScan.isSavedScan(URL(fileURLWithPath: path)) { return (load(saved: path), "opened") }
     do {
-        let result = try DiskScanner(path: path, threadCount: threads).runBlocking()
+        var result = try DiskScanner(path: path, leavingOut: excluded, threadCount: threads).runBlocking()
         let volume = Volume(url: URL(fileURLWithPath: result.tree.rootPath, isDirectory: true))
+        if let space = volume?.space { result.tree.setSpace(space) }
         let details = SavedScan.Details(
             name: volume?.name ?? result.tree.name(of: .root), date: Date(), issues: result.issues, space: volume?.space)
         return (SavedScan(tree: result.tree, details: details), "scanned")
@@ -103,10 +118,10 @@ func load(_ path: String, threads: Int?) -> (scan: SavedScan, verb: String) {
     }
 }
 
-var (loaded, time) = measure { load(path, threads: threads) }
+var (loaded, time) = measure { load(path, leavingOut: excluded, threads: threads) }
 var times = [time]
 for _ in 1..<runs {
-    (loaded, time) = measure { load(path, threads: threads) }
+    (loaded, time) = measure { load(path, leavingOut: excluded, threads: threads) }
     times.append(time)
 }
 let (scan, verb) = loaded
@@ -120,9 +135,41 @@ print("  \(root.fileCount) files in \(tree.folderCount) folders, \(scan.details.
 let sorted = times.sorted()
 print(String(format: "  \(verb) in %.0f ms (fastest of %d: %.0f ms)", sorted[sorted.count / 2], runs, sorted[0]))
 
+if !excluded.isEmpty {
+    let count = tree.nodes.count { $0.flags.contains(.leftOut) }
+    print("  \(count) \(count == 1 ? "folder" : "folders") left out")
+}
+
 for category in tree.usage(in: .root, metric: options.metric, opensPackages: true) where category.bytes > 0 {
     let kinds = category.kinds.prefix(3).map(\.kind.name).joined(separator: ", ")
     print("  \(formatted(category.bytes))\t\(category.category.title) (\(category.files) files: \(kinds))")
+}
+
+func withSign(_ bytes: Int64) -> String { (bytes > 0 ? "+" : "") + formatted(bytes) }
+
+var comparison: TreeComparison?
+if let earlier {
+    let old = load(saved: earlier)
+    let (result, time) = measure { TreeComparison(of: tree, with: old.tree) }
+    guard let result else { fail("\(earlier) is a scan of \(old.tree.rootPath), which has nothing to do with this one") }
+    comparison = result
+    let summary = result.summary(of: tree, in: .root, metric: options.metric, opensPackages: true, limit: 15)
+    print("compared with the scan from \(old.details.date.formatted(date: .abbreviated, time: .shortened))")
+    print(String(format: "  \(withSign(summary.difference)) (compared in %.0f ms)", time))
+    for total in summary.totals {
+        let isDifferent = total.change != .same && total.change != .unknown
+        let bytes = isDifferent ? withSign(total.bytes) : formatted(total.bytes)
+        print("  \(bytes)\t\(total.change.title) (\(total.files) files)")
+    }
+    if let bytes = summary.otherSpace { print("  \(withSign(bytes))\tSystem and hidden space") }
+    for item in summary.items {
+        let path =
+            switch item.id {
+            case .current(let id): tree.path(of: id)
+            case .earlier(let id): old.tree.path(of: id)
+            }
+        print("  \(withSign(item.difference))\t\(item.change.title): \(path)")
+    }
 }
 
 if let output {
@@ -150,7 +197,12 @@ if let image {
     let (layout, layoutTime) = measure {
         TreemapLayout(tree: tree, root: shown, width: imageSize.width, height: imageSize.height, options: options)
     }
-    let (picture, drawTime) = measure { TreemapImage(layout: layout, tree: tree, dark: isDark) }
+    let coloring =
+        comparison.map(TreemapColoring.change) ?? (isColoredByAge ? .age(at: scan.details.date.treeSeconds) : .kind)
+    let (picture, drawTime) = measure {
+        let colors = TreemapColors(coloring, for: layout, of: tree, metric: options.metric, dark: isDark)
+        return TreemapImage(layout: layout, colors: colors, dark: isDark)
+    }
     print(String(format: "  %d cells laid out in %.1f ms, drawn in %.1f ms", layout.cells.count, layoutTime, drawTime))
     var file = Data("P6\n\(picture.width) \(picture.height)\n255\n".utf8)
     file.reserveCapacity(picture.width * picture.height * 3 + 32)

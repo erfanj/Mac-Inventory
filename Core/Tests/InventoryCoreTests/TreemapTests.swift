@@ -82,9 +82,9 @@ import Testing
         let position = try #require(layout.cells.firstIndex { $0.role == .remainder })
         #expect(layout.cells.count == 3)
         #expect(layout.cells[position].node == .root)
-        let rest = layout.remainder(at: position, in: tree, metric: .allocated)
-        #expect(rest.items == 500)
-        #expect(rest.bytes == 10_000)
+        let rest = layout.smallItems(at: position, in: tree)
+        #expect(rest.count == 500)
+        #expect(rest.allSatisfy { tree[$0].allocated == 20 })
     }
 
     @Test func findingCellsAtPoints() {
@@ -181,7 +181,8 @@ import Testing
         let tree = FileTree([.folder("a", [.file("x.mov", 1_000)]), .folder("b", [.file("y.jpg", 1_000)])])
         for dark in [false, true] {
             let layout = TreemapLayout(tree: tree, root: .root, width: 400, height: 200, options: options(gap: 4, title: 20))
-            let image = TreemapImage(layout: layout, tree: tree, dark: dark)
+            let colors = TreemapColors(.kind, for: layout, of: tree, metric: .allocated, dark: dark)
+            let image = TreemapImage(layout: layout, colors: colors, dark: dark)
             #expect(image.pixels.count == 400 * 200 * 4)
             func pixel(_ x: Int, _ y: Int) -> [Int] { (0..<3).map { Int(image.pixels[(y * 400 + x) * 4 + $0]) } }
             func bytes(_ color: SRGBColor) -> [Int] { [color.red, color.green, color.blue].map { Int($0 * 255 + 0.5) } }

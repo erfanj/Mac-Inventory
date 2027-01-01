@@ -30,13 +30,19 @@ struct RendererTests {
         return TreemapLayout(tree: tree, root: root, width: size.width, height: size.height, options: options)
     }
 
+    private func colors(_ coloring: TreemapColoring, for layout: TreemapLayout, dark: Bool) -> TreemapColors {
+        TreemapColors(coloring, for: layout, of: tree, metric: .allocated, dark: dark)
+    }
+
     /// Lets the GPU draw one frame of a transition. Returns blue, green, red and alpha of each pixel.
     private func draw(
-        from old: TreemapLayout, to new: TreemapLayout, progress: Float, dark: Bool = false
+        from old: TreemapLayout, _ oldColoring: TreemapColoring = .kind, to new: TreemapLayout,
+        _ newColoring: TreemapColoring = .kind, progress: Float, dark: Bool = false
     ) throws -> [UInt8] {
         let scene = renderer.makeScene(
-            TreemapTransition(from: old, to: new), from: .init(layout: old, kinds: tree.kinds),
-            to: .init(layout: new, kinds: tree.kinds), dark: dark)
+            TreemapTransition(from: old, to: new),
+            from: .init(layout: old, colors: colors(oldColoring, for: old, dark: dark)),
+            to: .init(layout: new, colors: colors(newColoring, for: new, dark: dark)), dark: dark)
         let texture = try #require(buffers.next(width: size.width, height: size.height))
         renderer.draw(scene, progress: progress, scale: 2, into: texture)
         var pixels = [UInt8](repeating: 0, count: size.width * size.height * 4)
@@ -47,10 +53,10 @@ struct RendererTests {
 
     /// Checks a picture against one that the CPU has drawn.
     private func expect(
-        _ gpu: [UInt8], toShow layout: TreemapLayout, dark: Bool = false,
+        _ gpu: [UInt8], toShow layout: TreemapLayout, _ coloring: TreemapColoring = .kind, dark: Bool = false,
         sourceLocation: SourceLocation = #_sourceLocation
     ) {
-        let cpu = TreemapImage(layout: layout, tree: tree, dark: dark).pixels
+        let cpu = TreemapImage(layout: layout, colors: colors(coloring, for: layout, dark: dark), dark: dark).pixels
         let count = stride(from: 0, to: cpu.count, by: 4).count { offset in
             (0..<3).contains { abs(Int(gpu[offset + $0]) - Int(cpu[offset + 2 - $0])) > 3 }
         }
@@ -71,6 +77,22 @@ struct RendererTests {
     func matchesTheReferenceImage(dark: Bool) throws {
         let layout = layout(of: .root)
         expect(try draw(from: layout, to: layout, progress: 1, dark: dark), toShow: layout, dark: dark)
+    }
+
+    /// Colours can get another meaning while every tile stays where it is.
+    @Test(arguments: [false, true])
+    func colorsChange(dark: Bool) throws {
+        let layout = layout(of: .root)
+        let comparison = try #require(TreeComparison(of: tree, with: FileTree.random(seed: 32)))
+        let colorings = [TreemapColoring.kind, .age(at: FileTree.randomNow), .change(comparison), .kind]
+        for (old, new) in zip(colorings, colorings.dropFirst()) {
+            let start = try draw(from: layout, old, to: layout, new, progress: 0, dark: dark)
+            expect(start, toShow: layout, old, dark: dark)
+            let end = try draw(from: layout, old, to: layout, new, progress: 1, dark: dark)
+            expect(end, toShow: layout, new, dark: dark)
+            let changed = zip(start, end).count { abs(Int($0.0) - Int($0.1)) > 3 }
+            #expect(changed > 100_000)
+        }
     }
 
     @Test func transitionsStartAndEndWithTheRightPicture() throws {

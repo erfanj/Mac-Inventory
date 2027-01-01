@@ -46,6 +46,7 @@ public final class DiskScanner: Sendable {
     public let rootPath: String
 
     private let volume: ScannedVolume
+    private let leftOut: LeftOutFolders
     private let threadPlan: ThreadPlan
     private let threadCount = Atomic<Int>(0)
     private let wantedThreadCount: Atomic<Int>
@@ -63,17 +64,21 @@ public final class DiskScanner: Sendable {
 
     /// Looks up the folder on the disk, which can take a while.
     ///
-    /// - Parameter threadCount: Pass nil for as many as it takes to be fast.
-    public convenience init(path: String, threadCount: Int? = nil) {
-        self.init(path: path, threadPlan: threadCount.map(ThreadPlan.fixed) ?? .automatic())
+    /// - Parameters:
+    ///   - leavingOut: Folders to list without looking into them, as paths that `canonicalPath` has returned. They aren't
+    ///     looked up here, because one of them may be on a server that doesn't answer.
+    ///   - threadCount: Pass nil for as many as it takes to be fast.
+    public convenience init(path: String, leavingOut: [String] = [], threadCount: Int? = nil) {
+        self.init(path: path, leavingOut: leavingOut, threadPlan: threadCount.map(ThreadPlan.fixed) ?? .automatic())
     }
 
     /// - Parameter alwaysReadsPortably: This is slower. It's here to check the fast reader against.
-    init(path: String, threadPlan: ThreadPlan, alwaysReadsPortably: Bool = false) {
+    init(path: String, leavingOut: [String] = [], threadPlan: ThreadPlan, alwaysReadsPortably: Bool = false) {
         self.alwaysReadsPortably = alwaysReadsPortably
         self.threadPlan = threadPlan
         wantedThreadCount = Atomic(threadPlan.start)
         rootPath = Self.canonicalPath(path)
+        leftOut = LeftOutFolders(leavingOut, in: rootPath)
         volume = ScannedVolume(containing: rootPath)
         var info = stat()
         live = LiveTree(rootPath: rootPath, fileID: stat(rootPath, &info) == 0 ? UInt64(info.st_ino) : 0)
@@ -134,7 +139,7 @@ public final class DiskScanner: Sendable {
         guard root >= 0 else { throw ScanError.cannotOpen(path: rootPath, errorNumber: errno) }
         close(root)
 
-        let queue = WorkQueue(first: WorkItem(directory: 0, parent: nil))
+        let queue = WorkQueue(first: WorkItem(directory: 0, leftOut: leftOut.start))
         let threads = DispatchGroup()
         startThreads(in: threads, for: queue)
         var meter = LoadMeter()
@@ -253,6 +258,7 @@ public final class DiskScanner: Sendable {
         }
         let parentHandle = listing.directoryCount > 0 && DirectoryHandle.hasBudget ? handle : nil
         var directory = firstDirectory
+        var pendingCount = 0
         for (offset, var entry) in listing.entries.enumerated() {
             entry.parent = UInt32(folderEntry)
             entry.nameOffset += UInt32(firstName)
@@ -260,9 +266,15 @@ public final class DiskScanner: Sendable {
                 entry.directory = UInt32(directory)
                 (live.directories.base + directory).initialize(
                     to: LiveTree.Directory(entry: UInt32(firstEntry + offset), parent: UInt32(item.directory)))
-                // A folder that lives in iCloud can't be listed without downloading it.
-                if !entry.flags.contains(.cloudOnly) {
-                    pending.append(WorkItem(directory: directory, parent: parentHandle))
+                let special = item.leftOut.flatMap { folder in
+                    let name = live.names.base + Int(entry.nameOffset)
+                    return leftOut.find(UnsafeBufferPointer(start: name, count: Int(entry.nameLength)), in: folder)
+                }
+                if special?.isLeftOut == true {
+                    entry.flags.insert(.leftOut)
+                } else if !entry.flags.contains(.cloudOnly) {  // Those can't be listed without downloading them.
+                    pending.append(WorkItem(directory: directory, parent: parentHandle, leftOut: special?.position))
+                    pendingCount += 1
                 }
                 directory += 1
             }
@@ -273,9 +285,7 @@ public final class DiskScanner: Sendable {
         live.directories.base[item.directory].children.store(packed, ordering: .releasing)
         live.addToTotals(
             of: item.directory, allocated: listing.allocated, logical: listing.logical, files: listing.fileCount)
-        return listing.entries.reduce(0) { count, entry in
-            entry.flags.contains(.directory) && entry.flags.isDisjoint(with: [.mountPoint, .cloudOnly]) ? count + 1 : count
-        }
+        return pendingCount
     }
 
     private func openDirectory(_ item: WorkItem, entry: Int) -> Int32 {
@@ -291,7 +301,8 @@ public final class DiskScanner: Sendable {
     }
 
     /// Resolves symbolic links, so that the tree's paths are the real ones.
-    private static func canonicalPath(_ path: String) -> String {
+    /// The path without symbolic links. If nothing is there, that's the path itself.
+    public static func canonicalPath(_ path: String) -> String {
         guard let resolved = realpath(path, nil) else { return path }
         defer { free(resolved) }
         return String(cString: resolved)

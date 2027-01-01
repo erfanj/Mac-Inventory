@@ -56,6 +56,59 @@ import Glibc
     }
 
     /// A file can have any length without using space for it. Together, these would have more than fits into a number.
+    @Test func foldersCanBeLeftOut() throws {
+        let folder = try TemporaryFolder()
+        try folder.makeFile("VMs/disk.img", bytes: 50_000)
+        try folder.makeFile("Work/VMs/disk.img", bytes: 40_000)
+        try folder.makeFile("Work/Cafe\u{301}/menu", bytes: 30_000)
+        try folder.makeFile("Work/notes", bytes: 20_000)
+        let whole = try DiskScanner(path: folder.path).runBlocking().tree
+        let root = DiskScanner.canonicalPath(folder.path)
+        let leftOut = ["VMs", "Work/Caf\u{E9}", "missing", "Work/notes"].map { "\(root)/\($0)" } + ["/", root, "nothing"]
+        for isPortable in [false, true] {
+            let scanner = DiskScanner(
+                path: folder.path, leavingOut: leftOut, threadPlan: .fixed(3), alwaysReadsPortably: isPortable)
+            let result = try scanner.runBlocking()
+            let tree = result.tree
+            tree.checkInvariants()
+            #expect(result.issues.isEmpty)
+            #expect(tree[.root].logical == 60_000, "Only folders can be left out")
+            for (path, isLeftOut) in [("VMs", true), ("Work/Cafe\u{301}", true), ("Work/VMs", false), ("Work", false)] {
+                let node = tree[try tree.id(path)]
+                #expect(node.flags.contains(.leftOut) == isLeftOut)
+                #expect((node.logical == 0) == isLeftOut)
+                #expect(tree.children(of: try tree.id(path)).isEmpty == isLeftOut)
+            }
+        }
+        // Who scans such a folder wants to see what's in it.
+        for path in ["VMs", "Work/VMs"] {
+            let tree = try DiskScanner(path: folder.absolute(path), leavingOut: leftOut).runBlocking().tree
+            #expect(tree[.root].logical == whole[try whole.id(path)].logical)
+        }
+        var tree = try DiskScanner(path: folder.path, leavingOut: leftOut).runBlocking().tree
+        let again = try DiskScanner(path: folder.absolute("VMs"), leavingOut: leftOut).runBlocking().tree
+        tree.replaceContents(of: try tree.id("VMs"), with: again)
+        #expect(!tree[try tree.id("VMs")].flags.contains(.leftOut))
+        #expect(tree[.root].logical == 110_000)
+    }
+
+    @Test func leavingOutEverythingOfADisk() {
+        let folders = LeftOutFolders(["/Users/anna/VMs", "/Users/anna", "/opt", "/"], in: "/")
+        func find(_ name: String, in folder: Int?) -> (position: Int, isLeftOut: Bool)? {
+            guard let folder else { return nil }
+            return Array(name.utf8).withUnsafeBufferPointer { folders.find($0, in: folder) }
+        }
+        let users = find("Users", in: folders.start)
+        #expect(users?.isLeftOut == false)
+        #expect(find("anna", in: users?.position)?.isLeftOut == true)
+        #expect(find("opt", in: folders.start)?.isLeftOut == true)
+        #expect(find("opt", in: users?.position) == nil)
+        #expect(LeftOutFolders(["/Users/anna"], in: "/Users/ben").start == nil)
+        #expect(LeftOutFolders(["/Users/anna"], in: "/Users/anna").start == nil)
+        #expect(LeftOutFolders(["/Users/anna"], in: "/Users/anna/Movies").start == nil)
+        #expect(LeftOutFolders([], in: "/").start == nil)
+    }
+
     @Test func filesThatClaimToBeHuge() throws {
         #if os(Linux)
         // The usual place only allows 16 TB.

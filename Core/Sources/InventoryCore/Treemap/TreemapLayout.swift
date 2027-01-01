@@ -55,7 +55,7 @@ public struct TreemapCell: Sendable {
     /// Folders are drawn this much smaller than `rect` on each side, to separate them from each other.
     public var inset: Float = 0
     public var cornerRadius: Float = 0
-    /// The kind that decides the colour.
+    /// The kind that decides the colour, if colours stand for kinds.
     public var tint: UInt16
     /// How many folders lie between this cell and the displayed folder.
     public var depth: UInt8
@@ -152,26 +152,19 @@ public struct TreemapLayout: Sendable {
         return found
     }
 
-    /// How many items a remainder stands for, and their total size.
-    public func remainder(at position: Int, in tree: FileTree, metric: SizeMetric) -> (items: Int, bytes: Int64) {
+    /// The items that a remainder stands for. That's everything in its folder that has no tile of its own.
+    public func smallItems(at position: Int, in tree: FileTree) -> [NodeID] {
         let folder = cells[position].nodeIndex
         var parent = position
         while parent > 0, cells[parent].role != .folder || cells[parent].nodeIndex != folder { parent -= 1 }
-        var result = (items: 0, bytes: Int64(0))
-        for child in tree.children(of: NodeID(Int(folder))) where !tree[child].flags.contains(.synthetic) {
-            result.items += 1
-            result.bytes += tree[child].size(metric)
-        }
+        let children = tree.nodes[Int(folder)].children
+        var isLeftOver = children.map { tree.nodes[$0].flags.isDisjoint(with: [.removed, .synthetic]) }
         var index = parent + 1
         while index < Int(cells[parent].end) {
-            let cell = cells[index]
-            if cell.role != .remainder, !tree[cell.node].flags.contains(.synthetic) {
-                result.items -= 1
-                result.bytes -= tree[cell.node].size(metric)
-            }
-            index = Int(cell.end)
+            if cells[index].role != .remainder { isLeftOver[Int(cells[index].nodeIndex) - children.lowerBound] = false }
+            index = Int(cells[index].end)
         }
-        return result
+        return children.filter { isLeftOver[$0 - children.lowerBound] }.map { NodeID($0) }
     }
 
     /// The cell that shows an item, or the smallest visible folder around it if the item is too small to see.

@@ -51,6 +51,8 @@ struct WorkItem {
     var directory: Int
     /// The containing folder, if it's being kept open.
     var parent: DirectoryHandle?
+    /// Its position in `LeftOutFolders`, if something in it is left out.
+    var leftOut: Int?
 }
 
 /// Balances work between threads.

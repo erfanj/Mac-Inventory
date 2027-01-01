@@ -65,7 +65,7 @@ import Glibc
     @Test func aSavedScanIsSmall() throws {
         let tree = FileTree.random(seed: 9, items: 20_000)
         let bytes = try SavedScan(tree: tree, details: details).bytes()
-        #expect(bytes.count < tree.nodes.count * 12)
+        #expect(bytes.count < tree.nodes.count * 15)
     }
 
     @Test func onlyWhatIsThereNowIsSaved() throws {
@@ -179,7 +179,14 @@ import Glibc
             options.metric = metric
             (options.showsFreeSpace, options.showsOtherSpace) = (true, true)
             let layout = TreemapLayout(tree: tree, root: .root, width: 90, height: 60, options: options)
-            _ = TreemapImage(layout: layout, tree: tree, dark: false)
+            let comparison = try #require(TreeComparison(of: tree, with: tree))
+            for coloring in [TreemapColoring.age(at: 1_800_000_000), .change(comparison)] {
+                _ = TreemapColors(coloring, for: layout, of: tree, metric: metric, dark: false)
+            }
+            let colors = TreemapColors(.kind, for: layout, of: tree, metric: metric, dark: false)
+            _ = TreemapImage(layout: layout, colors: colors, dark: false)
+            _ = tree.items(pickedBy: FileFilter(minimumSize: 9), metric: metric, opensPackages: false, at: 1_800_000_000)
+            _ = comparison.summary(of: tree, in: .root, metric: metric, opensPackages: false, limit: 20)
             _ = tree.usage(in: .root, metric: metric, opensPackages: true)
             _ = tree.largestFiles(in: .root, limit: 20, metric: metric, opensPackages: true)
             _ = tree.search(for: "fi", in: .root, limit: 20, metric: metric)

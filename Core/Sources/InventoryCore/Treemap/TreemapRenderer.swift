@@ -20,16 +20,16 @@ public final class TreemapRenderer {
         fileprivate let shading: TreemapShading
     }
 
-    /// A layout with what's needed to colour it.
+    /// A layout with its colours.
     public struct Picture {
         public var layout: TreemapLayout
-        public var kinds: [FileKind]
+        public var colors: TreemapColors
         /// For each cell, 1 if it's shown normally and 0 if it's dimmed. Empty if none are dimmed.
         public var emphasis: [Float]
 
-        public init(layout: TreemapLayout, kinds: [FileKind], emphasis: [Float] = []) {
+        public init(layout: TreemapLayout, colors: TreemapColors, emphasis: [Float] = []) {
             self.layout = layout
-            self.kinds = kinds
+            self.colors = colors
             self.emphasis = emphasis
         }
     }
@@ -61,13 +61,15 @@ public final class TreemapRenderer {
 
     public func makeScene(_ transition: TreemapTransition, from old: Picture, to new: Picture, dark: Bool) -> Scene {
         let shading = TreemapShading.standard(dark: dark)
-        let categoryColors = FileCategory.allCases.map { TreemapImage.linear($0.color(dark: dark)) }
+        let (oldPalette, newPalette) = (
+            old.colors.palette.map(TreemapImage.linear), new.colors.palette.map(TreemapImage.linear)
+        )
 
-        func look(_ index: Int, in picture: Picture) -> Look? {
+        func look(_ index: Int, in picture: Picture, _ palette: [SIMD3<Float>]) -> Look? {
             let cell = picture.layout.cells[index]
             guard let appearance = shading.appearance(of: cell) else { return nil }
             if appearance.style == .cushion {
-                let color = categoryColors[Int(picture.kinds[Int(cell.tint)].category.rawValue)]
+                let color = palette[Int(picture.colors.positions[index])]
                 let emphasis = picture.emphasis.isEmpty ? 1 : picture.emphasis[index]
                 return Look(style: .cushion, color: SIMD4(color, 0), inset: 0, emphasis: emphasis)
             }
@@ -76,8 +78,8 @@ public final class TreemapRenderer {
         }
 
         func instance(_ tile: TreemapTransition.Tile) -> Instance? {
-            let after = look(tile.cell, in: tile.change == .leaves ? old : new)
-            let before = tile.oldCell.map { look($0, in: old) } ?? after
+            let after = tile.change == .leaves ? look(tile.cell, in: old, oldPalette) : look(tile.cell, in: new, newPalette)
+            let before = tile.oldCell.map { look($0, in: old, oldPalette) } ?? after
             // A folder may only be visible on one side, because its depth changes when zooming.
             guard let start = before ?? after, let end = after ?? before else { return nil }
             return Instance(

@@ -159,13 +159,14 @@ public enum ScanExport {
 
     /// What someone has to know to make sense of the size.
     private enum Note: String {
-        case countedElsewhere, severalNames, unreadable, inTheCloud, anotherDisk
+        case countedElsewhere, severalNames, unreadable, leftOut, inTheCloud, anotherDisk
 
         var title: String {
             switch self {
             case .countedElsewhere: "Another name of a file that’s counted elsewhere."
             case .severalNames: "Has more than one name."
             case .unreadable: "Couldn’t be read."
+            case .leftOut: "Left out of the scan."
             case .inTheCloud: "In the cloud."
             case .anotherDisk: "Another disk."
             }
@@ -175,7 +176,7 @@ public enum ScanExport {
     private static func notes(about node: FileTree.Node) -> [Note] {
         let notes: [(NodeFlags, Note)] = [
             (.hardLink, .countedElsewhere), (.severalNames, .severalNames), (.unreadable, .unreadable),
-            (.cloudOnly, .inTheCloud), (.mountPoint, .anotherDisk),
+            (.leftOut, .leftOut), (.cloudOnly, .inTheCloud), (.mountPoint, .anotherDisk),
         ]
         let all = notes.filter { node.flags.contains($0.0) }.map(\.1)
         return all.contains(.countedElsewhere) ? all.filter { $0 != .severalNames } : all

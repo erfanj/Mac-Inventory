@@ -8,10 +8,10 @@ public struct TreemapImage: Sendable {
     /// Red, green, blue and alpha for each pixel, row by row from the top, in sRGB.
     public private(set) var pixels: [UInt8]
 
-    public init(layout: TreemapLayout, tree: FileTree, dark: Bool, shading: TreemapShading? = nil) {
+    public init(layout: TreemapLayout, colors: TreemapColors, dark: Bool, shading: TreemapShading? = nil) {
         let (width, height) = (layout.width, layout.height)
         let shading = shading ?? .standard(dark: dark)
-        let colors = tree.kinds.map { Self.linear($0.category.color(dark: dark)) }
+        let palette = colors.palette.map(Self.linear)
         let encode = Self.encodingTable
 
         var pixels = [UInt8](repeating: 255, count: width * height * 4)
@@ -32,7 +32,7 @@ public struct TreemapImage: Sendable {
                 }
             }
             fill(TreemapRect(minX: 0, minY: 0, maxX: Float(width), maxY: Float(height)), shading.background)
-            for cell in layout.cells {
+            for (index, cell) in layout.cells.enumerated() {
                 guard let appearance = shading.appearance(of: cell) else { continue }
                 var rect = cell.rect
                 if appearance.style != .cushion {
@@ -40,7 +40,7 @@ public struct TreemapImage: Sendable {
                     fill(rect, appearance.color, radius: cell.cornerRadius, isStriped: appearance.style == .striped)
                     continue
                 }
-                let color = colors[Int(cell.tint)]
+                let color = palette[Int(colors.positions[index])]
                 let stepX = (cell.slopes[1] - cell.slopes[0]) / rect.width
                 let stepY = (cell.slopes[3] - cell.slopes[2]) / rect.height
                 for y in Int(rect.minY)..<Int(rect.maxY) {
