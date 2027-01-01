@@ -8,7 +8,7 @@ import Synchronization
 ///
 ///     "Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test monkey --seconds 60
 ///
-/// The tests are `lists`, `monkey`, `disk` and `pictures`. `Scripts/self-test.sh` runs all of them.
+/// The tests are `lists`, `monkey`, `disk`, `pictures` and `start`. `Scripts/self-test.sh` runs most of them.
 @MainActor
 struct SelfTest {
     let browser: Browser
@@ -39,6 +39,7 @@ struct SelfTest {
             case "monkey": try await testEverything()
             case "disk": try await testWholeDisk()
             case "pictures": try await takePictures()
+            case "start": try await testStart()
             case let name: throw Failure("There’s no test called “\(name ?? "")”.")
             }
             try? FileManager.default.removeItem(at: folder)
@@ -83,6 +84,27 @@ struct SelfTest {
             with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
         if let event { NSApp.postEvent(event, atStart: false) }
+    }
+
+    // MARK: Disks
+
+    /// A server that doesn't answer any more shouldn't keep people from looking at their other disks. This needs one.
+    private func testStart() async throws {
+        let volumes = Inquiry { (place: URL) in Volume(url: place) }
+        let places = Volume.visibleMountPoints()
+        volumes.ask(about: places)
+        try await Self.wait("the startup disk", for: .seconds(5)) { volumes.answers.contains(where: \.isStartupVolume) }
+        try await Task.sleep(for: .seconds(2))
+        print("  \(places.count) disks, \(volumes.answers.count) of them answer")
+        for _ in 0..<50 {
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Watchdog.note("scan the startup disk")
+        browser.open(URL(filePath: "/"))
+        try await Self.wait("the scan", for: .seconds(300)) { browser.canSave && !browser.isScanning }
+        try await Self.wait("the numbers") { browser.legend != nil && !browser.largestFiles.isEmpty }
+        print("  \(browser.tree?.nodes.count ?? 0) items in \(browser.scanDuration ?? .zero)")
     }
 
     // MARK: Random use

@@ -63,7 +63,7 @@ jobs:
   app:
     name: Build and test the app
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' && inputs.tests != 'self-test' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' && inputs.tests != 'self-test' && inputs.tests != 'experiment' }}
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -132,7 +132,7 @@ jobs:
   # every macOS. It has its own identifier, and isn't published.
   self-test-app:
     name: Build the app that tests itself
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || inputs.tests == 'self-test') }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || inputs.tests == 'self-test' || inputs.tests == 'experiment') }}
     needs: version
     runs-on: xcode-27
     timeout-minutes: 15
@@ -151,7 +151,7 @@ jobs:
 
   self-test:
     name: Let the app test itself (${{ matrix.system }})
-    if: ${{ !cancelled() && needs.self-test-app.result == 'success' }}
+    if: ${{ inputs.tests != 'experiment' && !cancelled() && needs.self-test-app.result == 'success' }}
     needs: self-test-app
     strategy:
       fail-fast: false
@@ -180,6 +180,34 @@ jobs:
               -AppleShowScrollBars Always -ApplePersistenceIgnoreState YES > "build/results/lazy $seed.txt" 2>&1 || true
             grep -E '^(passed|failed)' "build/results/lazy $seed.txt" || true
           done
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Self-test (${{ matrix.system }})
+          path: build/results
+
+  experiment:
+    name: TEMPORARY find out how macOS behaves (${{ matrix.system }})
+    if: ${{ inputs.tests == 'experiment' && !cancelled() && needs.self-test-app.result == 'success' }}
+    needs: self-test-app
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: App that tests itself
+          path: build
+      - run: |
+          ditto -x -k build/app.zip build
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          swift build --package-path Core -c release --product inventory 2>&1 | tail -3
+          mkdir -p build/results
+          Scripts/experiment/run.sh build/results > build/results/log.txt 2>&1
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
