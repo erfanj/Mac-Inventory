@@ -97,14 +97,27 @@ for name in $names; do try $name > "/tmp/update-test-$name.txt" 2>&1 & tries+=($
 for job in "${tries[@]}"; do wait "$job" || failed=1; done
 for name in $names; do echo; cat "/tmp/update-test-$name.txt"; done
 
-echo; echo "== The same version, downloaded with a browser"
+# The same version as a new download. Opening it waits for an answer to the warning, so that happens in the background.
 id=io.github.erfanj.MacInventoryUpdates.certificate
-ditto "/Applications/Updates certificate.app" "/Applications/Downloaded.app"
 app=/Applications/Downloaded.app
+opens() {
+    rm -f "/tmp/probe-$id"
+    open "$app" & opening=$!
+    for _ in $(seq 15); do [ -f "/tmp/probe-$id" ] && break; sleep 1; done
+    [ -f "/tmp/probe-$id" ] && echo yes || echo no
+    screencapture -x "$1"
+    kill $opening 2> /dev/null
+}
+curl -sSf -o /tmp/download.dmg http://localhost:8123/certificate/update.dmg
+hdiutil attach -quiet -nobrowse -mountpoint /tmp/download /tmp/download.dmg
+ditto "/tmp/download/Updates certificate.app" "$app"
+hdiutil detach -quiet /tmp/download
+echo; echo "== Installed with a command in Terminal"
+check "opens without Open Anyway" yes "$(opens /tmp/update-test-terminal.png)"
+quit
+echo; echo "== Downloaded with a browser"
 xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$app"
-spctl --assess --type execute -vv "$app"
-echo "start: $(start)"
-screencapture -x /tmp/update-test-gatekeeper.png
+check "opens without Open Anyway" no "$(opens /tmp/update-test-browser.png)"
 
 echo; cat /tmp/server.log
 log show --last 15m --style compact --predicate 'process == "Autoupdate" OR (subsystem == "org.sparkle-project.Sparkle") OR (process == "tccd" AND eventMessage CONTAINS "MacInventoryUpdates" AND eventMessage CONTAINS[c] "req")' > /tmp/update-test.log || true

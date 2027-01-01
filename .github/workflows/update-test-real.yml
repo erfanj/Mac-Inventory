@@ -1,0 +1,26 @@
+# Temporary: tries exactly the files that are meant for a real Mac.
+name: Update test, real files
+on:
+  push:
+    branches: [claude/vigilant-euler-nf7n55]
+    paths: ["update-test/**", Scripts/update-test/run-real.sh]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - run: Scripts/update-test/run-real.sh
+        env:
+          ADDRESS: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/update-test
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: real-${{ matrix.system }}
+          path: /tmp/update-test*
