@@ -4,16 +4,16 @@ import AppKit
 /// folders that they want to scan from Finder's menu. Each of them gets a window of its own.
 @MainActor
 final class FinderService: NSObject, NSApplicationDelegate {
-    /// What still needs a window. SwiftUI is looking for one for the first of them.
+    /// What still needs a window.
     private static var waiting: [URL] = []
-    /// Ends that, so that the next one gets its turn.
-    private static var search: Task<Void, Never>?
-    /// How many times SwiftUI has come up with a window that isn't free.
+    /// Goes on with the next one. Nil if there's nothing left to do.
+    private static var nextStep: Task<Void, Never>?
+    /// How many times in a row SwiftUI has come up with a window that isn't free.
     private static var wrongWindows = 0
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // If several things are opened at once, SwiftUI only passes on the first one. Should it do all of this in another way
-        // one day, it has to do it alone.
+        // If several things are opened at once, SwiftUI only passes on the first one. Should it do all of this in another
+        // way one day, it has to do it alone.
         guard NSApp.delegate?.responds(to: #selector(NSApplicationDelegate.application(_:open:))) == true else { return }
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(openPlaces), forEventClass: AEEventClass(kCoreEventClass),
@@ -58,39 +58,35 @@ final class FinderService: NSObject, NSApplicationDelegate {
 
     private static func open(_ places: [URL]) {
         waiting += places
-        if search == nil { findWindow() }
+        if nextStep == nil { findWindow() }
     }
 
-    /// Lets SwiftUI find a window for the first place. It can only do that for one at a time. If it got the next one while
+    /// Lets SwiftUI find a window for the next place. It can only do that for one at a time. If it got another one while
     /// it's still making a window, that window would get both, and only show the last one.
     private static func findWindow() {
-        search = nil
-        guard let place = waiting.first else { return }
-        search = Task {
-            // If there's no window by then, there won't be one.
-            try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled else { return }
-            waiting.removeFirst()
-            findWindow()
-        }
+        nextStep = nil
+        guard !waiting.isEmpty else { return }
+        let place = waiting.removeFirst()
+        // If it has no window by then, the others shouldn't have to wait any longer.
+        findNextWindow(after: .seconds(10))
         NSApp.delegate?.application?(NSApp, open: [place])
+    }
+
+    private static func findNextWindow(after time: Duration) {
+        nextStep?.cancel()
+        nextStep = Task {
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled { findWindow() }
+        }
     }
 
     /// Opens a place in the window that SwiftUI has found for it.
     static func open(_ place: URL, in browser: Browser) {
-        search?.cancel()
-        // It can be one that has just got something else. A moment later, SwiftUI knows that and finds another one.
+        // It can be one that has just got something else. Then the place has to wait for another one.
         let isRight = browser.isFree || wrongWindows == 100
         wrongWindows = isRight ? 0 : wrongWindows + 1
-        if isRight {
-            waiting = Array(waiting.dropFirst())
-            browser.open(anyOf: [place])
-        } else if waiting.isEmpty {
-            waiting = [place]
-        }
-        search = Task {
-            try? await Task.sleep(for: .milliseconds(50))
-            findWindow()
-        }
+        if isRight { browser.open(anyOf: [place]) } else { waiting.insert(place, at: 0) }
+        // By then, SwiftUI knows that this window isn't free any more.
+        findNextWindow(after: .milliseconds(50))
     }
 }

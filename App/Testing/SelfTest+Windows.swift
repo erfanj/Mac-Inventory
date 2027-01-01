@@ -35,6 +35,13 @@ extension SelfTest {
             NSWorkspace.shared.open(
                 Array(places), withApplicationAt: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
         }
+        func openNewWindow() async throws {
+            for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+                let item = menu.items.firstIndex { $0.keyEquivalent == "n" }
+                if let item { menu.performActionForItem(at: item) }
+            }
+            try await expect(["Mac Inventory"], "a new window")
+        }
         func closeAll() async throws {
             for window in windows { window.performClose(nil) }
             try await Self.wait("the windows to close") { windows.isEmpty }
@@ -72,13 +79,16 @@ extension SelfTest {
         try await expect(names[3..<8], "next to other windows")
         try await closeAll()
 
-        act("open a new window")
-        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
-        for menu in menus {
-            if let item = menu.items.firstIndex(where: { $0.keyEquivalent == "n" }) { menu.performActionForItem(at: item) }
-        }
-        try await expect(["Mac Inventory"], "a new window")
-        act("open two folders")
+        act("open two folders with a window in the Dock")
+        try await openNewWindow()
+        try window.miniaturize(nil)
+        try await Self.wait("the window to go into the Dock") { windows.isEmpty }
+        open(places[3..<5])
+        try await expect(names[3..<5], "with a window in the Dock")
+        try await closeAll()
+
+        act("open two folders with a window that’s still free")
+        try await openNewWindow()
         open(places[3..<5])
         try await expect(names[3..<5], "with a window that’s still free")
 
