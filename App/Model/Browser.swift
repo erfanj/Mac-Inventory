@@ -272,6 +272,8 @@ final class Browser {
             guard let old = self.tree, old.node(atPath: path) == id else { return }
             let view = viewState
             self.tree?.replaceContents(of: id, with: result.tree)
+            // This gives new identifiers to everything, like another scan of everything does.
+            if let tree = self.tree, tree.hasManyLeftovers { replaceTree(with: tree.tidied()) }
             issues.removeAll { $0.path == path || $0.path.hasPrefix(path + "/") }
             issues += result.issues
             // Items inside the folder have new identifiers now.

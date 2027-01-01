@@ -135,6 +135,54 @@ import Testing
         #expect(category(app) == .apps, "A package has a colour of its own")
     }
 
+    /// Scanning a folder again leaves behind what was in it before. That can't go on forever.
+    @Test func tidyingUp() throws {
+        func contents(_ tree: FileTree) -> [String: String] {
+            var (result, folders) = ([String: String](), [NodeID.root])
+            while let id = folders.popLast() {
+                let node = tree[id]
+                result[tree.path(of: id)] = "\(node.allocated) \(node.logical) \(node.fileCount) \(node.modified) "
+                    + "\(node.fileID) \(node.flags.rawValue) \(tree.kind(of: id).name)"
+                folders += tree.children(of: id)
+            }
+            return result
+        }
+        var changed = tree
+        for number in 0..<5 {
+            let music = Item.folder("Music", [.file("song \(number).mp3", 40), .file("live.flac", 2_000)])
+            changed.replaceContents(
+                of: try changed.id("Users/bob"), with: FileTree(root: "/scan/Users/bob", [music, .file("new.xyzzy", 1)]))
+            #expect(contents(changed).count + changed.leftovers == changed.nodes.count)
+        }
+        changed.setVolumeSpace(free: 5_000, other: 700)
+        changed.removeExistingItem(try changed.id("Users/ada/movie.mov"))
+
+        var tidy = changed.tidied()
+        tidy.checkInvariants(sorted: false)
+        #expect(contents(tidy) == contents(changed))
+        #expect(tidy.nodes.count == contents(tidy).count)
+        #expect(tidy.names.count == tidy.nodes.reduce(0) { $0 + Int($1.nameLength) })
+        #expect(tidy.syntheticNodes.map { tidy[$0].allocated } == [5_000, 700])
+        #expect(tidy.leftovers == 0)
+        // It's as good as new.
+        tidy.removeExistingItem(try tidy.id("Users/bob/Music/live.flac"))
+        #expect(tidy[.root].allocated == changed[.root].allocated - 2_000)
+    }
+
+    @Test func whenToTidyUp() throws {
+        let files = (0..<40_000).map { Item.file("\($0)", 1) }
+        let folder = FileTree(root: "/scan/folder", files)
+        var tree = FileTree([.folder("folder", files)])
+        var answers: [Bool] = []
+        for _ in 0..<4 {
+            tree.replaceContents(of: try tree.id("folder"), with: folder)
+            answers.append(tree.hasManyLeftovers)
+            if tree.hasManyLeftovers { tree = tree.tidied() }
+        }
+        #expect(answers == [false, false, true, false])
+        #expect(tree[.root].fileCount == 40_000)
+    }
+
     @Test func volumeSpace() throws {
         var changed = tree
         changed.setVolumeSpace(free: 5_000, other: 700)

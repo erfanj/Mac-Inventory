@@ -41,6 +41,7 @@ extension FileTree {
         let nameShift = UInt32(names.count)
         let kindMap = adopt(fresh.kinds)
         let linkedBefore = linkedFiles(in: id)
+        leftovers += nodeCount(inside: id)
 
         names.append(contentsOf: fresh.names)
         nodes.reserveCapacity(nodes.count + fresh.nodes.count)
@@ -69,6 +70,49 @@ extension FileTree {
             files: Int64(new.fileCount) - Int64(old.fileCount))
         // The new scan doesn't know about names outside the folder.
         recount(linkedBefore.merging(linkedFiles(in: id)) { _, now in now }, includesNewLinks: true)
+    }
+
+    /// Whether it's about time to call `tidied`. Otherwise, scanning the same folder over and over would take up more and
+    /// more memory.
+    public var hasManyLeftovers: Bool { leftovers > max(nodes.count / 2, 100_000) }
+
+    /// The same tree without anything that other scans have replaced or that's in the Trash. Everything in it gets a new
+    /// identifier.
+    public func tidied() -> FileTree {
+        var (nodes, names) = (ContiguousArray<Node>(), ContiguousArray<UInt8>())
+        nodes.reserveCapacity(self.nodes.count - leftovers)
+
+        func add(_ index: Int, to folder: Int) {
+            var node = self.nodes[index]
+            node.parent = UInt32(folder)
+            node.nameOffset = UInt32(names.count)
+            names.append(contentsOf: nameBytes(of: index))
+            nodes.append(node)
+        }
+
+        add(0, to: 0)
+        // The same order as after a scan: what's inside a folder is close together.
+        var folders = [0]
+        while let folder = folders.popLast() {
+            let first = nodes.count
+            for child in nodes[folder].children where !self.nodes[child].flags.contains(.removed) { add(child, to: folder) }
+            nodes[folder].firstChild = UInt32(first)
+            nodes[folder].childCount = UInt32(nodes.count - first)
+            folders += (first..<nodes.count).reversed().filter { nodes[$0].childCount > 0 }
+        }
+
+        var tree = self
+        (tree.nodes, tree.names, tree.leftovers) = (nodes, names, 0)
+        return tree
+    }
+
+    private func nodeCount(inside id: NodeID) -> Int {
+        var (count, folders) = (0, [id.index])
+        while let folder = folders.popLast() {
+            count += nodes[folder].children.count
+            folders += nodes[folder].children.filter { nodes[$0].childCount > 0 }
+        }
+        return count
     }
 
     /// Adds entries for the parts of a volume that no scanned file accounts for.

@@ -101,6 +101,8 @@ public struct FileTree: Sendable {
     var volume = ScannedVolume()
     /// Whether this was read from a file. Then nobody knows what's on the disk by now, or whether it's the same Mac.
     public internal(set) var isSaved = false
+    /// How many nodes don't belong to the tree any more, because another scan has replaced them.
+    var leftovers = 0
 
     public subscript(id: NodeID) -> Node { nodes[id.index] }
 
