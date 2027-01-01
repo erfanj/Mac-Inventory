@@ -83,7 +83,7 @@ extension SelfTest {
         guard let candidate = browser.trashCandidate else { throw Failure("Nobody asked about the Trash.") }
         try await act("move to the Trash") {
             browser.trashCandidate = nil
-            browser.moveToTrash(candidate.items, scanRevision: candidate.scanRevision)
+            browser.moveToTrash(candidate.items, treeRevision: candidate.treeRevision)
         }
         await browser.lastMove?.value
         guard browser.problem == nil else { throw Failure("\(String(describing: browser.problem))") }

@@ -12,7 +12,8 @@ import Synchronization
 ///
 ///     open -n -W "Mac Inventory.app" --args --self-test lists --output ~/Desktop/lists.txt
 ///
-/// The tests are `lists`, `crowd`, `monkey`, `disk`, `pictures` and `start`. `Scripts/self-test.sh` runs most of them.
+/// The tests are `lists`, `crowd`, `trash`, `monkey`, `disk`, `pictures` and `start`. `Scripts/self-test.sh` runs most of
+/// them.
 @MainActor
 struct SelfTest {
     let browser: Browser
@@ -49,6 +50,7 @@ struct SelfTest {
             switch Self.value(of: "--self-test") {
             case "lists": try await testLists()
             case "crowd": try await testCrowd()
+            case "trash": try await testTrash()
             case "monkey": try await testEverything()
             case "disk": try await testWholeDisk()
             case "pictures": try await takePictures()
@@ -63,8 +65,9 @@ struct SelfTest {
     }
 
     nonisolated private static func end(_ status: Int32, _ message: String) -> Never {
+        print("  The longest pauses:")
         for (activity, seconds) in Watchdog.longestPauses.prefix(12) {
-            print(String(format: "  %5.0f ms  %@", seconds * 1000, activity))
+            print("  \(Int(seconds * 1000)) ms: \(activity)")
         }
         print(message)
         fflush(stdout)
@@ -77,6 +80,16 @@ struct SelfTest {
                 throw Failure("There’s no window.")
             }
             return window
+        }
+    }
+
+    /// How many rows the list of files has, and how far down it was scrolled.
+    var list: (rows: Int, position: CGFloat) {
+        get throws {
+            guard let outline = Monkey.view(NSOutlineView.self, in: try window.contentView) else {
+                throw Failure("There’s no list.")
+            }
+            return (outline.numberOfRows, outline.enclosingScrollView?.contentView.bounds.minY ?? 0)
         }
     }
 
@@ -158,7 +171,8 @@ struct SelfTest {
     }
 }
 
-/// Ends the app if it doesn't answer any more, and says what it was doing. Also knows when it took longest to answer.
+/// Ends the app if it doesn't answer any more, and says what it was doing. Also knows when it took longest to answer, and
+/// writes down what it does when it takes much too long.
 enum Watchdog {
     private struct State {
         var activity = "start"
@@ -183,7 +197,15 @@ enum Watchdog {
                 // If it's about to do something else by the time it answers, that's not what took so long.
                 if answer.wait(timeout: .now() + 0.02) == .timedOut {
                     let activity = state.withLock(\.activity)
-                    if answer.wait(timeout: .now() + limit) == .timedOut { report(activity, limit) }
+                    if answer.wait(timeout: .now() + 2) == .timedOut {
+                        print("  The app needs more than 2 seconds: \(activity)")
+                        writeSample()
+                        if answer.wait(timeout: .now() + limit) == .timedOut {
+                            print("failed: The app hasn’t answered for \(Int(limit)) seconds: \(activity)")
+                            writeSample()
+                            exit(2)
+                        }
+                    }
                     let pause = Date.now.timeIntervalSince(start)
                     state.withLock { $0.pauses[activity] = max($0.pauses[activity] ?? 0, pause) }
                 }
@@ -194,15 +216,14 @@ enum Watchdog {
         thread.start()
     }
 
-    private static func report(_ activity: String, _ limit: TimeInterval) -> Never {
-        print("failed: The app hasn’t answered for \(Int(limit)) seconds: \(activity)")
+    /// Writes down what each thread of the app is doing.
+    private static func writeSample() {
         fflush(stdout)
         let sample = Process()
         sample.executableURL = URL(filePath: "/usr/bin/sample")
         sample.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "1", "-file", "/dev/stdout"]
         try? sample.run()
         sample.waitUntilExit()
-        exit(2)
     }
 }
 #endif

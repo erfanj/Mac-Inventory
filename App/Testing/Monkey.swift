@@ -159,7 +159,7 @@ final class Monkey {
             guard let candidate = browser.trashCandidate else { break }
             browser.trashCandidate = nil
             if Int.random(in: 0..<4, using: &random) > 0 {
-                browser.moveToTrash(candidate.items, scanRevision: candidate.scanRevision)
+                browser.moveToTrash(candidate.items, treeRevision: candidate.treeRevision)
             }
         case .undo: if browser.undoManager?.canUndo == true { browser.undoManager?.undo() }
         case .redo: if browser.undoManager?.canRedo == true { browser.undoManager?.redo() }

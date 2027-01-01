@@ -71,6 +71,8 @@ final class Browser {
     private(set) var revision = 0
     /// Goes up whenever items get new identifiers.
     private(set) var scanRevision = 0
+    /// Goes up whenever this is about another tree. Until then, no identifier ever gets another meaning.
+    private(set) var treeRevision = 0
     /// Whether `tree` only holds the largest items that a running scan has found so far. Items get new
     /// identifiers in every preview, so they can't be selected.
     private(set) var isPreview = false
@@ -176,6 +178,13 @@ final class Browser {
     @ObservationIgnored var lastMove: Task<Void, Never>?
     /// How many times something was moved to the Trash or back.
     @ObservationIgnored var finishedMoves = 0
+    /// What has come back from the Trash and isn't in the tree yet, because another scan was going on.
+    @ObservationIgnored private var missedPaths: [[UInt8]] = []
+    /// When something had last happened in the Trash when this last looked into it.
+    @ObservationIgnored private var trashDate: Date?
+    /// Whether this has moved something since then.
+    @ObservationIgnored private var hasUsedTrash = false
+    @ObservationIgnored private(set) var trashCheck: Task<Void, Never>?
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var writeTask: Task<Void, Never>?
@@ -269,19 +278,32 @@ final class Browser {
         let path = tree.path(of: id)
         startScan(of: path) { [self] result in
             // The folder may have been moved to the Trash in the meantime.
-            guard let old = self.tree, old.node(atPath: path) == id else { return }
-            let view = viewState
-            self.tree?.replaceContents(of: id, with: result.tree)
-            // This gives new identifiers to everything, like another scan of everything does.
-            if let tree = self.tree, tree.hasManyLeftovers { replaceTree(with: tree.tidied()) }
-            issues.removeAll { $0.path == path || $0.path.hasPrefix(path + "/") }
-            issues += result.issues
-            // Items inside the folder have new identifiers now.
-            scanRevision += 1
-            (past, future) = ([], [])
-            restore(view, from: old)
-            treeWasEdited()
+            guard var tree = self.tree, let id = tree.node(atPath: path) else { return }
+            tree.replaceContents(of: id, with: result.tree)
+            replaceIssues(in: path, with: result.issues)
+            showChanges(in: tree)
         }
+    }
+
+    private func replaceIssues(in folder: String, with new: [ScanIssue]) {
+        issues.removeAll { $0.path == folder || $0.path.hasPrefix(folder + "/") }
+        issues += new
+    }
+
+    /// Goes on with a newer version of the tree, in which some items are gone or have new identifiers.
+    private func showChanges(in newTree: FileTree) {
+        guard let old = tree else { return }
+        let view = viewState
+        if newTree.hasManyLeftovers {
+            // This gives new identifiers to everything, like another scan of everything does.
+            replaceTree(with: newTree.tidied())
+        } else {
+            tree = newTree
+            scanRevision += 1
+            forgetMissingItems()
+        }
+        restore(view, from: old)
+        treeWasEdited()
     }
 
     /// What should still be there after another scan, if the items are.
@@ -303,14 +325,24 @@ final class Browser {
         if let id = tree?.node(atPath: path) { rescan(id) }
     }
 
+    /// Scans the folder around some paths again, as soon as no other scan is going on.
+    func rescan(aroundPaths paths: [[UInt8]]) {
+        missedPaths += paths
+        guard canRescan, let folder = tree?.folder(aroundPaths: missedPaths) else { return }
+        missedPaths = []
+        rescan(folder)
+    }
+
     var canRescan: Bool { tree != nil && !isScanning }
 
     /// Stops a running scan. If nothing was shown before it started, this goes back to the start screen.
     func stopScanning() {
         scanTask?.cancel()
         scanTask = nil
+        missedPaths = []
         isScanning = false
         if isPreview || tree == nil { close() }
+        checkTrash()
     }
 
     /// Goes back to the start screen.
@@ -318,6 +350,8 @@ final class Browser {
         openTask?.cancel()
         scanTask?.cancel()
         scanTask = nil
+        missedPaths = []
+        trashCheck?.cancel()
         isScanning = false
         target = nil
         issues = []
@@ -349,10 +383,11 @@ final class Browser {
                 options: .userInitiatedAllowingIdleSystemSleep, reason: "Scanning")
             defer { ProcessInfo.processInfo.endActivity(activity) }
             // Even this can take a while, if the disk is asleep or on a server.
-            let (scanner, target) = await inBackground {
+            let (scanner, target, trash) = await inBackground {
                 var target = target
                 if looksUpTarget { target.lookUp() }
-                return (DiskScanner(path: path, leavingOut: ScanSettings.leftOutFolders), target)
+                let scanner = DiskScanner(path: path, leavingOut: ScanSettings.leftOutFolders)
+                return (scanner, target, folder == nil ? TrashFolder(for: target.url) : nil)
             }
             guard !Task.isCancelled else { return }
             if isFirst { self.target = target }
@@ -372,17 +407,26 @@ final class Browser {
                 }
                 guard !Task.isCancelled else { return }
                 isScanning = false
-                if folder == nil { newTarget.date = .now }
+                if folder == nil {
+                    newTarget.date = .now
+                    trashDate = trash?.date
+                }
                 self.target = newTarget
                 completion(result)
                 if looksUpTarget, newTarget.space == nil { RecentPlaces.add(newTarget.url) }
                 // Nobody knows whether the scan got there before or after that.
-                if finishedMoves != movesBefore { rescan(folder.flatMap { tree?.node(atPath: $0) } ?? .root) }
+                rescan(aroundPaths: finishedMoves == movesBefore ? [] : [Array((path + "/").utf8)])
+                checkTrash()
             } catch {
                 guard !Task.isCancelled else { return }
                 isScanning = false
-                report(error, for: folder.map { ($0 as NSString).lastPathComponent } ?? target.name)
+                // If the folder was moved to the Trash in the meantime, there's nothing to say about it.
+                if folder.map({ tree?.node(atPath: $0) != nil }) ?? true {
+                    report(error, for: folder.map { ($0 as NSString).lastPathComponent } ?? target.name)
+                }
                 if isPreview || tree == nil { close() }
+                rescan(aroundPaths: [])
+                checkTrash()
             }
         }
     }
@@ -455,6 +499,7 @@ final class Browser {
         tree = newTree
         self.isPreview = isPreview
         scanRevision += 1
+        treeRevision += 1
         // None of this means anything in the new tree.
         reclaimableSpace = ReclaimableSpace()
         displayed = .root
@@ -487,21 +532,64 @@ final class Browser {
     /// Takes items out of the tree after they were moved to the Trash.
     func removeFromTree(_ items: [NodeID]) {
         guard let removed = tree?.remove(items), !removed.isEmpty, let tree else { return }
-        let gone = Set(removed)
-        func isGone(_ id: NodeID) -> Bool { gone.contains(id) || tree.ancestors(of: id).contains(where: gone.contains) }
-        let path = tree.ancestors(of: displayed) + [displayed]
-        if let first = path.firstIndex(where: gone.contains) { displayed = path[max(first - 1, 0)] }
-        past.removeAll(where: isGone)
-        future.removeAll(where: isGone)
-        selectedItems.removeAll(where: isGone)
-        hover.item = nil
+        displayed = (tree.ancestors(of: displayed) + [displayed]).last(where: tree.contains) ?? .root
+        selectedItems.removeAll { !tree.contains($0) }
+        forgetMissingItems()
         treeWasEdited()
     }
 
     func returnToTree(_ items: [NodeID]) {
         tree?.restore(items)
         treeWasEdited()
-        select(items)
+        // Someone can have put back the folder around them in Finder, and this doesn't know about it yet.
+        select(items.filter { tree?.contains($0) == true })
+    }
+
+    private func forgetMissingItems() {
+        guard let tree else { return }
+        past.removeAll { !tree.contains($0) }
+        future.removeAll { !tree.contains($0) }
+        if let item = hover.item, !tree.contains(item.node) { hover.item = nil }
+    }
+
+    /// Brings everything up to date if something has happened in the Trash. People also throw things away in Finder, and
+    /// that's where they empty the Trash or put something back.
+    ///
+    /// - Parameter isChanged: Whether something was moved just now. Otherwise, the date of the Trash tells.
+    func checkTrash(isChanged: Bool = false) {
+        if isChanged { hasUsedTrash = true }
+        // At the end of a scan, this is called again.
+        guard let tree, let target, !isPreview, !isScanning, !tree.isSaved else { return }
+        let (revision, knownDate, isChanged) = (revision, trashDate, hasUsedTrash)
+        trashCheck?.cancel()
+        trashCheck = Task {
+            let trash = await inBackground { TrashFolder(for: target.url) }
+            guard !Task.isCancelled, isChanged || trash?.date != knownDate else { return }
+            var changes: TrashChanges?
+            if let trash {
+                changes = await .find(in: tree, trash: trash.path, leavingOut: ScanSettings.leftOutFolders)
+            }
+            let (newTree, space) = await inBackground { [changes] in
+                var newTree = changes?.tree ?? tree
+                let space = target.space == nil ? nil : Volume(url: target.url)?.space
+                if let space { newTree.setSpace(space) }
+                return (newTree, space)
+            }
+            guard !Task.isCancelled else { return }
+            // Something else may have happened in the meantime.
+            guard revision == self.revision else { return checkTrash() }
+            (trashDate, hasUsedTrash) = (trash?.date, false)
+            if let space { self.target?.space = space }
+            guard let changes, !changes.isEmpty else {
+                if space == target.space { return }
+                self.tree = newTree
+                return treeWasEdited()
+            }
+            for (folder, result) in changes.scans { replaceIssues(in: tree.path(of: folder), with: result.issues) }
+            // If someone has emptied the Trash, other files may be the last ones that have some data.
+            if !isChanged { reclaimableSpace = ReclaimableSpace() }
+            showChanges(in: newTree)
+        }
     }
 
     // MARK: Navigation

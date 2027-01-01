@@ -18,7 +18,7 @@ struct TrashDialog: ViewModifier {
                 browser.trashCandidate?.question ?? "", isPresented: isAsking, presenting: browser.trashCandidate
             ) { candidate in
                 Button("Move to Trash", role: .destructive) {
-                    browser.moveToTrash(candidate.items, scanRevision: candidate.scanRevision)
+                    browser.moveToTrash(candidate.items, treeRevision: candidate.treeRevision)
                 }
             } message: { candidate in
                 Text(candidate.explanation)

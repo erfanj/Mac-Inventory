@@ -22,6 +22,7 @@ struct BrowserView: View {
                 .toolbar { toolbarButtons }
         }
         .onChange(of: browser.findRequests) { focusSearch() }
+        .modifier(TrashUpdates(browser: browser))
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
         // The colours of the map and the inspector reach up to the top edge instead.
@@ -101,6 +102,16 @@ struct BrowserView: View {
         Button(action.title, systemImage: action.symbol) { browser.perform(action, on: browser.selectedItems) }
             .disabled(!browser.isAvailable(action, for: browser.selectedItems))
             .help(action.title)
+    }
+}
+
+/// Looks into the Trash when someone comes back to the window. They may have used Finder in the meantime, or another window.
+private struct TrashUpdates: ViewModifier {
+    let browser: Browser
+    @Environment(\.appearsActive) private var appearsActive
+
+    func body(content: Content) -> some View {
+        content.onChange(of: appearsActive) { if appearsActive { browser.checkTrash() } }
     }
 }
 

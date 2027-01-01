@@ -4,8 +4,8 @@ import InventoryCore
 /// Some items that are about to be moved to the Trash, if the person agrees.
 struct TrashCandidate {
     let items: [ScannedItem]
-    /// The scan that the items are from.
-    let scanRevision: Int
+    /// The tree that the items are from.
+    let treeRevision: Int
     /// The names of the first few.
     let names: [String]
     let size: Int64
@@ -23,18 +23,29 @@ struct TrashCandidate {
     let changedItems: Int
 }
 
+/// Some items that are moved to the Trash in one go, so that they also come back together.
+@MainActor
+private final class Move {
+    /// What should go to the Trash, or has come back from there.
+    var items: [ScannedItem]
+    /// What's in the Trash, and where it is there.
+    var trashed: [(item: ScannedItem, url: URL)] = []
+    /// The tree that the items are from.
+    let treeRevision: Int
+
+    init(_ items: [ScannedItem], treeRevision: Int) { (self.items, self.treeRevision) = (items, treeRevision) }
+}
+
 extension Browser {
-    /// Something that was moved to the Trash, and where it is there.
-    private typealias TrashedItem = (item: ScannedItem, url: URL)
     /// Something that stays where it is, because it isn't what the scan has found.
     private typealias ChangedItem = (item: ScannedItem, status: ScannedItem.Status)
 
     /// Moves items to the Trash. The person is asked first, unless they don't want that.
     func moveToTrash(_ ids: [NodeID]) {
         guard let tree else { return }
-        let (revision, scanRevision, space) = (revision, scanRevision, reclaimableSpace)
+        let (revision, treeRevision, space) = (revision, treeRevision, reclaimableSpace)
         guard TrashDialog.isWanted else {
-            return moveToTrash(ItemGroup(ids, in: tree).items.map(tree.scannedItem), scanRevision: scanRevision)
+            return moveToTrash(ItemGroup(ids, in: tree).items.map(tree.scannedItem), treeRevision: treeRevision)
         }
         trashTask?.cancel()
         trashTask = Task {
@@ -47,7 +58,7 @@ extension Browser {
                 let reclaimable = space.measure(group.items, in: tree, within: .milliseconds(300))
                 let isHeld = reclaimable.map { $0.held > 0 } ?? false
                 let candidate = TrashCandidate(
-                    items: items, scanRevision: scanRevision, names: group.items.prefix(3).map(tree.name(of:)),
+                    items: items, treeRevision: treeRevision, names: group.items.prefix(3).map(tree.name(of:)),
                     size: group.allocated, fileCount: hasFolders ? group.fileCount : nil,
                     isComplete: tree.isComplete(group.items),
                     consequences: Self.consequences(ofTrashing: items, in: tree), reclaimable: reclaimable,
@@ -72,24 +83,32 @@ extension Browser {
         return result
     }
 
-    /// Moves items to the Trash without asking: all of them in one go, so that they also come back together.
-    func moveToTrash(_ chosen: [ScannedItem], scanRevision: Int) {
+    /// Moves items to the Trash without asking.
+    func moveToTrash(_ items: [ScannedItem], treeRevision: Int) {
+        moveToTrash(Move(items, treeRevision: treeRevision))
+    }
+
+    private func moveToTrash(_ move: Move) {
+        registerUndo(of: move) { $0.putBack(move) }
         inOrder { [self] in
             // Something else can have taken their place since the scan, or while the dialog was open.
-            let checked = await inBackground { Self.check(chosen) }
+            let checked = await inBackground { [chosen = move.items] in Self.check(chosen) }
             let (items, changed) = checked
-            guard !items.isEmpty else { return await explain(changed) }
+            guard !items.isEmpty else {
+                forgetUndo(of: move)
+                return await explain(changed)
+            }
 
             let (places, error) = await NSWorkspace.shared.moveToTrash(items.map(\.url))
-            let trashed: [TrashedItem] = items.compactMap { item in places[item.url.filePath].map { (item, $0) } }
+            move.trashed = items.compactMap { item in places[item.url.filePath].map { (item, $0) } }
+            if move.trashed.isEmpty { forgetUndo(of: move) }
             var others = items.filter { places[$0.url.filePath] == nil }
             // Where there's no Trash, Finder deletes things after asking, and they can't be put back. But if there was an
             // error, it may be about them.
             if error != nil { others = await inBackground { [others] in Self.check(others).unchanged } }
             let failed = error == nil ? [] : Set(others.map(\.path))
 
-            removeFromTree(identifiers(of: items.filter { !failed.contains($0.path) }, scanRevision: scanRevision))
-            if !trashed.isEmpty { registerUndo { $0.putBack(trashed, scanRevision: scanRevision) } }
+            removeFromTree(identifiers(of: items.filter { !failed.contains($0.path) }, treeRevision: move.treeRevision))
             if let error, !failed.isEmpty {
                 let names = Self.describe(others.map(\.name), of: items.count)
                 problem = Problem(title: "\(names) couldn’t be moved to the Trash", message: error.localizedDescription)
@@ -108,9 +127,11 @@ extension Browser {
     }
 
     /// The identifiers that items have now. Some may be missing, because another scan hasn't found them.
-    private func identifiers(of items: [ScannedItem], scanRevision: Int) -> [NodeID] {
-        if scanRevision == self.scanRevision { return items.map(\.id) }
-        return items.compactMap { tree?.node(atPath: $0.path) }
+    private func identifiers(of items: [ScannedItem], treeRevision: Int) -> [NodeID] {
+        guard let tree else { return [] }
+        return items.compactMap { item in
+            treeRevision == self.treeRevision && tree.hasPlace(for: item.id) ? item.id : tree.node(atPath: item.path)
+        }
     }
 
     /// For example “Movie.mov”, or "3 of 12 items".
@@ -162,17 +183,21 @@ extension Browser {
         }
     }
 
-    private func putBack(_ trashed: [TrashedItem], scanRevision: Int) {
-        // This can't wait. After the end of this function, it would be the next thing to undo, and not to redo.
-        registerUndo { $0.moveToTrash(trashed.map(\.item), scanRevision: scanRevision) }
+    private func putBack(_ move: Move) {
+        registerUndo(of: move) { $0.moveToTrash(move) }
         inOrder { [self] in
+            // There's nothing if it couldn't be moved to the Trash in the first place.
+            guard !move.trashed.isEmpty else { return }
+            let trashed = move.trashed
             let obstacles = await inBackground { trashed.map { $0.item.putBack(from: $0.url) } }
-            let returned = zip(trashed, obstacles).filter { $0.1 == nil }.map(\.0.item)
-            if !returned.isEmpty {
-                if scanRevision == self.scanRevision {
-                    returnToTree(returned.map(\.id))
-                } else if let folder = tree?.folder(aroundPaths: returned.map(\.path)) {
-                    rescan(folder)  // After another scan, they have to be found again.
+            move.items = zip(trashed, obstacles).filter { $0.1 == nil }.map(\.0.item)
+            if move.items.isEmpty { forgetUndo(of: move) }
+            if let tree, !move.items.isEmpty {
+                let ids = move.items.map(\.id)
+                if move.treeRevision == treeRevision, ids.allSatisfy(tree.hasPlace) {
+                    returnToTree(ids)
+                } else {
+                    rescan(aroundPaths: move.items.map(\.path))  // After another scan, they have to be found again.
                 }
             }
             let left = zip(trashed, obstacles).filter { $0.1 != nil }.map(\.0.item.name)
@@ -189,12 +214,35 @@ extension Browser {
             await previous?.value
             await move()
             finishedMoves += 1
+            checkTrash(isChanged: true)
         }
     }
 
-    private func registerUndo(_ action: @escaping @MainActor @Sendable (Browser) -> Void) {
-        undoManager?.registerUndo(withTarget: self) { browser in MainActor.assumeIsolated { action(browser) } }
+    /// This can't wait until the move is done. Until then, people in a hurry would undo the one before it. And if this was
+    /// called later than the undo manager expects, they could redo only one of several things.
+    private func registerUndo(of move: Move, _ action: @escaping @MainActor @Sendable (Browser) -> Void) {
+        undoManager?.registerUndo(withTarget: move) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { action(self) } }
+        }
         undoManager?.setActionName("Move to Trash")
+    }
+
+    /// Nothing was moved, so there's nothing to undo.
+    private func forgetUndo(of move: Move) { undoManager?.removeAllActions(withTarget: move) }
+}
+
+/// Where things from a scan go when someone throws them away.
+struct TrashFolder: Sendable {
+    let path: String
+    /// When something was last put there or taken out.
+    let date: Date?
+
+    /// Asks the disk, which can take a while.
+    init?(for url: URL) {
+        guard let path = ScanSettings.trashFolder(for: url) else { return nil }
+        self.path = path
+        // Apps may always ask about this, even without Full Disk Access.
+        date = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
     }
 }
 
@@ -228,6 +276,8 @@ extension ScannedItem {
 
     /// Moves the item from the Trash to where it was. Returns what was in the way if that's not possible.
     fileprivate func putBack(from trashed: URL) -> Obstacle? {
+        // Someone may have done that in Finder.
+        if self.status() == .same { return nil }
         let status = status(at: trashed)
         if status == .missing || status == .replaced { return .isGone }
         do {
