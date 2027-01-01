@@ -974,5 +974,12 @@ final class MacInventoryUITests: XCTestCase {
         app.menuBars.menuItems["Show Free Space"].click()
         keepScreenshot(of: app, "disk with free space")
         XCTAssertLessThan(change, 0.001)
+
+        // Some of the space isn't in any file. People can read what it's for, and go where they can do something about it.
+        app.outlines["files"].staticTexts["System & hidden space"].click()
+        app.radioButtons["Info"].click()
+        XCTAssertTrue(app.buttons["Open Storage Settings…"].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "hidden space")
+        app.radioButtons["Kinds"].click()
     }
 }
