@@ -154,6 +154,10 @@ enum FileIcons {
 
     /// Draws one icon after another, away from the main thread.
     private actor Artist {
+        // A disk can take a long time to answer. Swift's own threads are too few to wait for that.
+        private let queue = DispatchSerialQueue(label: "Icons", qos: .userInitiated)
+        nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
         func draw(_ source: Source, _ look: Look) -> NSImage? {
             // By now, the item may have been scrolled away.
             if Task.isCancelled { return nil }

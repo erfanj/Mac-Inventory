@@ -25,9 +25,10 @@ import Testing
     }
 
     /// Makes the contents of an image appear in the folder "disk".
-    private func attach(_ name: String, _ options: String...) throws {
+    private func attach(_ name: String, _ options: String..., isHidden: Bool = true) throws {
         let output = try hdiutil(
-            ["attach", "-nobrowse", "-mountpoint", folder.absolute("disk")] + options + [folder.absolute("\(name).dmg")])
+            ["attach"] + (isHidden ? ["-nobrowse"] : []) + ["-mountpoint", folder.absolute("disk")] + options
+                + [folder.absolute("\(name).dmg")])
         device = output.split(whereSeparator: \.isWhitespace).first { $0.hasPrefix("/dev/disk") }.map(String.init)
     }
 
@@ -123,6 +124,27 @@ import Testing
         try folder.makeFile("disk/new.txt", bytes: 20_000)
         try #require(rename(folder.absolute("disk/new.txt"), folder.absolute("disk/Things/Größe.txt")) == 0)
         #expect(item.status() == .replaced)
+    }
+
+    @Test func visibleDisks() throws {
+        func isListed() -> Bool { Volume.visibleMountPoints().contains { $0.path == folder.absolute("disk") } }
+        /// Waits for disks if it has to.
+        func finderShows() -> Set<String> {
+            let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: .skipHiddenVolumes)
+            return Set((urls ?? []).map(\.path))
+        }
+        #expect(Volume.visibleMountPoints().first?.path == "/")
+        #expect(Set(Volume.visibleMountPoints().map(\.path)) == finderShows())
+        try makeImage("one", format: "APFS")
+        try attach("one")
+        #expect(!isListed())
+        try eject()
+        try attach("one", isHidden: false)
+        #expect(isListed())
+        #expect(Set(Volume.visibleMountPoints().map(\.path)) == finderShows())
+        #expect(Volume(url: URL(filePath: folder.absolute("disk")))?.name == "UNTITLED")
+        try eject()
+        #expect(!isListed())
     }
 
     /// Whoever throws away a folder doesn't mean the disk that has been mounted in it since.

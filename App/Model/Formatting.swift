@@ -47,13 +47,3 @@ extension URL {
     /// Asks the disk, which can take a while.
     var isFolder: Bool { (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
 }
-
-/// Runs work that would take too long for the main thread. Cancelling the current task cancels the work, too.
-func inBackground<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
-    let task = Task.detached(priority: .userInitiated, operation: work)
-    return await withTaskCancellationHandler {
-        await task.value
-    } onCancel: {
-        task.cancel()
-    }
-}

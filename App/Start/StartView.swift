@@ -5,8 +5,8 @@ import SwiftUI
 struct StartView: View {
     let browser: Browser
 
-    @State private var volumes: [Volume] = []
-    @State private var recentPlaces: [(url: URL, name: String)] = []
+    @State private var volumes = Inquiry { (place: URL) in Volume(url: place) }
+    @State private var recentPlaces = Inquiry { (path: String) in RecentPlaces.Item(path: path) }
     @State private var hasFullDiskAccess = true
 
     var body: some View {
@@ -27,7 +27,7 @@ struct StartView: View {
                 if !hasFullDiskAccess { FullDiskAccessHint() }
 
                 VStack(spacing: 12) {
-                    ForEach(volumes) { volume in
+                    ForEach(volumes.answers) { volume in
                         VolumeCard(volume: volume) { browser.open(volume) }
                     }
                 }
@@ -45,7 +45,7 @@ struct StartView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if !recentPlaces.isEmpty { recents }
+                if !recentPlaces.answers.isEmpty { recents }
             }
             .frame(maxWidth: 600)
             .padding(40)
@@ -55,12 +55,17 @@ struct StartView: View {
         .scrollBounceBehavior(.basedOnSize)
         .navigationTitle("Mac Inventory")
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .task { await refresh() }
+        .task {
+            refresh()
+            // Gets this ready before the first scan, but not before the disks are there.
+            try? await Task.sleep(for: .milliseconds(200))
+            _ = TreemapNSView.renderer
+        }
         .refreshes(on: NSWorkspace.didMountNotification, refresh)
         .refreshes(on: NSWorkspace.didUnmountNotification, refresh)
         .refreshes(on: NSWorkspace.didRenameVolumeNotification, refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refresh() }
+            refresh()
         }
     }
 
@@ -70,7 +75,7 @@ struct StartView: View {
                 .font(.headline)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
-            ForEach(recentPlaces, id: \.url) { place in
+            ForEach(recentPlaces.answers) { place in
                 Button {
                     browser.open(anyOf: [place.url])
                 } label: {
@@ -94,14 +99,10 @@ struct StartView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func refresh() async {
-        // A network volume that doesn't answer can make this take a while.
-        (volumes, recentPlaces, hasFullDiskAccess) = await inBackground {
-            let recent = RecentPlaces.all.map { ($0, FileManager.default.displayName(atPath: $0.filePath)) }
-            return (Volume.mounted(), recent, FullDiskAccess.isGranted)
-        }
-        // Gets this ready before the first scan.
-        _ = TreemapNSView.renderer
+    private func refresh() {
+        volumes.ask(about: Volume.visibleMountPoints())
+        recentPlaces.ask(about: RecentPlaces.paths)
+        Task { hasFullDiskAccess = await inBackground { FullDiskAccess.isGranted } }
     }
 }
 
@@ -186,9 +187,7 @@ private struct FullDiskAccessHint: View {
 
 extension View {
     /// Runs an action whenever a disk is connected, removed or renamed.
-    fileprivate func refreshes(
-        on name: Notification.Name, _ action: @escaping @MainActor () async -> Void
-    ) -> some View {
-        onReceive(NSWorkspace.shared.notificationCenter.publisher(for: name)) { _ in Task { await action() } }
+    fileprivate func refreshes(on name: Notification.Name, _ action: @escaping @MainActor () -> Void) -> some View {
+        onReceive(NSWorkspace.shared.notificationCenter.publisher(for: name)) { _ in action() }
     }
 }

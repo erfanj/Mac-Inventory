@@ -1,4 +1,5 @@
 import AppKit
+import InventoryCore
 
 /// Places outside of this app where people can do something about the space on their disk.
 enum SystemPlace {

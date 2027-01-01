@@ -54,13 +54,6 @@ public struct Volume: Identifiable, Hashable, Sendable {
         ).plausible
     }
 
-    /// All volumes that Finder would show, the startup volume first.
-    public static func mounted() -> [Volume] {
-        let urls = FileManager.default.mountedVolumeURLs(
-            includingResourceValuesForKeys: keys, options: .skipHiddenVolumes)
-        return (urls ?? []).compactMap(Volume.init).sorted { $0.isStartupVolume && !$1.isStartupVolume }
-    }
-
     private static let keys: [URLResourceKey] = [
         .isVolumeKey, .volumeLocalizedNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey,
         .volumeAvailableCapacityForImportantUsageKey,
@@ -84,18 +77,15 @@ public struct Volume: Identifiable, Hashable, Sendable {
     #endif
 }
 
+// None of this waits for a disk, so it works even if a server doesn't answer any more.
 extension Volume {
     /// Where disks are mounted right now, including hidden ones and those of servers, as the bytes the file system uses.
     static func mountPoints() -> [[UInt8]] {
         #if canImport(Darwin)
-        // More can come up between the two calls.
-        let count = Int(getfsstat(nil, 0, MNT_NOWAIT)) + 8
-        var disks = Array(repeating: statfs(), count: max(count, 8))
-        let found = getfsstat(&disks, Int32(disks.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
         // Folders like /Users are really on another part of the startup disk, and only seem to be at the top.
         let data = Array("/System/Volumes/Data/".utf8)
-        return disks.prefix(max(0, Int(found))).map { disk in
-            let path = withUnsafeBytes(of: disk.f_mntonname) { Array($0.prefix { $0 != 0 }) }
+        return mountedDisks().map { disk in
+            let path = disk.path
             return path.starts(with: data) ? Array(path[(data.count - 1)...]) : path
         }
         #else
@@ -106,4 +96,27 @@ extension Volume {
         }
         #endif
     }
+
+    #if canImport(Darwin)
+    /// The top levels of all disks that Finder would show, the startup disk first.
+    public static func visibleMountPoints() -> [URL] {
+        mountedDisks().filter { $0.f_flags & UInt32(MNT_DONTBROWSE) == 0 }
+            .map { URL(filePath: String(decoding: $0.path, as: UTF8.self), directoryHint: .isDirectory) }
+            .sorted { $0.path == "/" && $1.path != "/" }
+    }
+
+    private static func mountedDisks() -> [statfs] {
+        // More can come up between the two calls.
+        var disks = Array(repeating: statfs(), count: Int(max(getfsstat(nil, 0, MNT_NOWAIT), 0)) + 8)
+        let count = getfsstat(&disks, Int32(disks.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
+        return Array(disks.prefix(Int(max(count, 0))))
+    }
+    #endif
 }
+
+#if canImport(Darwin)
+extension statfs {
+    /// Where the disk is mounted.
+    fileprivate var path: [UInt8] { withUnsafeBytes(of: f_mntonname) { Array($0.prefix { $0 != 0 }) } }
+}
+#endif
