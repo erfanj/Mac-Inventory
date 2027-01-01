@@ -63,9 +63,9 @@ jobs:
   app:
     name: Build and test the app
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' && inputs.tests != 'self-test' }}
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Build the app
@@ -127,6 +127,39 @@ jobs:
           path: build/ui.xcresult.zip
           archive: false
           retention-days: 7
+
+  self-test:
+    name: Let the app test itself
+    if: ${{ inputs.tests == 'self-test' }}
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the debug version
+        run: |
+          xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Debug \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DebugData ONLY_ACTIVE_ARCH=YES
+      - name: Try the variants
+        run: |
+          mkdir -p build/self-test
+          tool="build/DebugData/Build/Products/Debug/Mac Inventory.app/Contents/MacOS/Mac Inventory"
+          for bars in Always WhenScrolling; do
+            for variant in lazy plain date picker date-picker; do
+              for height in 540 700 900; do
+                name="$bars $variant $height"
+                status=0
+                VARIANT=$variant HEIGHT=$height "$tool" --self-test comparing -AppleShowScrollBars $bars \
+                  -ApplePersistenceIgnoreState YES -viewOptions standard -inspectorTab kinds -showsInspector YES \
+                  -leftOutFolders "()" > "build/self-test/$name.txt" 2>&1 || status=$?
+                echo "$name: $status $(grep -E '^(passed|failed)' "build/self-test/$name.txt")"
+              done
+            done
+          done
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Self-test
+          path: build/self-test
 
   # The website always offers the newest version, so it doesn't have to be changed for this.
   publish:

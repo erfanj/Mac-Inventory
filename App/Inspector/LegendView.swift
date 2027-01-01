@@ -10,7 +10,7 @@ struct LegendView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if browser.comparison == nil {
+                if browser.comparison == nil || Variant.has("picker") {
                     Picker("Color by", selection: $browser.options.coloring) {
                         ForEach(ViewOptions.Coloring.allCases) { Text($0.title) }
                     }
@@ -29,9 +29,15 @@ struct LegendView: View {
                     NoFilesView(browser: browser)
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 2) { rows(of: legend) }
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 12)
+                        if Variant.has("plain") {
+                            VStack(spacing: 2) { rows(of: legend) }
+                                .padding(.horizontal, 8)
+                                .padding(.bottom, 12)
+                        } else {
+                            LazyVStack(spacing: 2) { rows(of: legend) }
+                                .padding(.horizontal, 8)
+                                .padding(.bottom, 12)
+                        }
                     }
                 }
             } else {
@@ -50,6 +56,11 @@ struct LegendView: View {
             ChangeRows(browser: browser, tree: tree, earlier: earlier, summary: summary)
         }
     }
+}
+
+enum Variant {
+    private static let all = ProcessInfo.processInfo.environment["VARIANT"] ?? ""
+    static func has(_ name: String) -> Bool { all.contains(name) }
 }
 
 // MARK: - Rows
@@ -262,7 +273,7 @@ private struct ChangeRows: View {
                 .font(.title2.bold())
                 .monospacedDigit()
                 .accessibilityIdentifier("difference")
-            if let date = browser.comparison?.date {
+            if let date = browser.comparison?.date ?? (Variant.has("date") ? Date.now : nil) {
                 Text("since \(date.formatted(date: .long, time: .shortened))")
                     .font(.callout)
                     .foregroundStyle(.secondary)

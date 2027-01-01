@@ -21,7 +21,12 @@ struct MainWindow: View {
             .onOpenURL { browser.open(anyOf: [$0]) }
             // A window that already shows something leaves what's opened in Finder to a new window.
             .handlesExternalEvents(preferring: isFree ? ["*"] : [], allowing: isFree ? ["*"] : [])
-            .task { if let place = LaunchArguments.takePlace() { browser.open(anyOf: [place]) } }
+            .task {
+                #if DEBUG
+                if SelfTest.isWanted { return await SelfTest(browser: browser).run() }
+                #endif
+                if let place = LaunchArguments.takePlace() { browser.open(anyOf: [place]) }
+            }
             .onChange(of: undoManager, initial: true) { browser.undoManager = undoManager }
             .onDisappear { browser.close() }
             .focusedSceneValue(browser)
