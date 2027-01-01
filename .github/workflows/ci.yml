@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       tests:
-        description: Only run these tests of the app, such as "testKeyboard testNarrowWindow", or "engine" for those of the engine. Nothing is published then.
+        description: Only run these tests of the app, such as "testKeyboard testNarrowWindow", or "engine" for those of the engine, or "self-test" for what the app does by itself. Nothing is published then.
         type: string
         default: ""
 
@@ -59,6 +59,26 @@ jobs:
         run: |
           swift build --package-path Core -c release -Xswiftc -enable-testing --product inventory
           Scripts/test-tool.sh
+
+  # The engine reads what macOS has written into memory, and does that with many threads at a time. The compiler can't tell
+  # whether that's right. This looks at every access while the tests are running.
+  sanitizers:
+    name: Look for mistakes with ${{ matrix.subject }} in the engine
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || inputs.tests == 'engine') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - subject: memory
+            sanitizer: address
+          - subject: threads
+            sanitizer: thread
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path Core --sanitize=${{ matrix.sanitizer }}
 
   app:
     name: Build and test the app
@@ -182,7 +202,7 @@ jobs:
   publish:
     name: Publish
     if: ${{ inputs.publish }}
-    needs: [engine, app, self-test]
+    needs: [engine, sanitizers, app, self-test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
