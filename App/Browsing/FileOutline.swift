@@ -13,7 +13,8 @@ struct FileOutline: View {
                 browser: browser,
                 content: Content(
                     tree: tree, revision: browser.revision, scanRevision: browser.scanRevision,
-                    isPreview: browser.isPreview, displayed: browser.displayed, selection: browser.selectedItems,
+                    treeRevision: browser.treeRevision, isPreview: browser.isPreview, displayed: browser.displayed,
+                    selection: browser.selectedItems,
                     options: browser.options, coloring: browser.coloring, colorRevision: browser.colorRevision),
                 isHidden: browser.isSearching)
         } else {
@@ -25,6 +26,7 @@ struct FileOutline: View {
         var tree: FileTree
         var revision: Int
         var scanRevision: Int
+        var treeRevision: Int
         var isPreview: Bool
         var displayed: NodeID
         var selection: [NodeID]
@@ -34,7 +36,12 @@ struct FileOutline: View {
 
         /// Whether there are the same rows with the same things in them as in another state.
         func hasSameRows(as other: Content) -> Bool {
-            revision == other.revision && options == other.options && colorRevision == other.colorRevision
+            revision == other.revision && scanRevision == other.scanRevision && hasSameOrder(as: other)
+        }
+
+        /// Whether the same items would be in the same order as in another state.
+        func hasSameOrder(as other: Content) -> Bool {
+            options == other.options && colorRevision == other.colorRevision
         }
 
         func sortedChildren(of folder: NodeID) -> [NodeID] {
@@ -134,33 +141,57 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     func show(_ new: FileOutline.Content) {
         let old = content
         var needsReveal = old?.selection != new.selection
+        // Someone can be somewhere else in the list. They only have to be led back if something has moved.
+        let scrolls = needsReveal || old?.hasSameOrder(as: new) == false
         isUpdating = true
         defer { isUpdating = false }
 
-        if let old, old.scanRevision == new.scanRevision {
+        if let old, old.hasSameRows(as: new) {
             content = new
-            if !old.hasSameRows(as: new) {
-                // The same items with other sizes, or in another order. Open folders stay open.
-                root.children = nil
-                for item in items.values { item.children = nil }
-                outline.reloadData()
-                needsReveal = true
-            } else if old.displayed != new.displayed {
+            if old.displayed != new.displayed {
                 outline.enumerateAvailableRowViews { [self] rowView, row in
                     guard let cell = rowView.view(atColumn: 0) as? FileCell, let item = item(atRow: row) else { return }
                     cell.isDisplayed = item.id == new.displayed
                 }
             }
+        } else if let old, old.treeRevision == new.treeRevision {
+            // Mostly the same items with other sizes, or in another order. Folders stay open, unless another scan of them has
+            // given new identifiers to what's inside.
+            let isPartlyNew = old.scanRevision != new.scanRevision
+            let replaced = isPartlyNew ? openFolders(in: old).filter { !new.tree.hasPlace(for: $0) } : []
+            let folders = new.tree.counterparts(of: replaced, from: old.tree)
+            content = new
+            if isPartlyNew { items = items.filter { new.tree.hasPlace(for: $0.key) } }
+            root.children = nil
+            for item in items.values { item.children = nil }
+            outline.reloadData()
+            expand(folders)
+            needsReveal = true
         } else {
             let folders = old.map { new.tree.counterparts(of: openFolders(in: $0), from: $0.tree) } ?? []
+            // Until the folders are open again, the list can be so short that it scrolls up.
+            let position = outline.enclosingScrollView?.contentView.bounds.origin
             content = new
             root = Item(.root)
             items = [:]
             outline.reloadData()
-            for folder in folders { if let folder { open(folder) } }
+            expand(folders)
+            if old != nil, let position { scroll(to: position) }
             needsReveal = true
         }
-        if needsReveal { reveal(new.selection) }
+        if needsReveal { reveal(new.selection, scrolls: scrolls) }
+    }
+
+    /// The folders around each of them have to come first, so that they're open by then.
+    private func expand(_ folders: [NodeID?]) {
+        for case let folder? in folders { if let item = item(for: folder) { outline.expandItem(item) } }
+    }
+
+    private func scroll(to position: CGPoint) {
+        guard let scrollView = outline.enclosingScrollView, scrollView.contentView.bounds.origin != position else { return }
+        let clipView = scrollView.contentView
+        clipView.scroll(to: clipView.constrainBoundsRect(CGRect(origin: position, size: clipView.bounds.size)).origin)
+        scrollView.reflectScrolledClipView(clipView)
     }
 
     /// Outermost folders come first.
@@ -171,33 +202,47 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         }
     }
 
-    /// Expands a folder, and every folder around it.
-    private func open(_ id: NodeID) {
-        guard let tree = content?.tree else { return }
-        for folder in (tree.ancestors(of: id) + [id]).dropFirst() {
-            guard let item = item(for: folder) else { return }
-            outline.expandItem(item)
+    /// Expands a folder, and every folder around it. This ends at a closed package, because what's inside isn't listed.
+    /// Returns that package.
+    private func open(_ id: NodeID) -> NodeID? {
+        guard let content else { return nil }
+        for folder in (content.tree.ancestors(of: id) + [id]).dropFirst() {
+            guard content.tree.isExpandable(folder, opensPackages: content.options.opensPackages) else { return folder }
+            if let item = item(for: folder) { outline.expandItem(item) }
         }
+        return nil
     }
 
-    /// Selects the rows of some items, and makes sure that the last one can be seen.
-    private func reveal(_ ids: [NodeID]) {
+    /// Selects the rows of some items.
+    ///
+    /// - Parameter scrolls: Whether it also makes sure that the last one can be seen.
+    private func reveal(_ ids: [NodeID], scrolls: Bool) {
         guard let tree = content?.tree else { return }
         standIns = [:]
+        // A lot of them can be in the same folder, so there's only one look at each folder.
+        var (folders, packages): (Set<NodeID>, [NodeID: NodeID]) = ([], [:])
         var listed: [Item] = []
-        for id in ids where id != .root {
-            if let parent = tree.parent(of: id) { open(parent) }
-            let path = (tree.ancestors(of: id) + [id]).dropFirst().compactMap(item(for:))
-            guard let item = path.last(where: { outline.row(forItem: $0) >= 0 }) else { continue }
-            listed.append(item)
-            if item.id != id { standIns[item.id, default: []].append(id) }
+        for id in ids {
+            guard let folder = tree.parent(of: id) else { continue }
+            if folders.insert(folder).inserted { packages[folder] = open(folder) }
+            let package = packages[folder]
+            if let package { standIns[package, default: []].append(id) }
+            if let item = item(for: package ?? id) { listed.append(item) }
         }
         // Rows move while folders are being opened, so this has to wait until all of them are.
-        let rows = listed.map { outline.row(forItem: $0) }
-        if outline.selectedRowIndexes != IndexSet(rows) {
-            outline.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
-        }
-        if let last = rows.last { outline.scrollRowToVisible(last) }
+        let rows = rows(of: listed)
+        let selection = IndexSet(rows.sorted())
+        if outline.selectedRowIndexes != selection { outline.selectRowIndexes(selection, byExtendingSelection: false) }
+        if scrolls, let last = rows.last { outline.scrollRowToVisible(last) }
+    }
+
+    /// The rows of some items, without those that aren't listed.
+    private func rows(of items: [Item]) -> [Int] {
+        // To find one of them, the outline view may have to go through all rows. It shouldn't do that thousands of times.
+        if items.count < 20 { return items.map { outline.row(forItem: $0) }.filter { $0 >= 0 } }
+        var rows: [Item: Int] = [:]
+        for row in 0..<outline.numberOfRows { if let item = item(atRow: row) { rows[item] = row } }
+        return items.compactMap { rows[$0] }
     }
 
     // MARK: Items
