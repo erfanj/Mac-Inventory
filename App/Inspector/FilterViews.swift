@@ -83,5 +83,7 @@ struct NoFilesView: View {
         } description: {
             if !browser.filter.isEmpty { Text("Nothing in this folder fits the filter.") }
         }
+        // Takes up all the room, like a list, so that what's below stays where it is.
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
