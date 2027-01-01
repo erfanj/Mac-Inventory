@@ -48,76 +48,67 @@ import Testing
         return output
     }
 
-    @Test func whatTheDiskSaysAboutCopies() throws {
+    private func path(_ relative: String, in folder: String) -> String { folder + "/" + relative }
+
+    @Test func compressedFiles() throws {
         let folder = try TemporaryFolder()
-        func say(_ title: String, _ names: String...) {
-            for name in names { print("COPIES \(title): \(name): \(ask(folder.absolute(name)))") }
+        let text = Data((0..<200_000).map { "Line \($0 % 977) of a file that gets smaller\n" }.joined().utf8)
+        try text.write(to: URL(fileURLWithPath: folder.absolute("plain.txt")))
+        try Data("small".utf8).write(to: URL(fileURLWithPath: folder.absolute("small.txt")))
+        for name in ["plain.txt", "small.txt"] {
+            print("COMPRESSED ditto: \(run("/usr/bin/ditto", "--hfsCompression", folder.absolute(name), folder.absolute("packed-" + name)))")
         }
-        try folder.makeFile("a", bytes: 1_000_000)
-        try folder.makeFile("single", bytes: 1_000_000)
-        say("before", "a", "single")
-        try #require(clonefile(folder.absolute("a"), folder.absolute("b"), 0) == 0)
-        say("one clone", "a", "b")
-        try #require(clonefile(folder.absolute("b"), folder.absolute("c"), 0) == 0)
-        say("two clones", "a", "b", "c")
-        let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: folder.absolute("c")))
+        func say(_ title: String, _ names: String...) {
+            for name in names {
+                var info = stat()
+                lstat(folder.absolute(name), &info)
+                print("COMPRESSED \(title): \(name): \(info.st_size) bytes, \(info.st_blocks * 512) on disk, st_flags \(info.st_flags), \(ask(folder.absolute(name)))")
+            }
+        }
+        say("single", "plain.txt", "small.txt", "packed-plain.txt", "packed-small.txt")
+        try #require(clonefile(folder.absolute("packed-plain.txt"), folder.absolute("clone.txt"), 0) == 0)
+        say("cloned", "packed-plain.txt", "clone.txt")
+        try #require(unlink(folder.absolute("clone.txt")) == 0)
+        say("clone is gone", "packed-plain.txt")
+        // A file that only has a resource fork, like old fonts.
+        try Data().write(to: URL(fileURLWithPath: folder.absolute("font")))
+        try Data(repeating: 1, count: 300_000).write(to: URL(fileURLWithPath: folder.absolute("font") + "/..namedfork/rsrc"))
+        say("resource fork", "font")
+        for path in ["/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/Menlo.ttc", "/bin/ls", "/usr/bin/swift"] {
+            print("COMPRESSED system: \(path): \(ask(path))")
+        }
+    }
+
+    @Test func snapshots() throws {
+        let folder = try TemporaryFolder()
+        let image = folder.absolute("disk.dmg")
+        let volume = "/Volumes/SnapshotTest"
+        print("SNAPSHOT create: \(run("/usr/bin/hdiutil", "create", "-size", "200m", "-fs", "APFS", "-volname", "SnapshotTest", image))")
+        print("SNAPSHOT attach: \(run("/usr/bin/hdiutil", "attach", "-owners", "off", image))")
+        defer { print("SNAPSHOT detach: \(run("/usr/bin/hdiutil", "detach", "-force", volume))") }
+        func write(_ name: String) throws {
+            try Data((0..<1_000_000).map { UInt8(truncatingIfNeeded: $0 &* 7919 >> 3) }).write(to: URL(fileURLWithPath: path(name, in: volume)))
+        }
+        func say(_ title: String, _ names: String...) {
+            for name in names { print("SNAPSHOT \(title): \(name): \(ask(path(name, in: volume)))") }
+        }
+        for name in ["old", "cloned", "changed"] { try write(name) }
+        try #require(clonefile(path("cloned", in: volume), path("its clone", in: volume), 0) == 0)
+        sync()
+        say("before", "old", "cloned", "its clone", "changed")
+        let tool = "/System/Library/Filesystems/apfs.fs/Contents/Resources/apfs_systemsnapshot"
+        print("SNAPSHOT take: \(run(tool, "-s", "test", "-v", volume))")
+        print("SNAPSHOT tmutil: \(run("/usr/bin/tmutil", "localsnapshot", volume))")
+        print("SNAPSHOT list: \(run("/usr/sbin/diskutil", "apfs", "listSnapshots", volume))")
+        say("after", "old", "cloned", "its clone", "changed")
+        try write("new")
+        try #require(clonefile(path("new", in: volume), path("new clone", in: volume), 0) == 0)
+        let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path("changed", in: volume)))
         try handle.write(contentsOf: Data(repeating: 7, count: 300_000))
         try handle.synchronize()
         try handle.close()
-        say("c was changed", "a", "b", "c")
-        try #require(unlink(folder.absolute("b")) == 0)
-        say("b is gone", "a", "c")
-        try #require(unlink(folder.absolute("c")) == 0)
-        say("c is gone", "a")
-        try folder.makeLink("a link", to: "a")
-        say("hard link", "a", "a link")
-
-        let snapshot = run("/usr/bin/tmutil", "localsnapshot")
-        print("COPIES snapshot: \(snapshot)")
-        say("in a snapshot", "a", "single")
-        try folder.makeFile("newer", bytes: 1_000_000)
-        say("newer than the snapshot", "newer")
-        try #require(clonefile(folder.absolute("single"), folder.absolute("single clone"), 0) == 0)
-        say("clone of something in a snapshot", "single", "single clone")
-        for date in snapshot.split(whereSeparator: \.isWhitespace) where date.hasPrefix("20") {
-            print("COPIES delete \(date): \(run("/usr/bin/tmutil", "deletelocalsnapshots", String(date)))")
-        }
-        say("without the snapshot", "single", "single clone")
-    }
-
-    @Test func severalThreads() throws {
-        let tree = try DiskScanner(path: "/Applications").runBlocking().tree
-        var files: [Int] = []
-        tree.visitFiles(in: .root, opensPackages: true) { index, node in if node.allocated > 0 { files.append(index) } }
-        func path(_ index: Int) -> [CChar] { (tree.pathBytes(of: NodeID(index)) + [0]).map { CChar(bitPattern: $0) } }
-        for index in stride(from: 0, to: files.count, by: files.count / 12) {
-            let node = tree.nodes[files[index]]
-            print("THREADS \(tree.path(of: NodeID(files[index]))): \(node.allocated) on disk, \(ask(tree.path(of: NodeID(files[index]))))")
-        }
-
-        // Each set of files is asked about with another number of threads in each round.
-        let size = min(files.count / 4, 40_000)
-        let sets = (0..<4).map { Array(files[$0 * (files.count / 4)..<$0 * (files.count / 4) + size]) }
-        for round in 0..<4 {
-            for (number, set) in sets.enumerated() {
-                let threads = [1, 2, 4, 8][(number + round) % 4]
-                let parts = (set.count + 255) / 256
-                let time = ContinuousClock().measure {
-                    let queue = OperationQueue()
-                    queue.maxConcurrentOperationCount = threads
-                    for part in 0..<parts {
-                        queue.addOperation {
-                            for file in set[part * 256..<min((part + 1) * 256, set.count)] {
-                                _ = ReclaimableSpace.privateSize(atPath: path(file), allocated: 0)
-                            }
-                        }
-                    }
-                    queue.waitUntilAllOperationsAreFinished()
-                }
-                print("THREADS round \(round + 1), set \(number + 1): \(set.count) files with \(threads) threads: \(time)")
-            }
-        }
-        print("THREADS \(ProcessInfo.processInfo.activeProcessorCount) processors")
+        say("later", "old", "cloned", "its clone", "changed", "new", "new clone")
+        print("SNAPSHOT of the startup disk: \(run("/usr/bin/tmutil", "listlocalsnapshots", "/")) \(run("/usr/sbin/diskutil", "apfs", "listSnapshots", "/"))")
     }
 }
 #endif
