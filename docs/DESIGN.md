@@ -205,7 +205,9 @@ something goes there from a cloud, or from a place where apps keep their data, t
 - `FileTree` is a value. Work that takes longer than a frame (statistics, search, measuring) gets a copy and runs in the
   background, and its result is dropped if something else was asked for in the meantime.
 - The file list and the map are AppKit views. A folder can have a hundred thousand files in it, which SwiftUI's lists
-  aren't made for, and the map needs exact control over every frame.
+  aren't made for, and the map needs exact control over every frame. Opening many folders in the list is one update.
+  Otherwise, AppKit would bring the rows on screen up to date after each of them, and 2,500 folders would take longer
+  than anyone wants to wait.
 - The window shouldn't wait for a disk, which may be asleep or on the other side of a network. Scanning, free space and
   icons are all looked up in the background. Stopping a scan takes effect at once, even if some of its threads are still
   waiting for an answer. Whatever they find after that isn't shown.
