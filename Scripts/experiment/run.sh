@@ -1,15 +1,33 @@
 #!/bin/bash
 # Temporary: finds out how macOS behaves. Usage: run.sh <folder for the results>
-results="$1"; mkdir -p "$results"; here="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$1"; results="$(cd "$1" && pwd)"; here="$(cd "$(dirname "$0")" && pwd)"
 say() { echo; echo "=== $*"; }
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
-say "Sorting names"
-swiftc -O -swift-version 5 -o "$results/sorting" "$here/sorting.swift" 2>&1 | grep error | head
-limit 120 "$results/sorting"; rm -f "$results/sorting"
+say "Opening thousands of folders in an outline view"
+swiftc -O -swift-version 5 -o "$results/outline" "$here/outline.swift" 2>&1 | grep error
+limit 150 "$results/outline"
+rm -f "$results/outline"
+
+say "Who does something reentrant in a table view's delegate?"
+app="$(cd build && pwd)/Mac Inventory.app"
+swift "$here/../make-demo-folder.swift" "/Users/Shared/Mac Inventory Demo"
+mkdir -p "$results/pictures"
+cat > "$results/commands" <<'LLDB'
+breakpoint set -n NSLog -C "bt 60" -G true
+breakpoint set -n NSLogv -C "bt 60" -G true
+run
+LLDB
+limit 150 sudo -u "$USER" lldb --batch -s "$results/commands" -- "$app/Contents/MacOS/Mac Inventory" --self-test pictures \
+    --demo "/Users/Shared/Mac Inventory Demo" --pictures "$results/pictures" -ApplePersistenceIgnoreState YES \
+    > "$results/lldb.txt" 2>&1
+pkill -f "$app/Contents/MacOS/"
+grep -c "reentrant" "$results/lldb.txt"
+grep -n "stop reason\|frame #" "$results/lldb.txt" | cut -c1-230 | head -130
+ls "$results/pictures"
 
 mkdir -p ~/several/{One,Two,Three,Four,Five}
-for variant in PLAIN METHOD EVENT LATER; do
+for variant in PLAIN METHOD EVENT RESEND; do
     say "Several folders at once: $variant"
     app="$results/Probe $variant.app"
     mkdir -p "$app/Contents/MacOS"
@@ -37,3 +55,4 @@ PLIST
     pkill -f "$app/Contents/MacOS/Probe"
     rm -rf "$app" "$app.log"
 done
+exit 0
