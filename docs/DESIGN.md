@@ -245,9 +245,13 @@ something goes there from a cloud, or from a place where apps keep their data, t
 ## Tests
 
 - The engine's tests run on Linux and on every version of macOS that the app supports. Some use real disk images, snapshots
-  and copies, others made-up trees with a lot of chance in them. `Scripts/test-tool.sh` tries the command line tool.
+  and copies, others made-up trees with a lot of chance in them. `Scripts/test-tool.sh` tries the command line tool. In the
+  newest version of macOS, they also run with the address and the thread sanitizer, which notice wrong memory accesses and
+  threads that get in each other's way. On Linux, the thread sanitizer doesn't understand Swift's `Mutex` and warns about
+  code that holds one.
 - UI tests click through the app like a person would, in the newest version of macOS.
 - Debug versions of the app can use themselves (`App/Testing`). `Scripts/self-test.sh` lets them do that on each version of
   macOS: go from one list to another, do everything at random for a while, scan the whole disk, throw things away with and
-  without the app, and work with a folder that has 50,000 files. They fail if the app doesn't answer for too long, or if it
-  shows something else in the end than what's on the disk. They also take pictures of what people see on each version.
+  without the app, open several folders at once, and work with a folder that has 50,000 files. They fail if the app doesn't
+  answer for too long, or if it shows something else in the end than what's on the disk. They also take pictures of what
+  people see on each version.
