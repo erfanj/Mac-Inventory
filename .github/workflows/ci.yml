@@ -128,38 +128,59 @@ jobs:
           archive: false
           retention-days: 7
 
-  self-test:
-    name: Let the app test itself
+  self-test-app:
+    name: Build the app for testing itself
     if: ${{ inputs.tests == 'self-test' }}
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Build the debug version
+      - name: Build the app with its tests
         run: |
-          xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Debug \
-            -destination platform=macOS,arch=arm64 -derivedDataPath build/DebugData ONLY_ACTIVE_ARCH=YES
+          xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/SelfTestData ONLY_ACTIVE_ARCH=YES \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
+          ditto -c -k --keepParent "build/SelfTestData/Build/Products/Release/Mac Inventory.app" build/app.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: App that tests itself
+          path: build/app.zip
+          retention-days: 1
+
+  self-test:
+    name: Let the app test itself (${{ matrix.system }})
+    needs: self-test-app
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: App that tests itself
       - name: Try the variants
         run: |
-          mkdir -p build/self-test
-          tool="build/DebugData/Build/Products/Debug/Mac Inventory.app/Contents/MacOS/Mac Inventory"
-          for bars in Always WhenScrolling; do
-            for variant in lazy plain date picker date-picker; do
-              for height in 540 700 900; do
-                name="$bars $variant $height"
-                status=0
-                VARIANT=$variant HEIGHT=$height "$tool" --self-test comparing -AppleShowScrollBars $bars \
-                  -ApplePersistenceIgnoreState YES -viewOptions standard -inspectorTab kinds -showsInspector YES \
-                  -leftOutFolders "()" > "build/self-test/$name.txt" 2>&1 || status=$?
-                echo "$name: $status $(grep -E '^(passed|failed)' "build/self-test/$name.txt")"
-              done
+          ditto -x -k app.zip .
+          mkdir results
+          for variant in lazy plain; do
+            for part in "655 675" "676 700"; do
+              set -- $part
+              name="$variant $1"
+              status=0
+              VARIANT=$variant FROM=$1 TO=$2 "Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test comparing \
+                -AppleShowScrollBars Always -ApplePersistenceIgnoreState YES -viewOptions standard -inspectorTab kinds \
+                -showsInspector YES -leftOutFolders "()" > "results/$name.txt" 2>&1 || status=$?
+              echo "$name: $status $(grep -E '^(passed|failed)' "results/$name.txt")"
+              grep -E '^(6|7|scroll)' "results/$name.txt" || true
             done
           done
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: Self-test
-          path: build/self-test
+          name: Self-test (${{ matrix.system }})
+          path: results
 
   # The website always offers the newest version, so it doesn't have to be changed for this.
   publish:

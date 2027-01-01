@@ -51,27 +51,61 @@ struct SelfTest {
 
     /// The list of changes used to be laid out again and again when a comparison ended.
     private func testComparing() async throws {
-        let height = Double(ProcessInfo.processInfo.environment["HEIGHT"] ?? "") ?? 700
-        NSApp.windows.first?.setContentSize(NSSize(width: 1024, height: height))
+        let environment = ProcessInfo.processInfo.environment
+        let (from, to) = (Int(environment["FROM"] ?? "") ?? 660, Int(environment["TO"] ?? "") ?? 690)
         let scanned = folder.appending(path: "Scanned", directoryHint: .isDirectory)
-        for (name, size) in [("Film.mov", 3), ("Song.mp3", 2), ("Picture.jpg", 2), ("Letter.pdf", 1), ("Code.swift", 1)] {
-            try makeFile(scanned.appending(path: "Things/\(name)"), megabytes: size)
+        let names = [
+            "Film.mov", "Things.zip", "Picture.jpg", "Song.mp3", "Table.sqlite", "Library.dylib", "Letter.pdf", "Code.swift",
+            "Something else",
+        ]
+        for (index, name) in names.enumerated() {
+            try makeFile(scanned.appending(path: "Things/\(name)"), megabytes: 2 + index)
         }
         browser.open(scanned)
         try await wait("the scan") { browser.canSave && !browser.isScanning && browser.legend != nil }
         let file = folder.appending(path: "Before.inventory")
-        let details = SavedScan.Details(name: "Scanned", date: browser.target?.date ?? .now)
+        let details = SavedScan.Details(name: "Scanned", date: Date.now - 3600)
         try SavedScan(tree: browser.tree!, details: details).write(to: file)
         try makeFile(scanned.appending(path: "New.mov"), megabytes: 2)
+        browser.rescan()
+        try await wait("another scan") { !browser.isScanning }
+        print("scroll bars: \(NSScroller.preferredScrollerStyle == .legacy ? "always" : "only while scrolling")")
 
-        browser.compare(with: file)
-        try await wait("the comparison") {
-            if case .changes(let summary, _)? = browser.legend { summary.items.count == 1 } else { false }
+        for height in from...to {
+            window?.setContentSize(NSSize(width: 1024, height: height))
+            Watchdog.activity = "height \(height), comparing"
+            browser.compare(with: file)
+            try await wait("the comparison") { if case .changes? = browser.legend { true } else { false } }
+            if height.isMultiple(of: 2) {
+                browser.rescan()
+                try await wait("another scan") { !browser.isScanning && browser.legend != nil }
+            }
+            try await Task.sleep(for: .milliseconds(200))
+            let before = list
+            Watchdog.activity = "height \(height), after comparing"
+            browser.stopComparing()
+            try await wait("the kinds") { if case .kinds? = browser.legend { true } else { false } }
+            try await Task.sleep(for: .milliseconds(200))
+            print("\(height): \(before) -> \(list)")
         }
-        try await Task.sleep(for: .milliseconds(700))
-        browser.stopComparing()
-        try await wait("the kinds") { if case .kinds? = browser.legend { true } else { false } }
-        try await Task.sleep(for: .milliseconds(500))
+    }
+
+    private var window: NSWindow? { NSApp.windows.first { $0.isVisible && $0.canBecomeMain } }
+
+    /// How high the list in the inspector is, and how much of it can be seen.
+    private var list: String {
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            view.subviews.flatMap { ($0 as? NSScrollView).map { [$0] } ?? scrollViews(in: $0) }
+        }
+        guard let window, let content = window.contentView else { return "no window" }
+        let found = scrollViews(in: content).filter { view in
+            let frame = view.convert(view.bounds, to: nil)
+            return view.window != nil && frame.maxX > content.bounds.width - 2 && frame.minX > content.bounds.width / 2
+        }
+        return found.map { view in
+            let bar = view.verticalScroller.map { $0.isHidden ? "hidden bar" : "bar" } ?? "no bar"
+            return "\(view.documentView?.frame.height ?? 0) in \(view.contentView.bounds.height) of \(view.frame.height), \(bar)"
+        }.joined(separator: " and ")
     }
 
     // MARK: Tools
@@ -93,6 +127,7 @@ struct SelfTest {
 /// Ends the app if it doesn't answer any more, and says what it was doing.
 private enum Watchdog {
     private static let limit: TimeInterval = 5
+    nonisolated(unsafe) static var activity = ""
 
     static func start() {
         let thread = Thread {
@@ -107,7 +142,7 @@ private enum Watchdog {
     }
 
     private static func report() -> Never {
-        print("failed: The app hasn’t answered for \(Int(limit)) seconds.")
+        print("failed: The app hasn’t answered for \(Int(limit)) seconds (\(activity)).")
         fflush(stdout)
         let sample = Process()
         sample.executableURL = URL(filePath: "/usr/bin/sample")
