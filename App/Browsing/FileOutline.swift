@@ -44,7 +44,7 @@ struct FileOutline: View {
             options == other.options && colorRevision == other.colorRevision
         }
 
-        func sortedChildren(of folder: NodeID) -> [NodeID] {
+        func sortedChildren(of folder: NodeID, byName names: inout NameOrder) -> [NodeID] {
             let children = tree.children(of: folder).filter { id in
                 guard tree[id].flags.contains(.synthetic) else { return true }
                 return tree.kind(of: id).isFreeSpace ? options.showsFreeSpace : options.showsOtherSpace
@@ -59,10 +59,7 @@ struct FileOutline: View {
                 .sorted { ($0.change, $0.size) > ($1.change, $1.size) }
                 .map(\.id)
             case .modified: return children.sorted { tree[$0].modified > tree[$1].modified }
-            case .name:
-                return children.map { ($0, tree.name(of: $0)) }
-                    .sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
-                    .map(\.0)
+            case .name: return names.sorted(children, in: folder, of: tree)
             }
         }
     }
@@ -107,6 +104,7 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     private var content: FileOutline.Content?
     private var root = Item(.root)
     private var items: [NodeID: Item] = [:]
+    private var names = NameOrder()
     /// What's inside a closed package isn't listed. If it's selected, the row of the package is, and stands for it.
     private var standIns: [NodeID: [NodeID]] = [:]
     private var isUpdating = false
@@ -173,7 +171,7 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
             let position = outline.enclosingScrollView?.contentView.bounds.origin
             content = new
             root = Item(.root)
-            items = [:]
+            (items, names) = ([:], NameOrder())
             outline.reloadData()
             expand(folders)
             if old != nil, let position { scroll(to: position) }
@@ -258,7 +256,7 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     private func children(of item: Item) -> [Item] {
         if let children = item.children { return children }
         guard let content else { return [] }
-        let children = content.sortedChildren(of: item.id).map { id in
+        let children = content.sortedChildren(of: item.id, byName: &names).map { id in
             let child = items[id] ?? Item(id)
             items[id] = child
             return child
