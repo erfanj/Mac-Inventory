@@ -54,6 +54,7 @@ public final class DiskScanner: Sendable {
     private let live: LiveTree
     private let registry = KindRegistry()
     private let links = HardLinks()
+    private let limits = (allocated: SizeLimit(), logical: SizeLimit())
     private let isCancelled = Atomic<Bool>(false)
     private let isFull = Atomic<Bool>(false)
     private let currentDirectory = Atomic<Int>(0)
@@ -198,7 +199,7 @@ public final class DiskScanner: Sendable {
 
     private func work(on queue: WorkQueue, reader: some DirectoryReader) {
         var reader = reader
-        var listing = DirectoryListing(registry: registry, volume: volume)
+        var listing = DirectoryListing(registry: registry, volume: volume, limits: limits)
         var local: [WorkItem] = []
         while true {
             if isTooMany() { return queue.share(local) }

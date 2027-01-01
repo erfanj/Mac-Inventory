@@ -79,8 +79,8 @@ extension FileTree {
         let existing = syntheticNodes
         if existing.count == entries.count {
             for (id, entry) in zip(existing.reversed(), entries) {
-                nodes[id.index].allocated = max(0, entry.1)
-                nodes[id.index].logical = max(0, entry.1)
+                nodes[id.index].allocated = min(max(0, entry.1), SizeLimit.disk)
+                nodes[id.index].logical = nodes[id.index].allocated
             }
             return
         }
@@ -94,8 +94,8 @@ extension FileTree {
         }
         for (kind, bytes) in entries {
             var node = Node()
-            node.allocated = max(0, bytes)
-            node.logical = max(0, bytes)
+            node.allocated = min(max(0, bytes), SizeLimit.disk)
+            node.logical = node.allocated
             node.kind = kind.rawValue
             node.tint = kind.rawValue
             node.flags = .synthetic
@@ -114,8 +114,8 @@ extension FileTree {
         var index = id.index
         while index != 0 {
             index = Int(nodes[index].parent)
-            nodes[index].allocated += allocated
-            nodes[index].logical += logical
+            nodes[index].allocated = min(max(0, nodes[index].allocated + allocated), SizeLimit.total)
+            nodes[index].logical = min(max(0, nodes[index].logical + logical), SizeLimit.total)
             nodes[index].fileCount = UInt32(clamping: Int64(nodes[index].fileCount) + files)
         }
     }

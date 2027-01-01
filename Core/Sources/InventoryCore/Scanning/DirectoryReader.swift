@@ -34,10 +34,12 @@ struct DirectoryListing {
     private(set) var linked: [Int] = []
     private var kinds: KindLookup
     private let volume: ScannedVolume
+    private let limits: (allocated: SizeLimit, logical: SizeLimit)
 
-    init(registry: KindRegistry, volume: ScannedVolume) {
+    init(registry: KindRegistry, volume: ScannedVolume, limits: (allocated: SizeLimit, logical: SizeLimit)) {
         kinds = KindLookup(registry: registry)
         self.volume = volume
+        self.limits = limits
     }
 
     mutating func reset() {
@@ -70,10 +72,10 @@ struct DirectoryListing {
             entry.kind = key.map { kinds.number(for: $0) } ?? BuiltInKind.folder.rawValue
             if attributes.isMountPoint { entry.flags.insert(.mountPoint) } else { directoryCount += 1 }
         case .file, .symbolicLink, .other:
-            entry.allocated = attributes.allocated
-            entry.logical = attributes.logical
-            allocated += attributes.allocated
-            logical += attributes.logical
+            entry.allocated = limits.allocated.limited(attributes.allocated)
+            entry.logical = limits.logical.limited(attributes.logical)
+            allocated += entry.allocated
+            logical += entry.logical
             fileCount += 1
             if attributes.type == .symbolicLink {
                 entry.flags.insert(.symbolicLink)
@@ -143,9 +145,9 @@ struct PortableDirectoryReader: DirectoryReader {
                 default: attributes.type = .other
                 }
                 attributes.fileID = UInt64(info.st_ino)
-                attributes.allocated = Int64(info.st_blocks) * 512
+                attributes.allocated = Int64(info.st_blocks) &* 512
                 attributes.logical = Int64(info.st_size)
-                attributes.linkCount = UInt32(info.st_nlink)
+                attributes.linkCount = UInt32(clamping: info.st_nlink)
                 attributes.permissions = UInt32(info.st_mode) & 0o7777
                 attributes.isMountPoint = attributes.type == .directory && info.st_dev != folder.st_dev
                 #if canImport(Darwin)

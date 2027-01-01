@@ -11,8 +11,8 @@ import Glibc
 final class TemporaryFolder {
     let path: String
 
-    init() throws {
-        let base = FileManager.default.temporaryDirectory.appendingPathComponent("inventory-tests-\(UUID().uuidString)")
+    init(in place: URL = FileManager.default.temporaryDirectory) throws {
+        let base = place.appendingPathComponent("inventory-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         // The scanner reports real paths, and the temporary folder on macOS is behind a symbolic link.
         let resolved = realpath(base.path, nil)!

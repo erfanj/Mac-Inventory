@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import Synchronization
 import Testing
@@ -52,6 +53,45 @@ import Glibc
             return expected?.allocated != node.allocated || expected?.logical != node.logical
         }
         #expect(mismatches.isEmpty)
+    }
+
+    /// A file can have any length without using space for it. Together, these would have more than fits into a number.
+    @Test func filesThatClaimToBeHuge() throws {
+        #if os(Linux)
+        // The usual place only allows 16 TB.
+        let folder = try TemporaryFolder(in: URL(fileURLWithPath: "/dev/shm"))
+        #else
+        let folder = folder
+        #endif
+        for name in ["a", "b", "c/d", "c/e"] {
+            try folder.makeFile(name)
+            try #require(truncate(folder.absolute(name), .max - 65_535) == 0, "\(String(cString: strerror(errno)))")
+        }
+        try folder.makeFile("c/small", bytes: 10_000)
+        let tree = try DiskScanner(path: folder.path, threadCount: 1).runBlocking().tree
+        tree.checkInvariants()
+        #expect(tree[.root].logical >= 1 << 60)
+        #expect(tree[.root].logical <= SizeLimit.total)
+        #expect(tree[try tree.id("c/small")].logical == 10_000)
+        let sizes = tree.largestFiles(in: .root, limit: 9, metric: .logical, opensPackages: true).map { tree[$0].logical }
+        #expect(sizes == [1 << 60, 1 << 36, 1 << 36, 1 << 36, 10_000])
+        #expect(tree[.root].allocated < 1_000_000, "They don't use any space")
+    }
+
+    @Test func sumsAreNeverTooLarge() {
+        let limit = SizeLimit()
+        for size: Int64 in [0, 1, 4096, 1 << 36, 3_000_000_000_000] { #expect(limit.limited(size) == size) }
+        #expect(limit.limited(-1) == 0)
+        #expect(limit.limited(.min) == 0)
+        let sums = Mutex([Int64]())
+        DispatchQueue.concurrentPerform(iterations: 64) { thread in
+            let sum = (1...1_000).reduce(Int64(0)) { $0 + limit.limited(Int64(thread) << 50 + Int64($1) << 40) }
+            sums.withLock { $0.append(sum) }
+        }
+        let sum = sums.withLock { $0.reduce(0, +) }
+        #expect(sum <= 1 << 60 + 64_000 << 36)
+        #expect(sum >= 1 << 60 - 3_000_000_000_000)
+        #expect(SizeLimit.total.addingReportingOverflow(2 * SizeLimit.disk).overflow == false)
     }
 
     @Test func threadCountDoesNotChangeTheResult() throws {
