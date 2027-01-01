@@ -172,6 +172,14 @@ jobs:
       - run: |
           ditto -x -k build/app.zip build
           Scripts/self-test.sh "build/Mac Inventory.app" build/results
+      - name: TEMPORARY try the lazy list
+        if: ${{ !cancelled() && matrix.system == 'xcode-27' }}
+        run: |
+          for seed in 1 2 3 4 5 6; do
+            VARIANT=lazy "build/Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test lists --seconds 20 --seed $seed \
+              -AppleShowScrollBars Always -ApplePersistenceIgnoreState YES > "build/results/lazy $seed.txt" 2>&1 || true
+            grep -E '^(passed|failed)' "build/results/lazy $seed.txt" || true
+          done
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
