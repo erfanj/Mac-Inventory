@@ -61,6 +61,8 @@ final class Browser {
         var outdatedFolder: [UInt8]?
         /// Whether Full Disk Access would help.
         var needsFullDiskAccess = false
+        /// What people can take care of in Finder.
+        var filesForFinder: [URL] = []
     }
 
     private(set) var target: Target?

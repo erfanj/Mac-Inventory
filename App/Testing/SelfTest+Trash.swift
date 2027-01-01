@@ -102,6 +102,18 @@ extension SelfTest {
         browser.undoManager?.undo()
         try await expect(files, "undone after another scan")
 
+        // Some things can't be thrown away without a password, or only after a question. Finder can ask.
+        let locked = place.appending(path: three)
+        _ = chflags(locked.path(percentEncoded: false), UInt32(UF_IMMUTABLE))
+        try throwAway(three)
+        try await Self.wait("another explanation") { browser.problem != nil }
+        _ = chflags(locked.path(percentEncoded: false), 0)
+        guard browser.problem?.filesForFinder.map(\.lastPathComponent) == [three] else {
+            throw Failure("\(String(describing: browser.problem))")
+        }
+        browser.problem = nil
+        try await expect(files, "with a locked file")
+
         Watchdog.note("use Finder")
         /// Does something while another app is in front.
         func behindItsBack(_ action: () throws -> Void) async throws {

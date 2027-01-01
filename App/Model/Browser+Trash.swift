@@ -110,8 +110,7 @@ extension Browser {
 
             removeFromTree(identifiers(of: items.filter { !failed.contains($0.path) }, treeRevision: move.treeRevision))
             if let error, !failed.isEmpty {
-                let names = Self.describe(others.map(\.name), of: items.count)
-                problem = Problem(title: "\(names) couldn’t be moved to the Trash", message: error.localizedDescription)
+                problem = Self.problem(with: others, of: items.count, error)
             } else if !changed.isEmpty {
                 await explain(changed)
             }
@@ -139,6 +138,27 @@ extension Browser {
         if count == 1, let name = names.first { return "“\(name)”" }
         return names.count == count
             ? "\(count.formatted()) items" : "\(names.count.formatted()) of \(count.formatted()) items"
+    }
+
+    /// Says why items couldn't be moved to the Trash.
+    private static func problem(with items: [ScannedItem], of count: Int, _ error: any Error) -> Problem {
+        let title = "\(describe(items.map(\.name), of: count)) couldn’t be moved to the Trash"
+        guard (error as? CocoaError)?.code == .fileWriteNoPermission else {
+            return Problem(title: title, message: error.localizedDescription)
+        }
+        // For example apps from the App Store. Only Finder can ask for a password and then go on.
+        let isSingle = items.count == 1
+        let urls = items.map(\.url)
+        // It opens a window for each folder.
+        let folders = Set(urls.map { $0.deletingLastPathComponent() })
+        return Problem(
+            title: title,
+            message: isSingle
+                ? "It’s locked, or it belongs to the system or another user. Finder can still move it, and may ask for an "
+                    + "administrator’s password."
+                : "They’re locked, or they belong to the system or another user. Finder can still move them, and may ask for "
+                    + "an administrator’s password.",
+            filesForFinder: urls.count <= 1000 && folders.count <= 10 ? urls : [])
     }
 
     /// Says why items were left where they are, and offers to scan the folder around them again.
