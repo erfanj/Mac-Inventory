@@ -447,6 +447,88 @@ final class MacInventoryUITests: XCTestCase {
         app.radioButtons["Kinds"].click()
     }
 
+    /// A scan can be kept, looked at again later, and given to other programs.
+    @MainActor
+    func testSavedScans() throws {
+        let app = launchWithDemoFolder()
+        let map = app.groups["map"]
+        let (folder, name) = ("/Users/Shared", "Saved by a Test")
+        let panel = app.dialogs.firstMatch
+        func goTo(_ path: String) {
+            app.typeKey("g", modifierFlags: [.command, .shift])
+            Thread.sleep(forTimeInterval: 1)
+            app.typeText(path + "\r")
+            Thread.sleep(forTimeInterval: 1)
+        }
+        func save(_ button: String) {
+            XCTAssertTrue(panel.waitForExistence(timeout: 10))
+            app.typeText(name)
+            goTo(folder)
+            panel.buttons[button].firstMatch.click()
+            // There's one from the last time.
+            let replace = panel.sheets.buttons["Replace"]
+            if replace.waitForExistence(timeout: 1) { replace.click() }
+            XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        }
+        func waitForFile(_ path: String) throws -> Data {
+            for _ in 0..<50 where !FileManager.default.fileExists(atPath: path) { Thread.sleep(forTimeInterval: 0.1) }
+            return try Data(contentsOf: URL(filePath: path))
+        }
+
+        app.typeKey("s", modifierFlags: .command)
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        let suggestion = panel.textFields.firstMatch.value as? String ?? ""
+        XCTAssertTrue(suggestion.hasPrefix("Mac Inventory Demo 20"), suggestion)
+        save("Save")
+        let file = "\(folder)/\(name).inventory"
+        XCTAssertGreaterThan(try waitForFile(file).count, 10_000)
+
+        app.menuBars.menuItems["Table (CSV)…"].click()
+        save("Export")
+        let table = String(decoding: try waitForFile("\(folder)/\(name).csv"), as: UTF8.self)
+        XCTAssertTrue(table.contains("\n\(Self.demoFolder)/Downloads/Installer.dmg,File,"))
+        app.menuBars.menuItems["JSON…"].click()
+        save("Export")
+        let objects = try JSONSerialization.jsonObject(with: try waitForFile("\(folder)/\(name).json"))
+        XCTAssertEqual((objects as? [String: Any])?["scannedFolder"] as? String, Self.demoFolder)
+
+        app.typeKey("o", modifierFlags: [.command, .shift])
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        goTo(file)
+        panel.buttons["Open"].firstMatch.click()
+        let note = app.descendants(matching: .any)["savedScanNote"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        let trash = app.menuBars.menuItems["Move to Trash…"]
+        map.buttons["Installer.dmg"].click()
+        XCTAssertFalse(trash.isEnabled, "Nobody knows what's there by now")
+        app.radioButtons["Info"].click()
+        keepScreenshot(of: app, "saved scan")
+        note.buttons["Scan Again"].click()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(trash.isEnabled)
+
+        // It's on the start screen from now on.
+        app.typeKey("c", modifierFlags: [.command, .shift])
+        let recent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "start with a saved scan")
+        recent.click()
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        app.radioButtons["Kinds"].click()
+    }
+
+    @MainActor
+    func testOpeningADamagedScan() {
+        let app = launch("--scan", Self.demoFolder + " Copies/Damaged.inventory")
+        let text = NSPredicate(format: "value == %@", "“Damaged.inventory” couldn’t be opened")
+        let message = app.staticTexts.matching(text).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        keepScreenshot(of: app, "damaged scan")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Home Folder"].exists)
+    }
+
     /// Nobody has to wait for the disk, or listen to the fans, unless they want to know.
     @MainActor
     func testMeasuringManyFiles() {
@@ -512,6 +594,11 @@ final class MacInventoryUITests: XCTestCase {
 
         // It's gone before anyone was asked.
         switchWindow()
+        tile("Dataset.csv", in: first).click()
+        app.typeKey("r", modifierFlags: [.command, .shift])
+        let message = NSPredicate(format: "value == %@", "“Dataset.csv” isn’t there any more")
+        XCTAssertTrue(first.sheets.firstMatch.staticTexts.matching(message).firstMatch.waitForExistence(timeout: 5))
+        first.sheets.firstMatch.buttons["Cancel"].click()
         moveToTrash("Dataset.csv", in: first)
         expectRefusal(for: "Dataset.csv")
         keepScreenshot(of: app, "gone")

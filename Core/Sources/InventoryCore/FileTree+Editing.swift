@@ -73,8 +73,14 @@ extension FileTree {
 
     /// Adds entries for the parts of a volume that no scanned file accounts for.
     ///
-    /// They sit beside the volume's top-level folders but don't count towards its size.
-    public mutating func setVolumeSpace(free: Int64, other: Int64) {
+    /// Whatever is used but wasn't found belongs to other volumes on the same disk, to snapshots, or to folders that
+    /// can't be read.
+    public mutating func setSpace(_ space: Volume.Space) {
+        setVolumeSpace(free: space.free, other: space.capacity - space.free - nodes[0].allocated)
+    }
+
+    /// The entries sit beside the volume's top-level folders but don't count towards its size.
+    mutating func setVolumeSpace(free: Int64, other: Int64) {
         let entries: [(BuiltInKind, Int64)] = [(.otherSpace, other), (.freeSpace, free)]
         let existing = syntheticNodes
         if existing.count == entries.count {

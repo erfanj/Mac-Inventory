@@ -71,7 +71,8 @@ extension Browser {
         case .open: return items.count <= 20
         case .showInFinder: return isSingle || items.count <= 1000 && Set(items.map(tree.parent(of:))).count <= 10
         case .rescan:
-            return isSingle && canRescan && tree[first].isDirectory && !tree[first].flags.contains(.mountPoint)
+            return isSingle && canRescan && !tree.isSaved && tree[first].isDirectory
+                && !tree[first].flags.contains(.mountPoint)
         case .collect: return items.allSatisfy(tree.canMoveToTrash) && !items.allSatisfy { isCollected($0) }
         case .uncollect: return items.allSatisfy(collected.contains)
         case .moveToTrash: return !isScanning && items.allSatisfy(tree.canMoveToTrash)
@@ -82,12 +83,17 @@ extension Browser {
         guard let tree, let last = items.last, isAvailable(action, for: items) else { return }
         switch action {
         case .zoomIn: display(last)
-        case .quickLook: previewURL = previewURL == nil ? tree.url(of: last) : nil
-        case .open:
-            for url in items.map(tree.url(of:)) {
-                NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+        case .quickLook:
+            if previewURL == nil {
+                withFiles(of: [last]) { [self] urls in previewURL = urls.first }
+            } else {
+                previewURL = nil
             }
-        case .showInFinder: NSWorkspace.shared.activateFileViewerSelecting(items.map(tree.url(of:)))
+        case .open:
+            withFiles(of: items) { urls in
+                for url in urls { NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) }
+            }
+        case .showInFinder: withFiles(of: items) { NSWorkspace.shared.activateFileViewerSelecting($0) }
         case .copyPath:
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(items.map(tree.path(of:)).joined(separator: "\n"), forType: .string)
@@ -95,6 +101,31 @@ extension Browser {
         case .collect: collect(items)
         case .uncollect: removeFromCollected(items)
         case .moveToTrash: moveToTrash(items)
+        }
+    }
+
+    /// Does something with items if they're still there. Otherwise, macOS wouldn't do anything, and wouldn't say so.
+    private func withFiles(of items: [NodeID], _ action: @escaping @MainActor ([URL]) -> Void) {
+        guard let tree else { return }
+        Task {
+            let (urls, missing) = await inBackground {
+                let scanned = items.map(tree.scannedItem)
+                let statuses = ScannedItem.statuses(of: scanned)
+                // Many apps replace a file when they save it. It's still the one that people mean.
+                return (scanned.map(\.url), zip(scanned, statuses).filter { $1 == .missing }.map(\.0.url))
+            }
+            guard let first = missing.first else { return action(urls) }
+            let isSingle = missing.count == 1
+            let title = isSingle
+                ? "“\(first.lastPathComponent)” isn’t there any more"
+                : "\(missing.count.formatted()) items aren’t there any more"
+            let day = target?.date?.formatted(date: .long, time: .omitted) ?? ""
+            let message = (isSingle ? "It" : "They") + " may have been moved, renamed or deleted since "
+                + (tree.isSaved ? "\(day)." : "the scan.")
+            // Scanning a part of an old scan again makes no sense.
+            let folder = tree.isSaved
+                ? nil : await inBackground { tree.pathBytes(of: tree.unchangedFolder(around: items)) }
+            problem = Problem(title: title, message: message, outdatedFolder: folder)
         }
     }
 

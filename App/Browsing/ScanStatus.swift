@@ -39,7 +39,31 @@ struct ScanStatus: View {
 
     /// For a volume, it's known how much there is to find. For a folder, it isn't.
     private var fraction: Double? {
-        guard let volume = browser.target?.volume, volume.capacity > volume.free else { return nil }
-        return min(Double(browser.progress.allocated) / Double(volume.capacity - volume.free), 1)
+        guard let space = browser.target?.space, space.capacity > space.free else { return nil }
+        return min(Double(browser.progress.allocated) / Double(space.capacity - space.free), 1)
+    }
+}
+
+/// Shows that a file is being written.
+struct WritingStatus: View {
+    let browser: Browser
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ProgressView()
+                .controlSize(.small)
+            Text("Saving “\(name)”…")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Button("Stop", action: browser.stopWriting)
+        }
+        .frame(maxWidth: 400)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .floatingPanel()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("writingStatus")
     }
 }

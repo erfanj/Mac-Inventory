@@ -30,7 +30,6 @@ public struct ScanIssue: Sendable, Hashable {
 public struct ScanResult: Sendable {
     public var tree: FileTree
     public let issues: [ScanIssue]
-    public let folderCount: Int
     public let duration: Duration
 }
 
@@ -153,8 +152,7 @@ public final class DiskScanner: Sendable {
 
         settling.withLock { _ in links.settle(in: live) }
         let (tree, issues) = TreeBuilder(live: live, registry: registry, volume: volume).build()
-        return ScanResult(
-            tree: tree, issues: issues, folderCount: live.directories.count, duration: clock.now - start)
+        return ScanResult(tree: tree, issues: issues, duration: clock.now - start)
     }
 
     // MARK: Threads

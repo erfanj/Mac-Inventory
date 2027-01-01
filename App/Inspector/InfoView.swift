@@ -37,7 +37,9 @@ struct InfoView: View {
                 LabeledContent("Size on disk", value: node.allocated.asFileSize)
                 if !node.flags.contains(.synthetic) {
                     LabeledContent("Size of contents", value: node.logical.asFileSize)
-                    ReclaimableRow(measurement: measurement, size: node.allocated, isWanted: isWanted)
+                    if !tree.isSaved {
+                        ReclaimableRow(measurement: measurement, size: node.allocated, isWanted: isWanted)
+                    }
                     if node.isDirectory {
                         LabeledContent("Files", value: Int(node.fileCount).formatted())
                     }
@@ -61,18 +63,21 @@ struct InfoView: View {
                 ActionSection(browser: browser, items: [id])
             }
 
-            if id == .root, let duration = browser.scanDuration {
+            if id == .root, let date = browser.target?.date {
                 Section("Scan") {
-                    let format = Duration.UnitsFormatStyle.units(
-                        allowed: [.minutes, .seconds], fractionalPart: .show(length: 1))
-                    LabeledContent("Time needed", value: duration.formatted(format))
+                    LabeledContent("Date", value: date.formatted(date: .abbreviated, time: .shortened))
+                    if let duration = browser.scanDuration {
+                        let format = Duration.UnitsFormatStyle.units(
+                            allowed: [.minutes, .seconds], fractionalPart: .show(length: 1))
+                        LabeledContent("Time needed", value: duration.formatted(format))
+                    }
                 }
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .task(id: Measurement.Subject(items: [id], revision: browser.revision, isWanted: wanted == id)) {
-            let items = node.flags.contains(.synthetic) ? [] : [id]
+            let items = node.flags.contains(.synthetic) || tree.isSaved ? [] : [id]
             await measurement.measure(items, in: tree, with: browser.reclaimableSpace, isWanted: wanted == id)
         }
     }
@@ -143,7 +148,9 @@ struct GroupInfoView: View {
             Section {
                 LabeledContent("Size on disk", value: group.allocated.asFileSize)
                 LabeledContent("Size of contents", value: group.logical.asFileSize)
-                ReclaimableRow(measurement: measurement, size: group.allocated, isWanted: isWanted)
+                if !tree.isSaved {
+                    ReclaimableRow(measurement: measurement, size: group.allocated, isWanted: isWanted)
+                }
                 LabeledContent("Files", value: group.fileCount.formatted())
             }
 
@@ -152,8 +159,8 @@ struct GroupInfoView: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .task(id: Measurement.Subject(items: group.items, revision: browser.revision, isWanted: wanted == group)) {
-            await measurement.measure(
-                group.items, in: tree, with: browser.reclaimableSpace, isWanted: wanted == group)
+            let items = tree.isSaved ? [] : group.items
+            await measurement.measure(items, in: tree, with: browser.reclaimableSpace, isWanted: wanted == group)
         }
     }
 

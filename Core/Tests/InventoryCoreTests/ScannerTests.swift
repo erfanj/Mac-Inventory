@@ -26,7 +26,7 @@ import Glibc
         #expect(result.tree[.root].allocated == 0)
         #expect(result.tree[.root].fileCount == 0)
         #expect(result.tree.children(of: .root).isEmpty)
-        #expect(result.folderCount == 1)
+        #expect(result.tree.folderCount == 1)
         #expect(result.issues.isEmpty)
     }
 
@@ -41,7 +41,7 @@ import Glibc
         #expect(tree[.root].allocated == reference.allocated)
         #expect(tree[.root].logical == reference.logical)
         #expect(Int(tree[.root].fileCount) == reference.files.count)
-        #expect(result.folderCount == reference.folders.count)
+        #expect(result.tree.folderCount == reference.folders.count)
 
         let ids = tree.allIDs
         #expect(Set(ids.filter { tree[$0].isDirectory }.map(tree.path)) == reference.folders)
@@ -336,7 +336,7 @@ import Glibc
         close(descriptor)
 
         let result = try scan()
-        #expect(result.folderCount == 41)
+        #expect(result.tree.folderCount == 41)
         #expect(result.issues.isEmpty)
         #expect(result.tree[.root].logical == 5)
         let bottom = try #require(result.tree.allIDs.last)

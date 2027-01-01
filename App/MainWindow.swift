@@ -13,15 +13,15 @@ struct MainWindow: View {
             .frame(minWidth: 860, minHeight: 540)
             .overlay { if isDropTarget { DropHint() } }
             .dropDestination(for: URL.self) { urls, _ in
-                browser.open(firstFolderIn: urls)
+                browser.open(anyOf: urls)
                 return !urls.isEmpty
             } isTargeted: {
                 isDropTarget = $0
             }
-            .onOpenURL { browser.open($0) }
-            // A window that already shows something leaves folders opened in Finder to a new window.
+            .onOpenURL { browser.open(anyOf: [$0]) }
+            // A window that already shows something leaves what's opened in Finder to a new window.
             .handlesExternalEvents(preferring: isFree ? ["*"] : [], allowing: isFree ? ["*"] : [])
-            .task { if let folder = LaunchArguments.takeFolder() { browser.open(folder) } }
+            .task { if let place = LaunchArguments.takePlace() { browser.open(anyOf: [place]) } }
             .onChange(of: undoManager, initial: true) { browser.undoManager = undoManager }
             .onDisappear { browser.close() }
             .focusedSceneValue(browser)
@@ -66,18 +66,18 @@ private struct DropHint: View {
 
 /// `--scan <folder>` starts with a scan, for example:
 /// `open -a "Mac Inventory" --args --scan ~/Movies`
+/// It also takes a saved scan.
 @MainActor
 private enum LaunchArguments {
-    private static var folder: URL? = {
+    private static var place: URL? = {
         let arguments = CommandLine.arguments
         guard let flag = arguments.firstIndex(of: "--scan"), flag + 1 < arguments.count else { return nil }
-        let path = (arguments[flag + 1] as NSString).expandingTildeInPath
-        return URL(filePath: path, directoryHint: .isDirectory)
+        return URL(filePath: (arguments[flag + 1] as NSString).expandingTildeInPath)
     }()
 
-    /// Only the first window gets the folder.
-    static func takeFolder() -> URL? {
-        defer { folder = nil }
-        return folder
+    /// Only the first window gets it.
+    static func takePlace() -> URL? {
+        defer { place = nil }
+        return place
     }
 }

@@ -22,8 +22,14 @@ struct FileIcon: View {
         self.size = size
     }
 
-    init(folder: URL, size: CGFloat) {
-        sources = [.item(path: folder.filePath)]
+    init(url: URL, size: CGFloat) {
+        sources = [.item(path: url.filePath)]
+        self.size = size
+    }
+
+    /// The icon of a whole scan.
+    init(target: Browser.Target, isSaved: Bool, size: CGFloat) {
+        sources = isSaved ? [.type(target.space == nil ? .folder : .volume)] : [.item(path: target.url.filePath)]
         self.size = size
     }
 
@@ -94,7 +100,8 @@ enum FileIcons {
         let kind = tree.kind(of: id)
         if node.flags.contains(.synthetic) { return [.symbol(kind.isFreeSpace ? "square.dashed" : "gearshape")] }
         let type = Source.type(contentType(of: node, kind))
-        return node.isDirectory ? [type, .item(path: tree.path(of: id))] : [type]
+        // By now, something else can be in the place of a folder from an old scan, or nothing at all.
+        return node.isDirectory && !tree.isSaved ? [type, .item(path: tree.path(of: id))] : [type]
     }
 
     private static func contentType(of node: FileTree.Node, _ kind: FileKind) -> UTType {

@@ -15,9 +15,24 @@ struct AppCommands: Commands {
             Button("Scan Folder…", systemImage: "folder.badge.gearshape") { browser?.chooseFolder() }
                 .keyboardShortcut("o")
                 .disabled(browser == nil)
+            Button("Open Saved Scan…", systemImage: "clock.arrow.circlepath") { browser?.chooseSavedScan() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(browser == nil)
             Button("Scan Again", systemImage: "arrow.clockwise") { browser?.rescan() }
                 .keyboardShortcut("r")
                 .disabled(browser?.canRescan != true)
+        }
+
+        CommandGroup(before: .saveItem) {
+            Button("Save Scan…", systemImage: "square.and.arrow.down") { browser?.save() }
+                .keyboardShortcut("s")
+                .disabled(browser?.canSave != true)
+            Menu("Export As", systemImage: "square.and.arrow.up") {
+                Button("Table (CSV)…") { browser?.export(as: .csv) }
+                Button("JSON…") { browser?.export(as: .json) }
+            }
+            .disabled(browser?.canSave != true)
+            Divider()
         }
 
         CommandGroup(after: .pasteboard) {
@@ -122,8 +137,8 @@ struct ViewOptionsMenu: View {
         Divider()
         // These only exist after scanning a whole volume.
         Toggle("Show Free Space", isOn: $browser.options.showsFreeSpace)
-            .disabled(browser.target?.volume == nil)
+            .disabled(browser.target?.space == nil)
         Toggle("Show System & Hidden Space", isOn: $browser.options.showsOtherSpace)
-            .disabled(browser.target?.volume == nil)
+            .disabled(browser.target?.space == nil)
     }
 }

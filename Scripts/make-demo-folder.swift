@@ -105,3 +105,5 @@ for (name, megabytes) in [("Premiere.mov", 60), ("Trailer.mov", 20)] {
 }
 try! FileManager.default.copyItem(
     at: copies.appending(path: "Films/Premiere.mov"), to: copies.appending(path: "Backup/Premiere.mov"))
+// This starts like a saved scan, but there's nothing more.
+try! Data([0x89] + "MacInv".utf8 + [1, 200, 0, 0, 0]).write(to: copies.appending(path: "Damaged.inventory"))

@@ -1,3 +1,4 @@
+import InventoryCore
 import SwiftUI
 
 /// Where everything begins: pick a disk or a folder.
@@ -5,7 +6,7 @@ struct StartView: View {
     let browser: Browser
 
     @State private var volumes: [Volume] = []
-    @State private var recentFolders: [(url: URL, name: String)] = []
+    @State private var recentPlaces: [(url: URL, name: String)] = []
     @State private var hasFullDiskAccess = true
 
     var body: some View {
@@ -44,7 +45,7 @@ struct StartView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if !recentFolders.isEmpty { recents }
+                if !recentPlaces.isEmpty { recents }
             }
             .frame(maxWidth: 600)
             .padding(40)
@@ -69,15 +70,15 @@ struct StartView: View {
                 .font(.headline)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
-            ForEach(recentFolders, id: \.url) { folder in
+            ForEach(recentPlaces, id: \.url) { place in
                 Button {
-                    browser.open(folder.url)
+                    browser.open(anyOf: [place.url])
                 } label: {
                     HStack(spacing: 10) {
-                        FileIcon(folder: folder.url, size: 20)
-                        Text(folder.name)
+                        FileIcon(url: place.url, size: 20)
+                        Text(place.name)
                         Spacer(minLength: 20)
-                        Text((folder.url.filePath as NSString).abbreviatingWithTildeInPath)
+                        Text((place.url.filePath as NSString).abbreviatingWithTildeInPath)
                             .foregroundStyle(.secondary)
                             .truncationMode(.middle)
                     }
@@ -95,8 +96,8 @@ struct StartView: View {
 
     private func refresh() async {
         // A network volume that doesn't answer can make this take a while.
-        (volumes, recentFolders, hasFullDiskAccess) = await inBackground {
-            let recent = RecentFolders.all.map { ($0, FileManager.default.displayName(atPath: $0.filePath)) }
+        (volumes, recentPlaces, hasFullDiskAccess) = await inBackground {
+            let recent = RecentPlaces.all.map { ($0, FileManager.default.displayName(atPath: $0.filePath)) }
             return (Volume.mounted(), recent, FullDiskAccess.isGranted)
         }
         // Gets this ready before the first scan.
@@ -110,13 +111,14 @@ private struct VolumeCard: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            FileIcon(folder: volume.url, size: 52)
+            FileIcon(url: volume.url, size: 52)
             VStack(alignment: .leading, spacing: 7) {
                 Text(volume.name)
                     .font(.headline)
                     .lineLimit(1)
-                CapacityBar(fraction: Double(volume.capacity - volume.available) / Double(volume.capacity))
-                Text("\(volume.available.asFileSize) available of \(volume.capacity.asFileSize)")
+                let space = volume.space
+                CapacityBar(fraction: Double(space.capacity - space.available) / Double(space.capacity))
+                Text("\(space.available.asFileSize) available of \(space.capacity.asFileSize)")
                     .font(.callout)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)

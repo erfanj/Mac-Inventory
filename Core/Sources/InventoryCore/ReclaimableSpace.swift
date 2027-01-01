@@ -47,10 +47,13 @@ public final class ReclaimableSpace: Sendable {
     public func unknownFiles(in ids: [NodeID], of tree: FileTree) -> Int { unknown(in: ids, of: tree).count }
 
     /// Adds up what all files inside some items would free together. None of the items may be inside another. Returns nil
-    /// if the disk can't tell, if that takes too long, or if the task is cancelled. What was found out until then is kept.
+    /// if the disk can't tell, if that takes too long, if the task is cancelled, or if the tree is from a saved scan. What
+    /// was found out until then is kept.
     ///
     /// This can be a lot of files, so call it in the background.
     public func measure(_ ids: [NodeID], in tree: FileTree, within limit: Duration? = nil) -> FreedSpace? {
+        // Other files can have the same paths by now.
+        if tree.isSaved { return nil }
         let end = limit.map { ContinuousClock.now + $0 }
         guard ask(about: unknown(in: ids, of: tree), in: tree, until: end) else { return nil }
 

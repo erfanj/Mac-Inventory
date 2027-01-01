@@ -64,6 +64,19 @@ extension FileTree {
         }
     }
 
+    /// The number of folders that belong to the scan, including the scanned one.
+    public var folderCount: Int {
+        var (count, stack) = (1, [0])
+        while let folder = stack.popLast() {
+            for index in nodes[folder].children
+            where nodes[index].isDirectory && nodes[index].flags.isDisjoint(with: [.removed, .mountPoint]) {
+                count += 1
+                if nodes[index].childCount > 0 { stack.append(index) }
+            }
+        }
+        return count
+    }
+
     /// Breaks a folder's contents down by category and kind, largest first.
     public func usage(in id: NodeID, metric: SizeMetric, opensPackages: Bool) -> [CategoryUsage] {
         var bytes = [Int64](repeating: 0, count: kinds.count)

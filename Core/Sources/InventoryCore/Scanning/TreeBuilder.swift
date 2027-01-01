@@ -51,7 +51,7 @@ struct TreeBuilder {
                 nodes[parent].modified = max(nodes[parent].modified, nodes[index].modified)
             }
         }
-        tintFolders(&nodes)
+        Self.tintFolders(&nodes)
 
         let names = ContiguousArray(UnsafeBufferPointer(start: live.names.base, count: live.names.count))
         issues.sort { $0.path < $1.path }
@@ -98,7 +98,7 @@ struct TreeBuilder {
             nodes[folder.node].firstChild = UInt32(first)
             nodes[folder.node].childCount = UInt32(nodes.count - first)
         }
-        tintFolders(&nodes)
+        Self.tintFolders(&nodes)
         return FileTree(nodes: nodes, names: names, kinds: kinds, rootPath: live.rootPath, volume: volume)
     }
 
@@ -146,7 +146,7 @@ struct TreeBuilder {
     }
 
     /// Gives folders the colour of their largest file. Packages keep their own.
-    private func tintFolders(_ nodes: inout ContiguousArray<FileTree.Node>) {
+    static func tintFolders(_ nodes: inout ContiguousArray<FileTree.Node>) {
         nodes.withUnsafeMutableBufferPointer { nodes in
             for index in nodes.indices.reversed()
             where nodes[index].childCount > 0 && !nodes[index].flags.contains(.package) {

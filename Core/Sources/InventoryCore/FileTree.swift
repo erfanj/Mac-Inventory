@@ -90,6 +90,8 @@ public struct FileTree: Sendable {
     /// Absolute path of the scanned folder.
     public let rootPath: String
     var volume = ScannedVolume()
+    /// Whether this was read from a file. Then nobody knows what's on the disk by now, or whether it's the same Mac.
+    public internal(set) var isSaved = false
 
     public subscript(id: NodeID) -> Node { nodes[id.index] }
 
@@ -185,7 +187,7 @@ public struct FileTree: Sendable {
 
     /// Whether an item can be moved to the Trash.
     public func canMoveToTrash(_ id: NodeID) -> Bool {
-        id != .root && volume.hasTrash
+        id != .root && !isSaved && volume.hasTrash
             && nodes[id.index].flags.isDisjoint(with: [.systemProtected, .mountPoint, .synthetic, .removed])
     }
 

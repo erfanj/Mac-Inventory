@@ -30,17 +30,25 @@ func measure<T>(_ work: () throws -> T) rethrows -> (T, Double) {
     return (result, milliseconds(clock.now - start))
 }
 
+func number(_ text: String, for argument: String) -> Int {
+    guard let number = Int(text), (1...1000).contains(number) else { fail("\(argument) needs a number from 1 to 1000") }
+    return number
+}
+
 let usage = """
-    usage: inventory <folder> [--threads n] [--runs n]
+    usage: inventory <folder or saved scan> [--output file] [--threads n] [--runs n]
                      [--image file.ppm] [--size WIDTHxHEIGHT] [--dark] [--zoom path] [--logical]
 
     Scans a folder and prints where its space goes. With --runs, repeats the scan and prints timings.
+    With --output, also saves the scan, so that this tool and the app can open it later. If the file's name ends in .csv
+    or .json, it's made for other programs instead.
     With --image, also draws the treemap.
     """
 
 var path: String?
 var threads: Int?
 var runs = 1
+var output: String?
 var image: String?
 var imageSize = (width: 1600, height: 1000)
 var isDark = false
@@ -51,12 +59,15 @@ var arguments = CommandLine.arguments.dropFirst().makeIterator()
 while let argument = arguments.next() {
     func value() -> String { arguments.next() ?? { fail("\(argument) needs a value\n\n\(usage)") }() }
     switch argument {
-    case "--threads": threads = Int(value())
-    case "--runs": runs = max(1, Int(value()) ?? 1)
+    case "--threads": threads = number(value(), for: argument)
+    case "--runs": runs = number(value(), for: argument)
+    case "--output", "-o": output = value()
     case "--image": image = value()
     case "--size":
         let parts = value().split(separator: "x").compactMap { Int($0) }
-        guard parts.count == 2, parts.allSatisfy({ (1...16_384).contains($0) }) else { fail(usage) }
+        guard parts.count == 2, parts.allSatisfy({ (1...16_384).contains($0) }) else {
+            fail("--size needs a width and a height, such as 1600x1000")
+        }
         imageSize = (parts[0], parts[1])
     case "--dark": isDark = true
     case "--zoom": zoom = value()
@@ -71,31 +82,63 @@ while let argument = arguments.next() {
 }
 guard let path else { fail(usage) }
 
-var last: ScanResult?
-var times: [Double] = []
-for _ in 0..<runs {
-    let scanner = DiskScanner(path: path, threadCount: threads)
+/// What to show, and how it was obtained.
+func load(_ path: String, threads: Int?) -> (scan: SavedScan, verb: String) {
+    let url = URL(fileURLWithPath: path)
+    if SavedScan.isSavedScan(url) {
+        do { return (try SavedScan(contentsOf: url), "opened") } catch {
+            fail("Couldn't open \(path): \(error.localizedDescription)")
+        }
+    }
     do {
-        let result = try scanner.runBlocking()
-        times.append(milliseconds(result.duration))
-        last = result
+        let result = try DiskScanner(path: path, threadCount: threads).runBlocking()
+        let volume = Volume(url: URL(fileURLWithPath: result.tree.rootPath, isDirectory: true))
+        let details = SavedScan.Details(
+            name: volume?.name ?? result.tree.name(of: .root), date: Date(), issues: result.issues, space: volume?.space)
+        return (SavedScan(tree: result.tree, details: details), "scanned")
+    } catch ScanError.cannotOpen(_, let number) {
+        fail("Couldn't scan \(path): \(String(cString: strerror(number)))")
     } catch {
         fail("Couldn't scan \(path): \(error)")
     }
 }
-guard let result = last else { exit(1) }
-let tree = result.tree
+
+var (loaded, time) = measure { load(path, threads: threads) }
+var times = [time]
+for _ in 1..<runs {
+    (loaded, time) = measure { load(path, threads: threads) }
+    times.append(time)
+}
+let (scan, verb) = loaded
+let tree = scan.tree
 let root = tree[.root]
 
 print("\(tree.rootPath)")
+if verb == "opened" { print("  scanned on \(scan.details.date.formatted(date: .abbreviated, time: .shortened))") }
 print("  \(formatted(root.allocated)) on disk, \(formatted(root.logical)) of content")
-print("  \(root.fileCount) files in \(result.folderCount) folders, \(result.issues.count) folders unreadable")
+print("  \(root.fileCount) files in \(tree.folderCount) folders, \(scan.details.issues.count) folders unreadable")
 let sorted = times.sorted()
-print(String(format: "  scanned in %.0f ms (fastest of %d: %.0f ms)", sorted[sorted.count / 2], runs, sorted[0]))
+print(String(format: "  \(verb) in %.0f ms (fastest of %d: %.0f ms)", sorted[sorted.count / 2], runs, sorted[0]))
 
 for category in tree.usage(in: .root, metric: options.metric, opensPackages: true) where category.bytes > 0 {
     let kinds = category.kinds.prefix(3).map(\.kind.name).joined(separator: ", ")
     print("  \(formatted(category.bytes))\t\(category.category.title) (\(category.files) files: \(kinds))")
+}
+
+if let output {
+    let url = URL(fileURLWithPath: output)
+    do {
+        let (_, time) = try measure {
+            if let format = ScanExport.Format(rawValue: url.pathExtension.lowercased()) {
+                try ScanExport.write(scan, as: format, to: url)
+            } else {
+                try scan.write(to: url)
+            }
+        }
+        print(String(format: "  saved in %.0f ms", time))
+    } catch {
+        fail("Couldn't write \(output): \(error.localizedDescription)")
+    }
 }
 
 if let image {

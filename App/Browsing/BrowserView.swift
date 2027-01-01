@@ -144,7 +144,7 @@ private struct Sidebar: View {
                 browser.display(.root)
             } label: {
                 HStack(spacing: 10) {
-                    FileIcon(folder: target.url, size: 32)
+                    FileIcon(target: target, isSaved: browser.isSavedScan, size: 32)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(target.name)
                             .font(.headline)
@@ -169,6 +169,31 @@ private struct Sidebar: View {
 }
 
 // MARK: Map and inspector
+
+/// Tells that the map shows how things were some time ago.
+private struct SavedScanNote: View {
+    let browser: Browser
+    let date: Date
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label(
+                "Saved scan from \(date.formatted(date: .long, time: .shortened))", systemImage: "clock.arrow.circlepath"
+            )
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            Button("Scan Again") { browser.rescan() }
+                .controlSize(.small)
+                .disabled(!browser.canRescan)
+                .help("See what’s in \(browser.target?.url.filePath ?? "") now")
+        }
+        .font(.callout)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 7)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("savedScanNote")
+    }
+}
 
 private struct MapAndInspector: View {
     let browser: Browser
@@ -219,12 +244,22 @@ private struct MapAndInspector: View {
     }
 }
 
+/// Comes up from the bottom edge of the map.
+private struct RisingPanel: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(24)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
 private struct MapPane: View {
     let browser: Browser
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(spacing: 0) {
+            if browser.isSavedScan, let date = browser.target?.date { SavedScanNote(browser: browser, date: date) }
             TreemapView(browser: browser)
                 .clipShape(.rect(cornerRadius: 6))
                 .padding(.horizontal, 8)
@@ -234,13 +269,14 @@ private struct MapPane: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    if browser.showsProgress {
-                        ScanStatus(browser: browser)
-                            .padding(24)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    if let name = browser.fileInProgress {
+                        WritingStatus(browser: browser, name: name).modifier(RisingPanel())
+                    } else if browser.showsProgress {
+                        ScanStatus(browser: browser).modifier(RisingPanel())
                     }
                 }
                 .animation(.smooth, value: browser.showsProgress)
+                .animation(.smooth, value: browser.fileInProgress)
             PathBar(browser: browser)
         }
         // The gaps between the largest folders have this colour. This way there's no visible edge around the map.

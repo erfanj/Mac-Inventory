@@ -55,6 +55,10 @@ jobs:
           sudo launchctl enable system/com.apple.backupd
           sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.backupd.plist
       - run: swift test --package-path Core -c release -Xswiftc -enable-testing
+      - name: Test the command line tool
+        run: |
+          swift build --package-path Core -c release -Xswiftc -enable-testing --product inventory
+          Scripts/test-tool.sh
 
   app:
     name: Build and test the app

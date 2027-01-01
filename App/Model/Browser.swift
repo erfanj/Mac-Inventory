@@ -9,8 +9,10 @@ final class Browser {
     struct Target: Equatable {
         let url: URL
         var name: String
-        /// Set if it's a whole volume and not a folder.
-        var volume: Volume?
+        /// How much room the disk has. Nil if it's a folder and not a whole disk.
+        var space: Volume.Space?
+        /// When it was scanned. Nil until that's done for the first time.
+        var date: Date?
 
         init(url: URL) {
             self.url = url
@@ -20,12 +22,20 @@ final class Browser {
         init(volume: Volume) {
             url = volume.url
             name = volume.name
-            self.volume = volume
+            space = volume.space
+        }
+
+        init(_ scan: SavedScan) {
+            url = URL(filePath: scan.tree.rootPath, directoryHint: .isDirectory)
+            name = scan.details.name
+            space = scan.details.space
+            date = scan.details.date
         }
 
         /// Asks the disk for what the URL alone doesn't tell, which can take a while.
         mutating func lookUp() {
-            volume = Volume(url: url)
+            let volume = Volume(url: url)
+            space = volume?.space
             name = volume?.name ?? FileManager.default.displayName(atPath: url.filePath)
         }
     }
@@ -101,6 +111,9 @@ final class Browser {
         }
     }
 
+    /// The name of a file that's being written, if that takes a while.
+    private(set) var fileInProgress: String?
+
     // What the window's sheets and panels show.
     var previewURL: URL?
     /// Everything that the Quick Look panel can go through.
@@ -120,7 +133,9 @@ final class Browser {
     @ObservationIgnored var lastMove: Task<Void, Never>?
     /// How many times something was moved to the Trash or back.
     @ObservationIgnored var finishedMoves = 0
+    @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var writeTask: Task<Void, Never>?
     @ObservationIgnored private var progressTask: Task<Void, Never>?
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
@@ -132,16 +147,40 @@ final class Browser {
     /// Scans a folder or volume and shows it in this window.
     func open(_ url: URL) { open(Target(url: url)) }
 
-    /// Scans the first folder among some things that were dropped on the window.
-    func open(firstFolderIn urls: [URL]) {
-        Task {
-            if let folder = await inBackground({ urls.first(where: \.isFolder) }) {
-                open(folder)
-            } else if let url = urls.first {
+    /// Shows the first folder or saved scan among some things, for example those that were dropped on the window.
+    func open(anyOf urls: [URL]) {
+        openTask?.cancel()
+        openTask = Task {
+            let place = await inBackground { Place(anyOf: urls) }
+            guard !Task.isCancelled else { return }
+            switch place {
+            case .folder(let url): open(url)
+            case .savedScan(let url): await openSavedScan(url)
+            case .other(let name):
                 problem = Problem(
-                    title: "“\(url.lastPathComponent)” isn’t a folder",
-                    message: "Drop a folder or disk on the window to see what’s in it.")
+                    title: "“\(name)” can’t be opened",
+                    message: "Mac Inventory shows what’s in folders, disks and the scans that it has saved.")
+            case .missing(let name):
+                problem = Problem(
+                    title: "“\(name)” isn’t there", message: "It may have been moved, renamed or deleted.")
+            case nil: break
             }
+        }
+    }
+
+    private func openSavedScan(_ file: URL) async {
+        let result = await inBackground { Result { try SavedScan(contentsOf: file) } }
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let scan):
+            close()
+            target = Target(scan)
+            issues = scan.details.issues
+            replaceTree(with: scan.tree)
+            RecentPlaces.add(file)
+        case .failure(let error):
+            problem = Problem(
+                title: "“\(file.lastPathComponent)” couldn’t be opened", message: error.localizedDescription)
         }
     }
 
@@ -154,6 +193,9 @@ final class Browser {
             replaceTree(with: result.tree)
         }
     }
+
+    /// Whether this shows how things were some time ago, and not what's there now.
+    var isSavedScan: Bool { tree?.isSaved == true }
 
     /// Scans everything again. What's on screen stays there until the new scan is done.
     func rescan() {
@@ -171,7 +213,8 @@ final class Browser {
     /// Scans one folder again and leaves the rest as it is.
     func rescan(_ id: NodeID) {
         guard let tree, canRescan else { return }
-        if id == .root { return rescan() }
+        // A new folder doesn't belong into an old scan.
+        if id == .root || tree.isSaved { return rescan() }
         let path = tree.path(of: id)
         startScan(of: path) { [self] result in
             // The folder may have been moved to the Trash in the meantime.
@@ -219,6 +262,7 @@ final class Browser {
 
     /// Goes back to the start screen.
     func close() {
+        openTask?.cancel()
         scanTask?.cancel()
         scanTask = nil
         isScanning = false
@@ -239,6 +283,8 @@ final class Browser {
     ) {
         guard let target else { return }
         let path = folder ?? target.url.filePath
+        // All that's known about a saved scan is how it was.
+        let looksUpTarget = isFirst || isSavedScan
         let movesBefore = finishedMoves
         progress = ScanProgress()
         isScanning = true
@@ -250,30 +296,31 @@ final class Browser {
             // Even this can take a while, if the disk is asleep or on a server.
             let (scanner, target) = await inBackground {
                 var target = target
-                if isFirst { target.lookUp() }
+                if looksUpTarget { target.lookUp() }
                 return (DiskScanner(path: path), target)
             }
             guard !Task.isCancelled else { return }
-            self.target = target
-            if isFirst, target.volume == nil { RecentFolders.add(target.url) }
+            if isFirst { self.target = target }
             do {
                 // Ends together with the scan, and as soon as someone stops it.
                 async let _ = follow(scanner, showsPreviews: isFirst)
                 var result = try await scanner.run()
-                var volume = target.volume
-                if let before = volume {
-                    (result, volume) = await inBackground { [result] in
+                var newTarget = target
+                if let before = target.space {
+                    (result, newTarget.space) = await inBackground { [result] in
                         // How much is free may have changed. Noting that in the tree makes a copy of it.
                         var result = result
-                        let now = Volume(url: before.url) ?? before
-                        if folder == nil { result.tree.setSpace(of: now) }
+                        let now = Volume(url: target.url)?.space ?? before
+                        if folder == nil { result.tree.setSpace(now) }
                         return (result, now)
                     }
                 }
                 guard !Task.isCancelled else { return }
                 isScanning = false
-                self.target?.volume = volume
+                if folder == nil { newTarget.date = .now }
+                self.target = newTarget
                 completion(result)
+                if looksUpTarget, newTarget.space == nil { RecentPlaces.add(newTarget.url) }
                 // Nobody knows whether the scan got there before or after that.
                 if finishedMoves != movesBefore { rescan(folder.flatMap { tree?.node(atPath: $0) } ?? .root) }
             } catch {
@@ -318,6 +365,35 @@ final class Browser {
         problem = Problem(title: "“\(name)” couldn’t be scanned", message: reason)
     }
 
+    // MARK: Writing files
+
+    /// Runs some work that makes a file, and tells people if it takes a while or doesn't succeed.
+    func write(to url: URL, _ work: @escaping @Sendable () throws -> Void) {
+        stopWriting()
+        let name = url.lastPathComponent
+        writeTask = Task {
+            // Ends together with the work.
+            async let _ = announce(name)
+            let result = await inBackground { Result(catching: work) }
+            guard !Task.isCancelled else { return }
+            fileInProgress = nil
+            if case .failure(let error) = result {
+                problem = Problem(title: "“\(name)” couldn’t be saved", message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func announce(_ name: String) async {
+        try? await Task.sleep(for: .milliseconds(500))
+        if !Task.isCancelled { fileInProgress = name }
+    }
+
+    /// Nothing is left of a file that isn't complete.
+    func stopWriting() {
+        writeTask?.cancel()
+        fileInProgress = nil
+    }
+
     // MARK: The tree
 
     private func replaceTree(with newTree: FileTree?, isPreview: Bool = false) {
@@ -337,7 +413,7 @@ final class Browser {
     }
 
     private func treeWasEdited() {
-        if let volume = target?.volume { tree?.setSpace(of: volume) }
+        if let space = target?.space { tree?.setSpace(space) }
         // Sizes may have changed, and some items may be gone.
         updateSelectedGroup()
         if let tree { collected = ItemGroup(collected.items, in: tree) }
@@ -524,14 +600,6 @@ final class Browser {
             self.matches = matches
             searchRevision += 1
         }
-    }
-}
-
-extension FileTree {
-    /// Whatever is used but wasn't found belongs to other volumes on the same disk, to snapshots, or to folders that
-    /// can't be read.
-    fileprivate mutating func setSpace(of volume: Volume) {
-        setVolumeSpace(free: volume.free, other: volume.capacity - volume.free - self[.root].allocated)
     }
 }
 

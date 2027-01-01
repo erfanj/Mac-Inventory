@@ -91,7 +91,9 @@ struct PathBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(count) not readable")
         .help("Folders that couldn’t be read")
-        .popover(isPresented: $showsIssues, arrowEdge: .bottom) { IssueList(issues: browser.issues) }
+        .popover(isPresented: $showsIssues, arrowEdge: .bottom) {
+            IssueList(issues: browser.issues, isOld: browser.isSavedScan)
+        }
     }
 }
 
@@ -178,12 +180,14 @@ private struct Breadcrumbs: View {
 
 private struct IssueList: View {
     let issues: [ScanIssue]
+    /// Whether they're from a saved scan. Then it's too late to do something about them.
+    let isOld: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("These folders couldn’t be read, so their size is missing.")
                 .font(.headline)
-            if issues.contains(where: \.isPrivacyRestriction) {
+            if !isOld, issues.contains(where: \.isPrivacyRestriction) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(
                         "macOS protects some of them. Mac Inventory can read them if you allow Full Disk Access, and then "
