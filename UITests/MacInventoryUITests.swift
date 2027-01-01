@@ -662,7 +662,8 @@ final class MacInventoryUITests: XCTestCase {
         add.click()
         goTo(Self.demoFolder + "/Developer", in: app)
         app.dialogs.firstMatch.buttons["Leave Out"].firstMatch.click()
-        let folder = app.staticTexts[Self.demoFolder + "/Developer"]
+        // The inspector can show the same path.
+        let folder = app.descendants(matching: .any)["leftOutFolders"].staticTexts[Self.demoFolder + "/Developer"]
         XCTAssertTrue(folder.waitForExistence(timeout: 5))
         let settings = XCTAttachment(screenshot: app.windows.containing(.button, identifier: "Add…").firstMatch.screenshot())
         settings.name = "settings"
@@ -705,6 +706,67 @@ final class MacInventoryUITests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(message.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Home Folder"].exists)
+    }
+
+    /// The app knows what people can probably do without. It says why, and leaves everything where it is until they decide.
+    @MainActor
+    func testCleaningUp() {
+        let home = Self.demoFolder + " Home"
+        let app = launch("--scan", home, "-homeFolder", home)
+        let tab = app.radioButtons["Clean Up"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.click()
+        func suggestion(_ kind: String) -> XCUIElement { app.buttons["suggestion-\(kind)"] }
+        func item(_ name: String) -> XCUIElement {
+            app.buttons.matching(identifier: "suggestedItem")
+                .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", name, name)).firstMatch
+        }
+        XCTAssertTrue(suggestion("xcodeBuilds").waitForExistence(timeout: 10))
+        for kind in [
+            "deviceSupport", "simulators", "oldProjects", "downloads", "appCaches", "deviceBackups", "docker", "trash",
+        ] { XCTAssertTrue(suggestion(kind).exists, "\(kind) should be suggested") }
+        keepScreenshot(of: app, "suggestions")
+
+        // A click shows all of it on the map.
+        suggestion("xcodeBuilds").click()
+        let size = app.descendants(matching: .any)["pathBarSize"]
+        XCTAssertTrue((size.value as? String ?? "").hasPrefix("2 items, "), "\(size.value ?? "nothing")")
+        app.buttons["Show items of Xcode Builds"].click()
+        XCTAssertTrue(item("Weather").waitForExistence(timeout: 5))
+        XCTAssertTrue(item("Chess").exists)
+        // These have names that say nothing. Something else tells what people call them.
+        app.buttons["Show items of Unused Simulators"].click()
+        XCTAssertTrue(item("iPhone 17 Pro (iOS 26.1)").waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "suggested items")
+        app.buttons["Hide items of Xcode Builds"].click()
+        XCTAssertTrue(item("Chess").waitForNonExistence(timeout: 5))
+
+        let builds = home + "/Library/Developer/Xcode/DerivedData"
+        func buildsAreThere() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: builds).count) ?? 0 }
+        XCTAssertEqual(buildsAreThere(), 2)
+        app.buttons["collect-xcodeBuilds"].click()
+        let collected = app.descendants(matching: .any)["collected"]
+        XCTAssertTrue(collected.waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "suggestion collected")
+        XCTAssertEqual(buildsAreThere(), 2)
+        collected.buttons["Move to Trash…"].click()
+        let confirm = app.sheets.firstMatch.buttons["Move to Trash"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.click()
+        XCTAssertTrue(suggestion("xcodeBuilds").waitForNonExistence(timeout: 5))
+        XCTAssertEqual(buildsAreThere(), 0)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(suggestion("xcodeBuilds").waitForExistence(timeout: 5))
+        XCTAssertEqual(buildsAreThere(), 2)
+
+        // Nothing like that is in here.
+        app.outlines["files"].staticTexts["Movies"].click()
+        app.typeKey("o", modifierFlags: .command)
+        goTo(home + "/Movies", in: app)
+        app.dialogs.firstMatch.buttons["Scan"].firstMatch.click()
+        XCTAssertTrue(app.staticTexts["Nothing to Clean Up"].waitForExistence(timeout: 10))
+        keepScreenshot(of: app, "nothing to clean up")
+        app.radioButtons["Kinds"].click()
     }
 
     /// Nobody has to wait for the disk, or listen to the fans, unless they want to know.

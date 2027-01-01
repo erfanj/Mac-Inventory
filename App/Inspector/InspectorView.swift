@@ -6,7 +6,7 @@ enum Inspector {
     enum Tab: String, CaseIterable, Identifiable {
         // It's saved under this name since colours could only stand for kinds.
         case legend = "kinds"
-        case largest, info
+        case largest, suggestions, info
 
         var id: Self { self }
     }
@@ -21,7 +21,8 @@ enum Inspector {
     }
 }
 
-/// The panel on the right: what the displayed folder consists of, its largest files, and details about one item.
+/// The panel on the right: what the displayed folder consists of, its largest files, what someone can do without, and
+/// details about one item.
 struct InspectorView: View {
     let browser: Browser
 
@@ -29,18 +30,20 @@ struct InspectorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Show", selection: $tab) {
-                ForEach(Inspector.Tab.allCases) { Text(title(of: $0)) }
+            // All titles should be there in full, also in a narrow inspector.
+            ViewThatFits(in: .horizontal) {
+                tabs.fixedSize()
+                tabs.controlSize(.small).fixedSize()
+                tabs.controlSize(.mini)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(12)
-            .accessibilityIdentifier("inspectorTabs")
+            .padding(.horizontal, 8)
+            .padding(.vertical, 12)
 
             if let tree = browser.tree, !browser.isPreview {
                 switch tab {
                 case .legend: LegendView(browser: browser, tree: tree)
                 case .largest: LargestFilesView(browser: browser, tree: tree)
+                case .suggestions: SuggestionsView(browser: browser, tree: tree)
                 case .info:
                     if let group = browser.selectedGroup {
                         GroupInfoView(browser: browser, tree: tree, group: group)
@@ -58,6 +61,15 @@ struct InspectorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    private var tabs: some View {
+        Picker("Show", selection: $tab) {
+            ForEach(Inspector.Tab.allCases) { Text(title(of: $0)) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityIdentifier("inspectorTabs")
+    }
+
     private func title(of tab: Inspector.Tab) -> String {
         switch tab {
         case .legend:
@@ -67,6 +79,8 @@ struct InspectorView: View {
             case .change: "Changes"
             }
         case .largest: "Largest"
+        // "Suggestions" would be too long.
+        case .suggestions: "Clean Up"
         case .info: "Info"
         }
     }

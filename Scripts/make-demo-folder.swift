@@ -4,12 +4,15 @@
 //
 //     swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo" [scale]
 //
-// With a scale of 1, the folder takes up about 21 GB. Next to it, there's a small folder with files that share their data.
+// With a scale of 1, the folder takes up about 21 GB. Next to it, there are two smaller ones: one with files that share
+// their data, and one that looks like a home folder with a lot to clean up.
 import Foundation
 
 let arguments = CommandLine.arguments
 guard arguments.count > 1 else { fatalError("Tell me where to put the folder.") }
-let root = arguments[1]
+let demo = arguments[1]
+/// Where `file` puts things.
+var root = demo
 let scale = arguments.count > 2 ? Double(arguments[2])! : 1
 
 /// Always gives the same numbers, so that every run makes the same folder.
@@ -100,7 +103,7 @@ files("Downloads/Receipt #.pdf", 20, megabytes: 0.1...1, days: 10...700)
 file("Downloads/Notes without extension", megabytes: 95, days: 1300)
 
 // A copy that Finder makes shares its data with the original until one of them changes.
-let copies = URL(fileURLWithPath: root + " Copies", isDirectory: true)
+let copies = URL(fileURLWithPath: demo + " Copies", isDirectory: true)
 try? FileManager.default.removeItem(at: copies)
 for folder in ["Films", "Backup"] {
     try! FileManager.default.createDirectory(at: copies.appending(path: folder), withIntermediateDirectories: true)
@@ -112,3 +115,48 @@ try! FileManager.default.copyItem(
     at: copies.appending(path: "Films/Premiere.mov"), to: copies.appending(path: "Backup/Premiere.mov"))
 // This starts like a saved scan, but there's nothing more.
 try! Data([0x89] + "MacInv".utf8 + [1, 200, 0, 0, 0]).write(to: copies.appending(path: "Damaged.inventory"))
+
+// A home folder with things in well-known places that someone can do without, and some that look similar.
+root = demo + " Home"
+try? FileManager.default.removeItem(atPath: root)
+
+func text(_ path: String, _ text: String, days: Double) {
+    file(path, megabytes: 0, days: days)
+    let path = "\(root)/\(path)"
+    try! Data(text.utf8).write(to: URL(fileURLWithPath: path))
+    try! FileManager.default.setAttributes([.modificationDate: Date.now - days * 24 * 60 * 60], ofItemAtPath: path)
+}
+
+func propertyList(_ path: String, _ contents: [String: String], days: Double) {
+    let data = try! PropertyListSerialization.data(fromPropertyList: contents, format: .xml, options: 0)
+    text(path, String(decoding: data, as: UTF8.self), days: days)
+}
+
+let builds = "Library/Developer/Xcode/DerivedData"
+files("\(builds)/Weather-abcdefghijklmnopqrstuvwxyzab/Build/Module#.o", 40, megabytes: 2...20, days: 2...9)
+files("\(builds)/Chess-bcdefghijklmnopqrstuvwxyzabc/Build/Module#.o", 20, megabytes: 2...9, days: 150...160)
+files("Library/Developer/Xcode/iOS DeviceSupport/iPhone17,1 26.1 (23B85)/Symbols/Part #", 8, megabytes: 40...90, days: 60...61)
+let simulator = "Library/Developer/CoreSimulator/Devices/0A1B2C3D-4E5F-4061-8273-94A5B6C7D8E9"
+propertyList(
+    "\(simulator)/device.plist",
+    ["name": "iPhone 17 Pro", "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-1"], days: 200)
+files("\(simulator)/data/Library/Part #", 6, megabytes: 30...60, days: 200...210)
+
+files("Library/Caches/Homebrew/downloads/Package #.tar.gz", 9, megabytes: 5...20, days: 20...300)
+files("Library/Caches/com.apple.Maps/Tiles/#", 30, megabytes: 1...4, days: 1...40)
+files("Library/Caches/Player/Covers/#.jpg", 50, megabytes: 0.2...1, days: 1...90)
+files("Library/Caches/JetBrains/IDE/LocalHistory/#", 3, megabytes: 10...20, days: 5...9)
+files(".npm/_cacache/content-v2/#", 60, megabytes: 0.5...2, days: 30...500)
+
+files("Code/Website/node_modules/package-#/index.js", 200, megabytes: 0.05...0.9, days: 300...310)
+text("Code/Website/package.json", "{}", days: 250)
+files("Code/Weather/node_modules/package-#/index.js", 90, megabytes: 0.05...0.9, days: 300...310)
+text("Code/Weather/package.json", "{}", days: 2)
+
+let backup = "Library/Application Support/MobileSync/Backup/00008140-001C2D3E4F5A6B7C"
+propertyList("\(backup)/Info.plist", ["Device Name": "Anna’s iPhone", "Product Name": "iPhone 14"], days: 400)
+files("\(backup)/0#/part", 20, megabytes: 10...30, days: 400...401)
+file("Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw", megabytes: 350, days: 1)
+file(".Trash/Old Film.mov", megabytes: 120, days: 30)
+files("Movies/Clip #.mov", 8, megabytes: 30...90, days: 10...900)
+files("Documents/Letter #.pdf", 30, megabytes: 0.5...4, days: 10...900)

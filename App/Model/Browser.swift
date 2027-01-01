@@ -126,11 +126,14 @@ final class Browser {
     private(set) var legend: Legend?
     /// The largest files in the displayed folder. Only includes those that are highlighted, if something is.
     private(set) var largestFiles: [NodeID] = []
+    /// What someone can probably do without, anywhere in the scan. Nil until that's known.
+    private(set) var suggestions: [Suggestion]?
 
     var options = ViewOptions.saved {
         didSet {
             guard options != oldValue else { return }
             options.save()
+            if options.metric != oldValue.metric { updateSuggestions() }
             if options.metric != oldValue.metric || options.opensPackages != oldValue.opensPackages {
                 updateFilter()
             } else if options.coloring != oldValue.coloring {
@@ -180,6 +183,7 @@ final class Browser {
     @ObservationIgnored private var comparisonTask: Task<Void, Never>?
     @ObservationIgnored private var filterTask: Task<Void, Never>?
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?
+    @ObservationIgnored private var suggestionsTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
 
     // MARK: Scanning
@@ -456,7 +460,7 @@ final class Browser {
         (selectedItems, selectedGroup, collected) = ([], nil, ItemGroup())
         hover.item = nil
         trashCandidate = nil
-        (legend, largestFiles, picked, matches) = (nil, [], nil, nil)
+        (legend, largestFiles, picked, matches, suggestions) = (nil, [], nil, nil, nil)
         if case .kind = highlight { highlight = nil }
         if let old = comparison { comparison = Comparison(with: old.changes.earlier, from: old.date) }
         treeChanged()
@@ -475,6 +479,7 @@ final class Browser {
         revision += 1
         updateComparison()
         updateFilter()
+        updateSuggestions()
     }
 
     /// Takes items out of the tree after they were moved to the Trash.
@@ -564,6 +569,16 @@ final class Browser {
         if previewURL != nil, !tree[id].flags.contains(.synthetic) { previewURL = tree.url(of: id) }
         guard !tree.isInside(id, displayed) else { return }
         if let common = tree.ancestors(of: displayed).last(where: { tree.isInside(id, $0) }) { display(common) }
+    }
+
+    /// Selects some items, and zooms out as far as it takes to show all of them.
+    func reveal(_ ids: [NodeID]) {
+        guard !isPreview, let tree else { return }
+        let folder = (tree.ancestors(of: displayed) + [displayed]).last { folder in
+            ids.allSatisfy { $0 != folder && tree.isInside($0, folder) }
+        }
+        if let folder { display(folder) }
+        select(ids)
     }
 
     /// Selects what a list says. Those that were selected before keep their order.
@@ -733,6 +748,18 @@ final class Browser {
             guard !Task.isCancelled else { return }
             self.legend = legend
             self.largestFiles = largestFiles
+        }
+    }
+
+    private func updateSuggestions() {
+        suggestionsTask?.cancel()
+        guard let tree, !isPreview else { return }
+        let (metric, now) = (options.metric, scanTime)
+        suggestionsTask = Task {
+            let suggestions = await inBackground {
+                tree.suggestions(home: ScanSettings.homeFolder, metric: metric, at: now)
+            }
+            if !Task.isCancelled { self.suggestions = suggestions }
         }
     }
 

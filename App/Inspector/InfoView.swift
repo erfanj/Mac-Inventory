@@ -62,6 +62,10 @@ struct InfoView: View {
                 }
             }
 
+            if node.flags.contains(.synthetic), !tree.isSaved, !tree.kind(of: id).isFreeSpace, let target = browser.target {
+                HiddenSpaceSections(target: target, revision: browser.revision)
+            }
+
             if !node.flags.contains(.synthetic) {
                 Section("Where") {
                     Text(tree.path(of: id))
@@ -115,6 +119,57 @@ struct InfoView: View {
         }
         if node.flags.contains(.systemProtected) { return "macOS protects this item. It can’t be deleted." }
         return nil
+    }
+}
+
+/// Tells more about the space that isn't in any file, and where people can do something about it.
+private struct HiddenSpaceSections: View {
+    let target: Browser.Target
+    /// Of the tree. When that has changed, the disk may have as well.
+    let revision: Int
+
+    @State private var snapshots: [Snapshot] = []
+
+    var body: some View {
+        let purgeable = target.space.map { $0.available - $0.free } ?? 0
+        Section {
+            if purgeable > 0 { LabeledContent("Purgeable", value: purgeable.asFileSize) }
+            Button("Open Storage Settings…", action: SystemPlace.storageSettings.open)
+                .task(id: revision) {
+                    // The startup disk has one part for macOS, and another one where all files are.
+                    let path = target.url.filePath == "/" ? "/System/Volumes/Data" : target.url.filePath
+                    snapshots = await inBackground { Snapshot.all(onDiskOf: path) ?? [] }
+                }
+        } footer: {
+            if purgeable > 0 {
+                explanation(
+                    "macOS frees purgeable space by itself when it’s needed. It’s in snapshots, in caches, and in files "
+                        + "that are in iCloud as well.")
+            }
+        }
+        if !snapshots.isEmpty {
+            let areFromTimeMachine = snapshots.allSatisfy(\.isFromTimeMachine)
+            Section {
+                LabeledContent(
+                    areFromTimeMachine ? "Time Machine snapshots" : "Snapshots", value: snapshots.count.formatted())
+                if snapshots.contains(where: \.isFromTimeMachine) {
+                    Button("Open Time Machine Settings…", action: SystemPlace.timeMachineSettings.open)
+                }
+            } footer: {
+                explanation(
+                    "They show how the disk was at some time, and keep what was changed or deleted since then. "
+                        + (areFromTimeMachine
+                            ? "macOS deletes them after a day, or when it needs the space."
+                            : "Disk Utility can list and delete them."))
+            }
+        }
+    }
+
+    private func explanation(_ text: String) -> some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
