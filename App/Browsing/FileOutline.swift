@@ -182,7 +182,9 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
 
     /// The folders around each of them have to come first, so that they're open by then.
     private func expand(_ folders: [NodeID?]) {
-        for case let folder? in folders { if let item = item(for: folder) { outline.expandItem(item) } }
+        outline.update {
+            for case let folder? in folders { if let item = item(for: folder) { outline.expandItem(item) } }
+        }
     }
 
     private func scroll(to position: CGPoint) {
@@ -220,12 +222,14 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         // A lot of them can be in the same folder, so there's only one look at each folder.
         var (folders, packages): (Set<NodeID>, [NodeID: NodeID]) = ([], [:])
         var listed: [Item] = []
-        for id in ids {
-            guard let folder = tree.parent(of: id) else { continue }
-            if folders.insert(folder).inserted { packages[folder] = open(folder) }
-            let package = packages[folder]
-            if let package { standIns[package, default: []].append(id) }
-            if let item = item(for: package ?? id) { listed.append(item) }
+        outline.update {
+            for id in ids {
+                guard let folder = tree.parent(of: id) else { continue }
+                if folders.insert(folder).inserted { packages[folder] = open(folder) }
+                let package = packages[folder]
+                if let package { standIns[package, default: []].append(id) }
+                if let item = item(for: package ?? id) { listed.append(item) }
+            }
         }
         // Rows move while folders are being opened, so this has to wait until all of them are.
         let rows = rows(of: listed)
@@ -340,6 +344,26 @@ extension NSEvent.ModifierFlags {
 private final class OutlineView: NSOutlineView {
     var menuForRow: ((Int) -> NSMenu?)?
     var pressSpace: (() -> Void)?
+
+    /// Opens or closes many folders at once. Otherwise, the rows on screen would be brought up to date after each of them,
+    /// which takes minutes for thousands of folders.
+    func update(_ changes: () -> Void) {
+        beginUpdates()
+        changes()
+        endUpdates()
+    }
+
+    // With the Option key, people open or close everything inside as well.
+
+    override func expandItem(_ item: Any?, expandChildren: Bool) {
+        guard expandChildren else { return super.expandItem(item, expandChildren: false) }
+        update { super.expandItem(item, expandChildren: true) }
+    }
+
+    override func collapseItem(_ item: Any?, collapseChildren: Bool) {
+        guard collapseChildren else { return super.collapseItem(item, collapseChildren: false) }
+        update { super.collapseItem(item, collapseChildren: true) }
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let row = row(at: convert(event.locationInWindow, from: nil))
