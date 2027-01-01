@@ -166,6 +166,36 @@ For a whole disk, the sum at the top is what the disk says: it includes space th
 The earlier scan stays in memory. After something has gone to the Trash or has been scanned again, everything is compared
 anew in the background.
 
+## Suggestions
+
+The Clean Up panel lists what someone can probably do without. `SuggestionRules` has the places where such things are, and
+`FileTree+Suggestions` finds them in a scan. Nothing else is read for that, so it takes a few milliseconds, and also works
+for the home folders of others.
+
+Apps are free to keep something precious even in a cache, and some do. So there are only places for which Apple or the
+makers of a tool say that things there can go, and known exceptions are left out. JetBrains' apps and Android Studio keep the
+history of local changes in their caches, for example, and Poetry keeps environments there that projects still use. What's
+next to a cache stays as well: Hugging Face's models can be downloaded again, but not the key that someone has signed in
+with.
+
+- Folders in **projects** are only suggested if the file that a tool makes them from is next to them (`node_modules` and
+  `package.json`, for example), and if nothing else in the project has changed for three months. What programs keep for
+  themselves isn't a project: packages, hidden folders, and everything in a Library.
+- A **simulator** keeps its place in Xcode. Only what's on it goes, and then it starts like a new one.
+- What **doesn't come back** has a section of its own, and isn't part of the sum at the top: backups of iPhones and iPads that
+  are older than six months, Docker's disk image, and the Trash. The disk image can't go to the Trash as long as Docker is
+  there, because that would be the end of all images, containers and volumes at once.
+
+Nothing is chosen in advance. Collecting a suggestion puts it with the other collected items, and they only go to the Trash
+after the usual question.
+
+### What has to stay
+
+A Library can be the largest thing on the map, and it's easy to take it for something to throw away. macOS protects many
+folders that it needs, but not all, and not on every Mac. So `SpecialFolders` marks those without which a Mac or someone's
+account doesn't work, and those with everything that's in a cloud. They can't go to the Trash, but what's in them can. Before
+something goes there from a cloud, or from a place where apps keep their data, the question says what else that means.
+
 ## The app
 
 - `Browser` is the model of one window: the scan, the displayed folder, the selection, search and highlighting. Views only
@@ -180,8 +210,13 @@ anew in the background.
 - `FileIcons` also draws icons in the background. Usually, macOS does that when a view is about to appear, and for each
   type of file that a Mac hasn't shown before, it takes a tenth of a second. Because of that, the results of the very
   first search once took two to three seconds to appear.
+- A server that doesn't answer any more stops every thread that asks it something, for minutes or forever. Swift only has as
+  many threads for tasks as there are processor cores. So work in the background goes to threads of its own
+  (`inBackground`), and the start screen asks about each disk separately.
 - The inspector is an ordinary column. With SwiftUI's own `inspector`, layout in a narrow window never ended on macOS
   27.0, and macOS stopped the app. `testNarrowWindow` makes sure that this doesn't come back.
+- Lists in the inspector lay out all of their rows at once (`ScrollingRows`), so they're kept short. With a lazy stack, the app
+  froze on macOS 27.0 when a list became a little longer than the room for it while the pointer was over the window.
 - Moving an item to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
   settings, and ⌘Z puts the item back.
 - Something else can have taken an item's place since the scan. Right before the app moves it to the Trash, `ScannedItem`
@@ -192,3 +227,13 @@ anew in the background.
   inside or taking something out again. The app then says what helps. It doesn't ask Finder to do it instead: macOS would
   want to know whether the app may control Finder and get at the documents and data there, and that's far more than it
   takes to put a file back. GitHub's Macs run without this protection, so the tests don't notice it.
+
+## Tests
+
+- The engine's tests run on Linux and on every version of macOS that the app supports. Some use real disk images, snapshots
+  and copies, others made-up trees with a lot of chance in them. `Scripts/test-tool.sh` tries the command line tool.
+- UI tests click through the app like a person would, in the newest version of macOS.
+- Debug versions of the app can use themselves (`App/Testing`). `Scripts/self-test.sh` lets them do that on each version of
+  macOS: go from one list to another, do everything at random for a while, scan the whole disk, and work with a folder that has
+  50,000 files. They fail if the app doesn't answer for too long, or if it shows something else in the end than what's on the
+  disk. They also take pictures of what people see on each version.
