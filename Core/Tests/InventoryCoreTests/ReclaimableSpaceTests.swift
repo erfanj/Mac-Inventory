@@ -278,22 +278,24 @@ import Glibc
         #expect(try freed("original") == whole)
     }
 
+    private static let isOnGitHub = ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil
+
     /// The disk says that these don't have any space to themselves. But they aren't shared with anything either.
-    @Test func compressedFilesAreTheirOwn() throws {
-        // macOS can only be told to compress a file while it's being copied. On the same disk, macOS 27 makes a clone
-        // instead, but what's in an archive has to be written anew.
-        let text = (0..<400_000).map { "Line \($0) of a long text. " }.joined()
-        try Data(text.utf8).write(to: URL(filePath: folder.absolute("text")))
-        try run("/usr/bin/ditto", "-c", "-k", folder.absolute("text"), folder.absolute("archive.zip"))
-        let answer = try run(
-            "/usr/bin/ditto", "-x", "-k", "--hfsCompression", folder.absolute("archive.zip"), folder.absolute("packed"))
+    ///
+    /// What comes with macOS is compressed, and a copy from the system's volume stays like that. Making one takes an
+    /// administrator, so this only runs on GitHub's Macs.
+    @Test(.enabled(if: isOnGitHub)) func compressedFilesAreTheirOwn() throws {
+        try folder.makeFolder("packed")
+        let copy = folder.absolute("packed/font.ttc")
+        let script = "ditto /System/Library/Fonts/Menlo.ttc '\(copy)' && chown \(getuid()) '\(copy)'"
+        let answer = try run("/usr/bin/sudo", "-n", "/bin/sh", "-c", script)
         var info = stat()
-        try #require(lstat(folder.absolute("packed/text"), &info) == 0, "\(answer)")
+        try #require(lstat(copy, &info) == 0, "\(answer)")
         try #require(info.st_flags & UInt32(UF_COMPRESSED) != 0)
         let size = Int64(info.st_blocks) * 512
-        #expect(size > 0 && size < info.st_size / 2, "\(size) of \(info.st_size)")
+        #expect(size > 0 && size < info.st_size, "\(size) of \(info.st_size)")
         #expect(try measure("packed") == FreedSpace(bytes: size, held: size))
-        try makeClone("copy", of: "packed/text")
+        try makeClone("copy", of: "packed/font.ttc")
         #expect(try freed("packed") == 0)
         try #require(unlink(folder.absolute("copy")) == 0)
         #expect(try freed("packed") == size)
@@ -309,8 +311,7 @@ import Glibc
     }
 
     /// Takes a snapshot of the startup disk, so this only runs on GitHub's Macs.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil))
-    func timeMachineKeepsWhatItHas() throws {
+    @Test(.enabled(if: isOnGitHub)) func timeMachineKeepsWhatItHas() throws {
         for name in ["old", "growing"] { try folder.makeFile(name, bytes: 1_000_000) }
         let size = try #require(try freed("old"))
         #expect(try measure("old", "growing") == FreedSpace(bytes: 2 * size))

@@ -79,8 +79,9 @@ import Glibc
         #expect(tree[.root].logical <= SizeLimit.total)
         #expect(tree[try tree.id("c/small")].logical == 10_000)
         let sizes = tree.largestFiles(in: .root, limit: 9, metric: .logical, opensPackages: true).map { tree[$0].logical }
-        let isTooMuch = length >= 1 << 60
-        #expect(sizes == (isTooMuch ? [1 << 60, 1 << 36, 1 << 36, 1 << 36] : Array(repeating: length, count: 4)) + [10_000])
+        var expected = [Int64](repeating: length, count: 4)
+        if length >= 1 << 60 { expected = [1 << 60, 1 << 36, 1 << 36, 1 << 36] }
+        #expect(sizes == expected + [10_000])
         #expect(tree[.root].allocated < 1_000_000, "They don't use any space")
     }
 
