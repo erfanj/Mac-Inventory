@@ -356,6 +356,39 @@ final class MacInventoryUITests: XCTestCase {
         keepScreenshot(of: app, "wide again")
     }
 
+    /// The path of something deep in folders once was too long for a narrow window. It pushed the map aside, and what was
+    /// below the pointer could stay highlighted for good.
+    @MainActor
+    func testPointingInANarrowWindow() {
+        let app = launchWithDemoFolder()
+        let window = app.windows.firstMatch
+        let (map, path) = (app.groups["map"], app.groups["path"])
+        let tabs = app.radioGroups["inspectorTabs"]
+        let width = window.frame.width
+        resize(window, toWidth: 300)
+        XCTAssertLessThan(window.frame.width, 900)
+        app.outlines["files"].staticTexts["Developer"].click()
+        app.typeKey("+", modifierFlags: .command)
+        waitForTitle("Developer", in: app)
+        app.menuBars.firstMatch.hover()
+        Thread.sleep(forTimeInterval: 0.7)
+
+        let (mapFrame, tabsFrame) = (map.frame, tabs.frame)
+        // The 1,600 small packages of a website are in the corner.
+        map.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.93)).hover()
+        XCTAssertTrue(path.buttons["node_modules"].waitForExistence(timeout: 3))
+        keepScreenshot(of: app, "narrow with a long path")
+        XCTAssertEqual(map.frame, mapFrame)
+        XCTAssertEqual(tabs.frame, tabsFrame)
+        XCTAssertLessThanOrEqual(app.staticTexts["pathBarSize"].frame.maxX, mapFrame.maxX)
+
+        app.menuBars.firstMatch.hover()
+        XCTAssertTrue(path.buttons["node_modules"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(path.buttons["Developer"].exists)
+        resize(window, toWidth: width)
+        XCTAssertGreaterThan(window.frame.width, 900)
+    }
+
     @MainActor
     func testStoppingAScan() {
         let app = launch("--scan", "/")
