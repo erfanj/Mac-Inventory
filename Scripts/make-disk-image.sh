@@ -66,8 +66,8 @@ patiently hdiutil convert -quiet -ov "$work/image.dmg" -format ULMO -o "$image"
 # Is everything in there and unchanged?
 attach -readonly -nobrowse "$image"
 codesign --verify --strict "$disk/$name.app"
-diff -r "$app" "$disk/$name.app"
+diff -r --no-dereference "$app" "$disk/$name.app"
 test "$(readlink "$disk/Applications")" = /Applications
 
-(cd build && shasum -a 256 "$(basename "$image")" > "$(basename "$image").sha256")
+(cd "$(dirname "$image")" && shasum -a 256 "$(basename "$image")" > "$(basename "$image").sha256")
 echo "Done: $PWD/$image"

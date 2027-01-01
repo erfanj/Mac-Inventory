@@ -28,7 +28,6 @@ allow() {
     sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access
         (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier, flags)
         VALUES ('kTCCServiceSystemPolicyAllFiles', '$id', 0, 2, 4, 1, X'$(xxd -p /tmp/requirement | tr -d '\n')', 'UNUSED', 0)"
-    sudo killall tccd; sleep 2
 }
 
 sw_vers; csrutil status
@@ -37,28 +36,29 @@ python3 -m http.server 8123 --bind 127.0.0.1 2> /tmp/server.log & server=$!
 trap 'kill $server' EXIT
 sleep 2
 
-for name in certificate adhoc switched off tampered; do
-    echo; echo "== $name"
+# One pair of versions, from the first start to the start after the update.
+try() {
+    name=$1
     id="io.github.erfanj.MacInventoryUpdates.$name"
     app="/Applications/Updates $name.app"
-    ditto "$name/1/Updates $name.app" "$app"
-    [ $name = off ] && defaults write "$id" SUEnableAutomaticChecks -bool false
     case $name in adhoc | switched) after=1 ;; *) after=0 ;; esac
     case $name in off | tampered) newest=1 ;; *) newest=2 ;; esac
-
-    answer=$(start)
-    check "before it's allowed, access is not 0" yes "$([ "${answer#* }" != 0 ] && echo yes || echo "no ($answer)")"
-    allow
-    quit
-    # Starting again could already install the update, so the version is only looked at after that.
-    if [ "$(version "$app")" = 1 ]; then
-        check "version 1 with Full Disk Access" "1 0" "$(start)"
-        for _ in $(seq 40); do grep -q "GET /$name/update.dmg" /tmp/server.log && break; sleep 1; done
-        sleep 12
-        [ $name = certificate ] && screencapture -x /tmp/update-test.png
-        quit
+    echo "== $name"
+    check "version 1 with Full Disk Access" "1 0" "$(start)"
+    if [ $newest = 2 ]; then
+        # Once the update is ready, Sparkle's installer waits for the app to quit.
+        for _ in $(seq 60); do pgrep -f "$id.*Autoupdate" > /dev/null && break; sleep 1; done
+        sleep 3
+    else
+        sleep 25
     fi
-    for _ in $(seq 30); do [ "$(version "$app")" = 2 ] && break; sleep 1; done
+    [ $name = certificate ] && screencapture -x /tmp/update-test.png
+    quit
+    if [ $newest = 2 ]; then
+        for _ in $(seq 30); do [ "$(version "$app")" = 2 ] && break; sleep 1; done
+    else
+        sleep 5
+    fi
     check "version after quitting" $newest "$(version "$app")"
     check "looked for updates" "$([ $name = off ] && echo no || echo yes)" \
         "$(grep -q "GET /$name/appcast.xml" /tmp/server.log && echo yes || echo no)"
@@ -68,10 +68,34 @@ for name in certificate adhoc switched off tampered; do
     if [ $after = 0 ]; then
         check "access afterwards" "$newest 0" "$answer"
     else
-        check "permission gets lost" yes "$([ "${answer#* }" != 0 ] && echo yes || echo "no ($answer)")"
+        check "permission gets lost" "2 yes" "${answer% *} $([ "${answer#* }" != 0 ] && echo yes || echo no)"
     fi
     quit
+    return $failed
+}
+
+names="certificate adhoc switched off tampered"
+# Before anything is allowed. Automatic updates are off meanwhile, so that version 1 stays.
+for name in $names; do
+    id="io.github.erfanj.MacInventoryUpdates.$name"
+    app="/Applications/Updates $name.app"
+    ditto "$name/1/Updates $name.app" "$app"
+    defaults write "$id" SUEnableAutomaticChecks -bool false
+    answer=$(start)
+    check "$name: no access before it's allowed" yes \
+        "$(case $answer in "1 1" | "1 2") echo yes ;; *) echo "no ($answer)" ;; esac)"
+    quit
+    allow
+    [ $name = off ] || defaults delete "$id" SUEnableAutomaticChecks
 done
+check "updates looked for while that's off" 0 "$(grep -c GET /tmp/server.log)"
+sudo killall tccd; sleep 2
+
+# They don't touch each other, so they can all run at once.
+tries=()
+for name in $names; do try $name > "/tmp/update-test-$name.txt" 2>&1 & tries+=($!); done
+for job in "${tries[@]}"; do wait "$job" || failed=1; done
+for name in $names; do echo; cat "/tmp/update-test-$name.txt"; done
 
 echo; echo "== The same version, downloaded with a browser"
 id=io.github.erfanj.MacInventoryUpdates.certificate
