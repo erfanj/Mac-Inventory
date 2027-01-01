@@ -91,7 +91,9 @@ extension SelfTest {
         await browser.lastMove?.value
         try await Task.sleep(for: .seconds(1))
         guard browser.selectedItems.count == some.count else { throw Failure("\(browser.selectedItems.count) came back.") }
+        print("  memory: \(Self.memory)")
         try await act("close") { browser.close() }
+        print("  memory without the scan: \(Self.memory)")
         Watchdog.note("the end")
 
         // That's on a slow virtual Mac.

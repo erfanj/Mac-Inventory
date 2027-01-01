@@ -103,6 +103,17 @@ struct SelfTest {
         }
     }
 
+    /// How much memory the app needs, the way Activity Monitor counts it.
+    static var memory: String {
+        var usage = rusage_info_v4()
+        let status = withUnsafeMutablePointer(to: &usage) { usage in
+            usage.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+            }
+        }
+        return status == 0 ? "\(usage.ri_phys_footprint / 1_000_000) MB" : "unknown"
+    }
+
     static func wait(_ what: String, for limit: Duration = .seconds(30), until isDone: () -> Bool) async throws {
         let end = ContinuousClock.now + limit
         while !isDone() {
@@ -165,7 +176,7 @@ struct SelfTest {
             try await Self.wait("the first scan") { browser.canSave && !browser.isScanning }
             try await monkey.run(for: .seconds(8))
             try await monkey.finish()
-            print("  \(monkey.steps) steps")
+            print("  \(monkey.steps) steps, memory: \(Self.memory)")
         }
     }
 
@@ -176,8 +187,17 @@ struct SelfTest {
         print("\(browser.tree?.nodes.count ?? 0) items in \(browser.scanDuration ?? .zero)")
         let monkey = Monkey(browser: browser, window: try window, folder: nil, seed: seed)
         try await monkey.run(for: .seconds(seconds), pauses: [20, 100, 300, 600])
-        print("  \(monkey.steps) steps")
+        print("  \(monkey.steps) steps, memory: \(Self.memory)")
         try await monkey.finish()
+        for _ in 0..<3 {
+            browser.close()
+            try await Task.sleep(for: .seconds(1))
+            print("  memory without the scan: \(Self.memory)")
+            browser.open(URL(filePath: "/"))
+            try await Self.wait("another scan", for: .seconds(300)) { browser.canSave && !browser.isScanning }
+            try await Self.wait("the numbers", for: .seconds(60)) { browser.legend != nil && browser.suggestions != nil }
+            print("  memory with it: \(Self.memory)")
+        }
     }
 }
 

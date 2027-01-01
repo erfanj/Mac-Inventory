@@ -93,8 +93,11 @@ extension SelfTest {
         open(places[6..<20])
         try await answer("Open")
         try await expect(names[3..<20], "a lot of them")
+        print("  memory with \(windows.count) windows: \(Self.memory)")
         act("close all windows")
         try await closeAll()
+        try await Task.sleep(for: .seconds(1))
+        print("  memory without windows: \(Self.memory)")
     }
 }
 #endif
