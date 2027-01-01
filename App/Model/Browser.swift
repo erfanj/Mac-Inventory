@@ -742,7 +742,8 @@ final class Browser {
         if let comparison, !comparison.isUpToDate { return }
         let request = LegendRequest(
             tree: tree, folder: displayed, metric: options.metric, opensPackages: options.opensPackages,
-            coloring: coloring, highlight: highlight, filter: filter, picked: picked, now: scanTime)
+            coloring: coloring, earlierDate: comparison?.date, highlight: highlight, filter: filter, picked: picked,
+            now: scanTime)
         statisticsTask = Task {
             let (legend, largestFiles) = await inBackground { (request.legend(), request.largestFiles()) }
             guard !Task.isCancelled else { return }

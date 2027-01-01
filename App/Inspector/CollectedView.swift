@@ -36,6 +36,8 @@ struct CollectedView: View {
                             .frame(height: Self.rowHeight)
                     }
                 }
+                // There can be thousands. But a lazy stack shouldn't decide how high this is, see `ScrollingRows`.
+                .frame(height: Self.rowHeight * CGFloat(group.count), alignment: .top)
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: Self.rowHeight * min(CGFloat(group.count), Self.rowLimit))
@@ -79,7 +81,7 @@ private struct CollectedRow: View {
                     Text(tree.name(of: id))
                         .truncationMode(.middle)
                     Spacer(minLength: 4)
-                    Text(tree[id].size(browser.options.metric).asFileSize)
+                    Text(tree.sizeText(of: id, metric: browser.options.metric))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .layoutPriority(1)

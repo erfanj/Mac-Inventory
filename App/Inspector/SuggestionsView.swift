@@ -10,6 +10,9 @@ struct SuggestionsView: View {
 
     @State private var open: Set<Suggestion.Kind> = []
 
+    /// There can be hundreds of small ones.
+    private static let itemLimit = 30
+
     var body: some View {
         if let suggestions = browser.suggestions {
             if suggestions.isEmpty {
@@ -19,12 +22,8 @@ struct SuggestionsView: View {
                     Text("There are no large caches, old builds or other things here that you can surely do without.")
                 }
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) { rows(suggestions) }
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 12)
-                }
-                .accessibilityIdentifier("suggestions")
+                ScrollingRows { rows(suggestions) }
+                    .accessibilityIdentifier("suggestions")
             }
         } else {
             Spacer()
@@ -69,8 +68,17 @@ struct SuggestionsView: View {
             withAnimation(.snappy(duration: 0.2)) { open.formSymmetricDifference([suggestion.kind]) }
         }
         if hasItems, isOpen {
-            ForEach(suggestion.items) { item in
+            // If there's only one more, its name takes up no more room than saying so.
+            let isCut = suggestion.items.count > Self.itemLimit + 1
+            ForEach(isCut ? suggestion.items.prefix(Self.itemLimit) : suggestion.items[...]) { item in
                 SuggestedItemRow(browser: browser, tree: tree, kind: suggestion.kind, item: item)
+            }
+            if isCut {
+                Text("and \((suggestion.items.count - Self.itemLimit).formatted()) smaller ones")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 20)
+                    .padding(.vertical, 4)
             }
         }
     }

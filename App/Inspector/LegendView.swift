@@ -10,7 +10,7 @@ struct LegendView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if browser.comparison == nil || Variant.has("steady") {
+                if browser.comparison == nil {
                     Picker("Color by", selection: $browser.options.coloring) {
                         ForEach(ViewOptions.Coloring.allCases) { Text($0.title) }
                     }
@@ -28,17 +28,7 @@ struct LegendView: View {
                 if legend.isEmpty {
                     NoFilesView(browser: browser)
                 } else {
-                    ScrollView {
-                        if Variant.has("plain") || Variant.has("steady plain") {
-                            VStack(spacing: 2) { rows(of: legend) }
-                                .padding(.horizontal, 8)
-                                .padding(.bottom, 12)
-                        } else {
-                            LazyVStack(spacing: 2) { rows(of: legend) }
-                                .padding(.horizontal, 8)
-                                .padding(.bottom, 12)
-                        }
-                    }
+                    ScrollingRows { rows(of: legend) }
                 }
             } else {
                 Spacer()
@@ -52,15 +42,10 @@ struct LegendView: View {
         switch legend {
         case .kinds(let usage): KindRows(browser: browser, usage: usage)
         case .ages(let usage): AgeRows(browser: browser, usage: usage)
-        case .changes(let summary, let earlier):
-            ChangeRows(browser: browser, tree: tree, earlier: earlier, summary: summary)
+        case .changes(let summary, let earlier, let date):
+            ChangeRows(browser: browser, tree: tree, earlier: earlier, date: date, summary: summary)
         }
     }
-}
-
-enum Variant {
-    private static let all = ProcessInfo.processInfo.environment["VARIANT"] ?? ""
-    static func has(_ name: String) -> Bool { all.contains(name) }
 }
 
 // MARK: - Rows
@@ -239,6 +224,8 @@ private struct ChangeRows: View {
     let browser: Browser
     let tree: FileTree
     let earlier: FileTree
+    /// When the earlier scan was made.
+    let date: Date
     let summary: TreeComparison.Summary
 
     var body: some View {
@@ -273,12 +260,10 @@ private struct ChangeRows: View {
                 .font(.title2.bold())
                 .monospacedDigit()
                 .accessibilityIdentifier("difference")
-            if let date = browser.comparison?.date ?? (Variant.has("date") ? Date.now : nil) {
-                Text("since \(date.formatted(date: .long, time: .shortened))")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("since \(date.formatted(date: .long, time: .shortened))")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
