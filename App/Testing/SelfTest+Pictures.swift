@@ -13,7 +13,7 @@ extension SelfTest {
         }
         let pictures = URL(filePath: place, directoryHint: .isDirectory)
         let window = try window
-        NSApp.activate()
+        browser.options = ViewOptions()
         window.setContentSize(NSSize(width: 1100, height: 720))
         window.center()
         func take(_ name: String, of window: NSWindow) async throws {
@@ -26,6 +26,7 @@ extension SelfTest {
         }
 
         try await take("start", of: window)
+        Inspector.show(.legend)
         browser.open(URL(filePath: demo))
         try await Self.wait("the scan") { browser.canSave && !browser.isScanning && browser.legend != nil }
         try await take("kinds", of: window)

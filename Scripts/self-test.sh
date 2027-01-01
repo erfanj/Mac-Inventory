@@ -6,30 +6,32 @@
 # also changes its settings.
 set -uo pipefail
 
-app="$1/Contents/MacOS/$(basename "$1" .app)"
-results="$2"
+app="$(cd "$1" && pwd)"
+mkdir -p "$2/pictures"
+results="$(cd "$2" && pwd)"
 seconds="${3:-40}"
 demo="/Users/Shared/Mac Inventory Demo"
 failures=0
-mkdir -p "$results/pictures"
 
 # Usage: try <name> <test> [arguments]
 try() {
-    local name="$1" status=0
+    local output="$results/$1.txt"
+    echo "== $1"
     shift
-    echo "== $name"
-    # If even the app's own watchdog doesn't notice that it hangs, this ends it.
-    perl -e 'alarm shift; exec @ARGV' 900 "$app" --self-test "$@" --seconds "$seconds" -ApplePersistenceIgnoreState YES \
-        > "$results/$name.txt" 2>&1 || status=$?
-    grep -E '^(passed|failed|seed|round|  )' "$results/$name.txt" | head -40
-    if [ $status -ne 0 ]; then
-        echo "It ended with status $status."
+    # Opened like this, its window is the active one. If even its own watchdog doesn't notice that it hangs, this ends it.
+    perl -e 'alarm shift; exec @ARGV' 900 \
+        open -n -W "$app" --args --self-test "$@" --seconds "$seconds" --output "$output" -ApplePersistenceIgnoreState YES
+    pkill -f "$app/Contents/MacOS/"
+    grep -E '^(passed|failed|seed|round|  )' "$output" | head -40
+    if ! grep -q '^passed$' "$output"; then
+        echo "It didn't pass."
         failures=$((failures + 1))
     fi
 }
 
 try "lists with scroll bars" lists -AppleShowScrollBars Always
 try "lists without scroll bars" lists -AppleShowScrollBars WhenScrolling
+try "very many files" crowd
 try "random use" monkey
 try "random use with scroll bars" monkey -AppleShowScrollBars Always
 try "a whole disk" disk

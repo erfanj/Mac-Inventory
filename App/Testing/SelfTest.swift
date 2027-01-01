@@ -8,7 +8,11 @@ import Synchronization
 ///
 ///     "Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test monkey --seconds 60
 ///
-/// The tests are `lists`, `monkey`, `disk`, `pictures` and `start`. `Scripts/self-test.sh` runs most of them.
+/// Some things only happen in an active window. To get one, open the app, and let it write into a file:
+///
+///     open -n -W "Mac Inventory.app" --args --self-test lists --output ~/Desktop/lists.txt
+///
+/// The tests are `lists`, `crowd`, `monkey`, `disk`, `pictures` and `start`. `Scripts/self-test.sh` runs most of them.
 @MainActor
 struct SelfTest {
     let browser: Browser
@@ -31,11 +35,20 @@ struct SelfTest {
         path: "Mac Inventory Self-Test \(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
 
     func run() async {
-        Watchdog.start()
+        if let file = Self.value(of: "--output") {
+            freopen(file, "w", stdout)
+            freopen(file, "a", stderr)
+        }
+        setvbuf(stdout, nil, _IOLBF, 0)
+        NSApp.activate()
+        for _ in 0..<100 where !NSApp.isActive { try? await Task.sleep(for: .milliseconds(20)) }
+        print("  The window is \(NSApp.isActive ? "active" : "in the background").")
+        Watchdog.start(limit: Self.value(of: "--limit").flatMap { TimeInterval($0) } ?? 10)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             switch Self.value(of: "--self-test") {
             case "lists": try await testLists()
+            case "crowd": try await testCrowd()
             case "monkey": try await testEverything()
             case "disk": try await testWholeDisk()
             case "pictures": try await takePictures()
@@ -121,7 +134,6 @@ struct SelfTest {
         for round in 0... {
             guard ContinuousClock.now - start < .seconds(seconds) else { break }
             print("round \(round), seed \(seed + UInt64(round))")
-            fflush(stdout)
             try? FileManager.default.removeItem(at: scanned)
             try FileManager.default.createDirectory(at: scanned, withIntermediateDirectories: true)
             let monkey = Monkey(browser: browser, window: try window, folder: scanned, seed: seed + UInt64(round))
@@ -154,7 +166,6 @@ enum Watchdog {
     }
 
     private static let state = Mutex(State())
-    private static let limit: TimeInterval = 10
 
     static var longestPauses: [(activity: String, seconds: TimeInterval)] {
         state.withLock(\.pauses).sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
@@ -163,7 +174,8 @@ enum Watchdog {
     /// What the app is about to do.
     static func note(_ activity: String) { state.withLock { $0.activity = activity } }
 
-    static func start() {
+    /// - Parameter limit: How many seconds the app may take to answer.
+    static func start(limit: TimeInterval) {
         let thread = Thread {
             while true {
                 let (answer, start) = (DispatchSemaphore(value: 0), Date.now)
@@ -171,7 +183,7 @@ enum Watchdog {
                 // If it's about to do something else by the time it answers, that's not what took so long.
                 if answer.wait(timeout: .now() + 0.02) == .timedOut {
                     let activity = state.withLock(\.activity)
-                    if answer.wait(timeout: .now() + limit) == .timedOut { report(activity) }
+                    if answer.wait(timeout: .now() + limit) == .timedOut { report(activity, limit) }
                     let pause = Date.now.timeIntervalSince(start)
                     state.withLock { $0.pauses[activity] = max($0.pauses[activity] ?? 0, pause) }
                 }
@@ -182,7 +194,7 @@ enum Watchdog {
         thread.start()
     }
 
-    private static func report(_ activity: String) -> Never {
+    private static func report(_ activity: String, _ limit: TimeInterval) -> Never {
         print("failed: The app hasn’t answered for \(Int(limit)) seconds: \(activity)")
         fflush(stdout)
         let sample = Process()

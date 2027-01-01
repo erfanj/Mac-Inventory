@@ -4,44 +4,78 @@ import InventoryCore
 
 extension SelfTest {
     /// Everything that the inspector can show.
-    private enum Content: CaseIterable {
+    private enum Content: String, CaseIterable {
         case kinds, oneKind, ages, changes, largestFiles, suggestions, nothing
         case infoAboutEverything, infoAboutFile, infoAboutSeveral, twoCollected, manyCollected
     }
 
-    /// When a list in the inspector became longer than the room for it, the app once froze on macOS 27. That depended on
-    /// the height of the window, on what was there before, and on where the pointer was. So this tries a lot of that.
+    /// Where the pointer can be. The note about a comparison is at the top of the map.
+    private enum Place: CaseIterable {
+        case note, map, list, endOfList
+
+        func point(in size: CGSize) -> CGPoint {
+            switch self {
+            case .note: CGPoint(x: size.width - 334, y: size.height - 65)
+            case .map: CGPoint(x: size.width / 2, y: size.height - 300)
+            case .list: CGPoint(x: size.width - 134, y: size.height - 200)
+            case .endOfList: CGPoint(x: size.width - 134, y: 60)
+            }
+        }
+    }
+
+    /// The app once froze on macOS 27 when a list in the inspector became just a little longer than the room for it, while
+    /// the pointer was over something that changed as well. So this finds out how high the window has to be for each of
+    /// the lists, and then goes from one to the other in windows that are almost high enough.
+    ///
+    /// With `--before` and `--after`, it only goes from one list to another.
     func testLists() async throws {
         let scanned = folder.appending(path: "Scanned", directoryHint: .isDirectory)
         let earlier = folder.appending(path: "Earlier.inventory")
         try await scan(scanned, writing: earlier)
         let window = try window
-        NSApp.activate()
         print("seed \(seed)")
 
         var random = RandomNumbers(state: seed)
-        var (content, steps) = (Content.kinds, 0)
+        func pause(_ milliseconds: ClosedRange<Int>) async throws {
+            try await Task.sleep(for: .milliseconds(.random(in: milliseconds, using: &random)))
+        }
+        func contents(_ argument: String) -> [Content] {
+            Self.value(of: argument).flatMap(Content.init(rawValue:)).map { [$0] } ?? Content.allCases
+        }
+        let (before, after) = (contents("--before"), contents("--after"))
+
+        /// How high the window has to be so that everything fits. Some lists always fit, or never.
+        var heights: [Content: CGFloat] = [:]
+        let (lowest, highest) = (CGFloat(540), CGFloat(1000))
+        for content in Content.allCases where before.contains(content) || after.contains(content) {
+            Watchdog.note("show \(content)")
+            window.setContentSize(NSSize(width: 1024, height: lowest))
+            show(content, earlier: earlier)
+            try await pause(300...400)
+            let height = lowest + (missingHeight(in: window) ?? 0)
+            if height > lowest, height < highest { heights[content] = height }
+        }
+        print("  \(heights.map { "\($0.key) \(Int($0.value))" }.sorted().joined(separator: ", "))")
+
+        var steps = 0
         let end = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < end {
-            let before = content
-            content = .allCases.randomElement(using: &random)!
-            var height = CGFloat.random(in: 540...800, using: &random).rounded()
-            let point = CGPoint(x: .random(in: 300...1020, using: &random), y: .random(in: 5...(height - 5), using: &random))
-            let place = "\(Int(point.x)), \(Int(point.y))"
-            Watchdog.note("show \(content) after \(before), at height \(Int(height)), with the pointer at \(place)")
-            window.setContentSize(NSSize(width: 1024, height: height))
-            Self.movePointer(to: point, in: window)
-            show(content, earlier: earlier)
-            try await Task.sleep(for: .milliseconds(.random(in: 30...120, using: &random)))
-
-            // It's most difficult if everything is almost exactly as high as the room for it.
-            if let missing = missingHeight(in: window) {
-                height = min(max(height + missing + .random(in: -2...2, using: &random), 540), 1200)
-                Watchdog.note("show \(content) at height \(height), with the pointer at \(place)")
-                window.setContentSize(NSSize(width: 1024, height: height))
-                Self.movePointer(to: CGPoint(x: point.x - 1, y: point.y), in: window)
-                try await Task.sleep(for: .milliseconds(.random(in: 30...120, using: &random)))
-            }
+            let (first, second) = (before.randomElement(using: &random)!, after.randomElement(using: &random)!)
+            let place = Place.allCases.randomElement(using: &random)!
+            let height = (heights[second] ?? .random(in: lowest...800, using: &random)) - .random(in: -4...50, using: &random)
+            let size = CGSize(width: 1024, height: max(height.rounded(), lowest))
+            let situation = "at height \(Int(size.height)), with the pointer over the \(place)"
+            Watchdog.note("show \(first) \(situation)")
+            window.setContentSize(size)
+            Self.movePointer(to: place.point(in: size), in: window)
+            show(first, earlier: earlier)
+            try await pause(100...200)
+            let point = place.point(in: size)
+            Self.movePointer(to: CGPoint(x: point.x + 1, y: point.y), in: window)
+            try await pause(20...60)
+            Watchdog.note("show \(second) after \(first) \(situation)")
+            show(second, earlier: earlier)
+            try await pause(60...150)
             steps += 1
         }
         print("  \(steps) steps")
