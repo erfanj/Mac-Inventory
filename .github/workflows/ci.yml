@@ -128,19 +128,21 @@ jobs:
           archive: false
           retention-days: 7
 
+  # The UI tests need Xcode, and only run on the newest macOS. This version of the app tests itself, so it can do that on
+  # every macOS. It has its own identifier, and isn't published.
   self-test-app:
-    name: Build the app for testing itself
-    if: ${{ inputs.tests == 'self-test' }}
+    name: Build the app that tests itself
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || inputs.tests == 'self-test') }}
+    needs: version
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Build the app with its tests
-        run: |
+      - run: |
           xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
-            -destination platform=macOS,arch=arm64 -derivedDataPath build/SelfTestData ONLY_ACTIVE_ARCH=YES \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG
-          ditto -c -k --keepParent "build/SelfTestData/Build/Products/Release/Mac Inventory.app" build/app.zip
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG PRODUCT_BUNDLE_IDENTIFIER=io.github.erfanj.MacInventory.SelfTest
+          ditto -c -k --keepParent "build/DerivedData/Build/Products/Release/Mac Inventory.app" build/app.zip
       - uses: actions/upload-artifact@v7
         with:
           name: App that tests itself
@@ -149,40 +151,38 @@ jobs:
 
   self-test:
     name: Let the app test itself (${{ matrix.system }})
+    if: ${{ !cancelled() && needs.self-test-app.result == 'success' }}
     needs: self-test-app
     strategy:
       fail-fast: false
       matrix:
         system: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: App that tests itself
-      - name: Try the variants
+          path: build
+      - name: Make files that look like real ones
         run: |
-          ditto -x -k app.zip .
-          mkdir results
-          for variant in lazy plain steady; do
-            status=0
-            VARIANT=$variant "Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test lists \
-              -AppleShowScrollBars Always -ApplePersistenceIgnoreState YES -viewOptions standard \
-              -leftOutFolders "()" > "results/$variant.txt" 2>&1 || status=$?
-            echo "$variant: $status"
-            grep -E '^(passed|failed|  +[0-9]+ ms)' "results/$variant.txt" || true
-          done
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+      - run: |
+          ditto -x -k build/app.zip build
+          Scripts/self-test.sh "build/Mac Inventory.app" build/results
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: Self-test (${{ matrix.system }})
-          path: results
+          path: build/results
 
   # The website always offers the newest version, so it doesn't have to be changed for this.
   publish:
     name: Publish
     if: ${{ inputs.publish }}
-    needs: [engine, app]
+    needs: [engine, app, self-test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

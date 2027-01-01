@@ -26,7 +26,7 @@ final class Monkey {
         case collect, uncollect, emptyCollected
         case moveToTrash, answer, undo, redo, changeFiles
         case resize, switchTab, toggleInspector, changeAppearance
-        case clickMap, doubleClickMap, moveOverMap, pressKey, openRow, closeRow, selectRow, scroll
+        case movePointer, clickMap, doubleClickMap, moveOverMap, pressKey, openRow, closeRow, selectRow, scroll
     }
 
     init(browser: Browser, window: NSWindow, folder: URL?, seed: UInt64) {
@@ -173,6 +173,11 @@ final class Monkey {
         case .changeAppearance:
             NSApp.appearance = NSAppearance(named: Bool.random(using: &random) ? .aqua : .darkAqua)
 
+        case .movePointer:
+            let size = window.contentView?.bounds.size ?? .zero
+            let point = CGPoint(
+                x: .random(in: 0...max(size.width, 1), using: &random), y: .random(in: 0...max(size.height, 1), using: &random))
+            SelfTest.movePointer(to: point, in: window)
         case .clickMap: clickMap(count: 1)
         case .doubleClickMap: clickMap(count: 2)
         case .moveOverMap: if let map, let event = mouseEvent(.mouseMoved, in: map) { map.mouseMoved(with: event) }

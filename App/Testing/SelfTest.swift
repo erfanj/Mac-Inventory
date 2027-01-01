@@ -8,7 +8,7 @@ import Synchronization
 ///
 ///     "Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test monkey --seconds 60
 ///
-/// The tests are `lists`, `monkey` and `disk`.
+/// The tests are `lists`, `monkey`, `disk` and `pictures`. `Scripts/self-test.sh` runs all of them.
 @MainActor
 struct SelfTest {
     let browser: Browser
@@ -20,14 +20,14 @@ struct SelfTest {
 
     static var isWanted: Bool { value(of: "--self-test") != nil }
 
-    private static func value(of argument: String) -> String? {
+    static func value(of argument: String) -> String? {
         let arguments = CommandLine.arguments
         guard let position = arguments.firstIndex(of: argument), position + 1 < arguments.count else { return nil }
         return arguments[position + 1]
     }
 
     /// Where the tests put their files.
-    private let folder = URL.temporaryDirectory.appending(
+    let folder = URL.temporaryDirectory.appending(
         path: "Mac Inventory Self-Test \(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
 
     func run() async {
@@ -38,6 +38,7 @@ struct SelfTest {
             case "lists": try await testLists()
             case "monkey": try await testEverything()
             case "disk": try await testWholeDisk()
+            case "pictures": try await takePictures()
             case let name: throw Failure("There’s no test called “\(name ?? "")”.")
             }
             try? FileManager.default.removeItem(at: folder)
@@ -56,7 +57,7 @@ struct SelfTest {
         exit(status)
     }
 
-    private var window: NSWindow {
+    var window: NSWindow {
         get throws {
             guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else {
                 throw Failure("There’s no window.")
@@ -73,52 +74,10 @@ struct SelfTest {
         }
     }
 
-    // MARK: Lists
-
-    /// The app once froze when a list in the inspector was almost exactly as high as the part that can be seen.
-    private func testLists() async throws {
-        let scanned = folder.appending(path: "Scanned", directoryHint: .isDirectory)
-        let names = [
-            "Film.mov", "Things.zip", "Picture.jpg", "Song.mp3", "Table.sqlite", "Library.dylib", "Letter.pdf", "Code.swift",
-            "Something else",
-        ]
-        for (index, name) in names.enumerated() {
-            try makeFile(scanned.appending(path: "Things/\(name)"), megabytes: 2 + index, age: Double(index * 200))
-        }
-        browser.open(scanned)
-        try await Self.wait("the scan") { browser.canSave && !browser.isScanning && browser.legend != nil }
-        let file = folder.appending(path: "Earlier.inventory")
-        try SavedScan(tree: browser.tree!, details: .init(name: "Scanned", date: .now - 3600)).write(to: file)
-        for number in 1...6 { try makeFile(scanned.appending(path: "New/\(number).mov"), megabytes: 1, age: 0) }
-        browser.rescan()
-        try await Self.wait("another scan") { !browser.isScanning && browser.legend != nil }
-
-        let window = try window
-        NSApp.activate()
-        let environment = ProcessInfo.processInfo.environment
-        let (from, to) = (Int(environment["FROM"] ?? "") ?? 660, Int(environment["TO"] ?? "") ?? 680)
-        for (place, x, top) in [("note", 690.0, 65.0), ("map", 500, 300), ("list", 890, 200), ("list end", 890, 600)] {
-            for height in from...to {
-                window.setContentSize(NSSize(width: 1024, height: height))
-                let activity = "at height \(height), with the pointer over the \(place)"
-                Watchdog.note("compare \(activity)")
-                movePointer(to: CGPoint(x: x, y: Double(height) - top), in: window)
-                browser.compare(with: file)
-                try await Self.wait("the changes") { if case .changes? = browser.legend { true } else { false } }
-                try await Task.sleep(for: .milliseconds(100))
-                movePointer(to: CGPoint(x: x + 1, y: Double(height) - top), in: window)
-                try await Task.sleep(for: .milliseconds(50))
-                Watchdog.note("stop comparing \(activity)")
-                browser.stopComparing()
-                try await Self.wait("the kinds") { if case .kinds? = browser.legend { true } else { false } }
-                try await Task.sleep(for: .milliseconds(100))
-            }
-        }
-    }
-
     /// Some things only happen while the pointer is over the window.
-    private func movePointer(to point: CGPoint, in window: NSWindow) {
+    static func movePointer(to point: CGPoint, in window: NSWindow) {
         let place = window.convertPoint(toScreen: point)
+        // The system counts from the top of the first screen.
         CGWarpMouseCursorPosition(CGPoint(x: place.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - place.y))
         let event = NSEvent.mouseEvent(
             with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -126,17 +85,10 @@ struct SelfTest {
         if let event { NSApp.postEvent(event, atStart: false) }
     }
 
-    private func makeFile(_ url: URL, megabytes: Int, age: Double) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(repeating: 1, count: megabytes * 1_000_000).write(to: url)
-        let date = Date.now - age * 24 * 60 * 60
-        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path(percentEncoded: false))
-    }
-
     // MARK: Random use
 
-    private var seconds: Int { Self.value(of: "--seconds").flatMap { Int($0) } ?? 30 }
-    private var seed: UInt64 {
+    var seconds: Int { Self.value(of: "--seconds").flatMap { Int($0) } ?? 30 }
+    var seed: UInt64 {
         Self.value(of: "--seed").flatMap { UInt64($0) } ?? UInt64(Date.now.timeIntervalSince1970)
     }
 
