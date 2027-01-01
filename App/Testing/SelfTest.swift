@@ -122,6 +122,28 @@ struct SelfTest {
         }
     }
 
+    /// Does something during an event, like a person with a key or a click. Undo steps end together with the event in which
+    /// they were made. Without any events, everything would be one step.
+    static func duringEvent(_ action: @escaping () throws -> Void) async throws {
+        var result: Result<Void, any Error>?
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .applicationDefined) { event in
+            if result == nil { result = Result(catching: action) }
+            return event
+        }
+        postEvent()
+        try await wait("the event") { result != nil }
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        try result?.get()
+    }
+
+    /// Some things only go on when there's an event.
+    static func postEvent() {
+        let event = NSEvent.otherEvent(
+            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            subtype: 0, data1: 0, data2: 0)
+        if let event { NSApp.postEvent(event, atStart: false) }
+    }
+
     /// Some things only happen while the pointer is over the window.
     static func movePointer(to point: CGPoint, in window: NSWindow) {
         let place = window.convertPoint(toScreen: point)

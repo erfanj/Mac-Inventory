@@ -32,6 +32,13 @@ extension SelfTest {
         func isOnDisk(_ name: String, in folder: URL) -> Bool {
             FileManager.default.fileExists(atPath: folder.appending(path: name).path(percentEncoded: false))
         }
+        func whereabouts(of name: String) -> String {
+            let places = [
+                ("on the disk", isOnDisk(name, in: place)), ("in the Trash", isOnDisk(name, in: trash)),
+                ("listed", isListed(name, in: place)), ("listed in the Trash", isListed(name, in: trash)),
+            ]
+            return "“\(name)” is " + places.filter(\.1).map(\.0).joined(separator: " and ")
+        }
         // The folder with many files is open, and someone looks at the middle of it.
         browser.select(browser.tree?.node(atPath: many.appending(path: "40").filePath))
         try await Task.sleep(for: .seconds(1))
@@ -45,12 +52,18 @@ extension SelfTest {
         func expect(
             _ names: [String], gone: [String] = [], from before: (rows: Int, position: CGFloat)? = nil, _ moment: String
         ) async throws {
-            try await Self.wait("the disk, \(moment)") { files.allSatisfy { isOnDisk($0, in: place) == names.contains($0) } }
-            try await Self.wait("the window, \(moment)") {
-                !browser.isScanning && files.allSatisfy { name in
-                    isListed(name, in: place) == names.contains(name)
-                        && isListed(name, in: trash) == (!names.contains(name) && !gone.contains(name))
+            do {
+                try await Self.wait("the disk, \(moment)") {
+                    files.allSatisfy { isOnDisk($0, in: place) == names.contains($0) }
                 }
+                try await Self.wait("the window, \(moment)") {
+                    !browser.isScanning && files.allSatisfy { name in
+                        isListed(name, in: place) == names.contains(name)
+                            && isListed(name, in: trash) == (!names.contains(name) && !gone.contains(name))
+                    }
+                }
+            } catch {
+                throw Failure("\(error) \(files.map(whereabouts).joined(separator: ", "))")
             }
             guard browser.problem == nil else { throw Failure("\(moment): \(String(describing: browser.problem))") }
             if let before {
@@ -68,46 +81,46 @@ extension SelfTest {
             }
             browser.moveToTrash([tree.scannedItem(id)], treeRevision: browser.treeRevision)
         }
+        /// Each key that someone presses is an event of its own.
+        func act(_ action: @escaping () throws -> Void) async throws { try await Self.duringEvent(action) }
 
         Watchdog.note("use the app")
         try await expect(files, "after the scan")
         var before = try list
-        try throwAway(one)
+        try await act { try throwAway(one) }
         try await expect([two, three], from: before, "one is in the Trash")
         // Nobody has to wait until the last thing is in the Trash before they can take it back.
-        try throwAway(two)
-        browser.undoManager?.undo()
+        try await act { try throwAway(two) }
+        try await act { browser.undoManager?.undo() }
         try await expect([two, three], "undone in a hurry")
-        browser.undoManager?.undo()
+        try await act { browser.undoManager?.undo() }
         try await expect(files, "undone twice")
-        browser.undoManager?.redo()
-        // Each key that someone presses is an event of its own. What happens during one event is undone together.
-        try await Task.sleep(for: .milliseconds(100))
-        browser.undoManager?.redo()
+        try await act { browser.undoManager?.redo() }
+        try await act { browser.undoManager?.redo() }
         try await expect([three], "redone twice")
-        browser.undoManager?.undo()
+        try await act { browser.undoManager?.undo() }
         try await expect([two, three], "undone again")
 
         // What isn't there can't be thrown away, and there's nothing to undo then.
         try FileManager.default.removeItem(at: place.appending(path: three))
-        try throwAway(three)
+        try await act { try throwAway(three) }
         try await Self.wait("the explanation") { browser.problem != nil }
         browser.problem = nil
-        browser.undoManager?.undo()
+        try await act { browser.undoManager?.undo() }
         try await Self.wait("the one before it") { isListed(one, in: place) && isOnDisk(one, in: place) }
         guard browser.undoManager?.canUndo == false else { throw Failure("There’s more to undo than what was done.") }
         try Data(repeating: 1, count: 300_000).write(to: place.appending(path: three))
         browser.rescan()
         try await expect(files, "after another scan")
-        browser.undoManager?.redo()
+        try await act { browser.undoManager?.redo() }
         try await expect([two, three], "redone after another scan")
-        browser.undoManager?.undo()
+        try await act { browser.undoManager?.undo() }
         try await expect(files, "undone after another scan")
 
         // Some things can't be thrown away without a password, or only after a question. Finder can ask.
         let locked = place.appending(path: three)
         _ = chflags(locked.path(percentEncoded: false), UInt32(UF_IMMUTABLE))
-        try throwAway(three)
+        try await act { try throwAway(three) }
         try await Self.wait("another explanation") { browser.problem != nil }
         _ = chflags(locked.path(percentEncoded: false), 0)
         guard browser.problem?.filesForFinder.map(\.lastPathComponent) == [three] else {
