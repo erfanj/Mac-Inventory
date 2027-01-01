@@ -219,8 +219,15 @@ something goes there from a cloud, or from a place where apps keep their data, t
   27.0, and macOS stopped the app. `testNarrowWindow` makes sure that this doesn't come back.
 - Lists in the inspector lay out all of their rows at once (`ScrollingRows`), so they're kept short. With a lazy stack, the app
   froze on macOS 27.0 when a list became a little longer than the room for it while the pointer was over the window.
-- Moving an item to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
-  settings, and ⌘Z puts the item back.
+- Moving items to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
+  settings, and ⌘Z puts them back. That's possible as soon as they're on their way: all moves wait for the one before.
+- People also use Finder. `TrashChanges` finds out what they've thrown away, put back or deleted there. Files keep their
+  numbers when they're moved, so a look into the Trash tells which items of a scan are in there now. The app does that after
+  each scan and each move, and when someone comes back to the window, but only goes on if the date of the Trash has changed.
+  After that, just the Trash and what has come back are scanned again, and everything else keeps its identifier. What's
+  thrown away and deleted in Finder before the app gets to look is only noticed by another scan.
+- Only Finder can move something that belongs to the system, such as an app from the App Store, because it can ask for a
+  password. `NSWorkspace` just returns an error then. So the app explains that, and shows the item in Finder.
 - Something else can have taken an item's place since the scan. Right before the app moves it to the Trash, `ScannedItem`
   checks that it's still the same one. Every file and folder has a number that stays the same when it's renamed or
   changed, but not when it's replaced. Only files on USB sticks and memory cards (FAT and exFAT) don't, so there it's
@@ -236,6 +243,6 @@ something goes there from a cloud, or from a place where apps keep their data, t
   and copies, others made-up trees with a lot of chance in them. `Scripts/test-tool.sh` tries the command line tool.
 - UI tests click through the app like a person would, in the newest version of macOS.
 - Debug versions of the app can use themselves (`App/Testing`). `Scripts/self-test.sh` lets them do that on each version of
-  macOS: go from one list to another, do everything at random for a while, scan the whole disk, and work with a folder that has
-  50,000 files. They fail if the app doesn't answer for too long, or if it shows something else in the end than what's on the
-  disk. They also take pictures of what people see on each version.
+  macOS: go from one list to another, do everything at random for a while, scan the whole disk, throw things away with and
+  without the app, and work with a folder that has 50,000 files. They fail if the app doesn't answer for too long, or if it
+  shows something else in the end than what's on the disk. They also take pictures of what people see on each version.

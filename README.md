@@ -17,10 +17,15 @@ exists for Intel Macs. This one is written from scratch in Swift for current Mac
 - **A map you can move through.** Double-click, pinch or press Return to go into a folder, and everything grows into its
   new place. The path below the map leads back.
 - **Colour means something.** Videos, images, apps, code and so on each have a fixed colour. Click one in the Kinds panel
-  to see only where those files are.
-- **Finds things.** Search by name or extension, or see the largest files in any folder.
-- **Cleans up safely.** Move things to the Trash from the map, the list or the search results. ⌘Z puts them back. Nothing
-  is ever deleted right away, and whatever was replaced since the scan is left alone.
+  to see only where those files are. Or let the colours show how old everything is.
+- **Finds things.** Search by name or extension, see the largest files in any folder, or only look at what's large, old, or
+  both.
+- **Knows what can go.** The Clean Up panel lists what you can probably do without, such as caches, Xcode's builds and the
+  packages of projects that you haven't touched for months. It says why, and leaves the decision to you.
+- **Cleans up safely.** Select several things, or collect them while you look around, and move them to the Trash together.
+  ⌘Z puts them back. Nothing is ever deleted right away, and whatever was replaced since the scan is left alone.
+- **Shows what has changed.** Save a scan, and compare it with a later one. The map then shows what has grown, what's new
+  and what has become smaller. You can also export a scan as a table (CSV) or as JSON.
 - **Tells the truth about sizes.** Files with several names count once, and files in iCloud that aren't on your Mac don't
   count at all. Before anything goes to the Trash, the app says when that would free less than its size, for example
   because a copy shares the same data.
@@ -89,9 +94,12 @@ in Xcode under **Signing & Capabilities**.
 | ⌘[ and ⌘] | Back and forward |
 | ⌘U | Select the enclosing folder |
 | Space | Quick Look |
+| ⇧ with arrow keys, ⌘-click | Select several items |
+| ⌘D | Collect the selected items |
 | ⌘F, then ↓ | Search, then go to the results |
 | ⌥⌘I | Show or hide the inspector |
 | ⌘O, ⌘R | Scan a folder, scan again |
+| ⌘S, ⇧⌘O | Save a scan, open a saved one |
 | ⌘⌫, ⌘Z | Move to the Trash, put back |
 
 ## For developers
@@ -107,7 +115,9 @@ in Xcode under **Signing & Capabilities**.
   passed, the version is among the [releases](https://github.com/erfanj/Mac-Inventory/releases). The website always
   offers the newest one.
 - `swift test --package-path Core` runs the engine's tests, on Linux too.
-- `swift run --package-path Core -c release inventory ~/Downloads` scans a folder from the command line.
+- `swift run --package-path Core -c release inventory ~/Downloads` scans a folder from the command line. With `--help`, it
+  says what else it can do: save a scan, compare it with an earlier one, list what you can probably do without, or draw the
+  map.
 - `swift Scripts/make-demo-folder.swift ~/Demo` creates a folder with made-up files to try things on. They look large but
   take almost no time to create.
 
