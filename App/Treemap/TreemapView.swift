@@ -16,8 +16,9 @@ struct TreemapView: View {
                 content: browser.tree.map { tree in
                     TreemapNSView.Content(
                         tree: tree, revision: browser.revision, isPreview: browser.isPreview, root: browser.displayed,
-                        selection: browser.selectedItems, options: browser.options, highlight: browser.highlight,
-                        matches: browser.matches, searchRevision: browser.searchRevision)
+                        selection: browser.selectedItems, options: browser.options, coloring: browser.coloring,
+                        colorRevision: browser.colorRevision, highlight: browser.highlight, picked: browser.picked,
+                        matches: browser.matches, focusRevision: browser.focusRevision)
                 })
         }
     }

@@ -1,30 +1,36 @@
 import InventoryCore
 import SwiftUI
 
+/// The panel on the right, for those who want to show something there.
+enum Inspector {
+    enum Tab: String, CaseIterable, Identifiable {
+        // It's saved under this name since colours could only stand for kinds.
+        case legend = "kinds"
+        case largest, info
+
+        var id: Self { self }
+    }
+
+    fileprivate static let tabKey = "inspectorTab"
+    static let isShownKey = "showsInspector"
+
+    /// Makes sure that the panel is there, and optionally turns to one of its tabs.
+    static func show(_ tab: Tab? = nil) {
+        UserDefaults.standard.set(true, forKey: isShownKey)
+        if let tab { UserDefaults.standard.set(tab.rawValue, forKey: tabKey) }
+    }
+}
+
 /// The panel on the right: what the displayed folder consists of, its largest files, and details about one item.
 struct InspectorView: View {
     let browser: Browser
 
-    @AppStorage("inspectorTab") private var tab = Tab.kinds
-
-    enum Tab: String, CaseIterable, Identifiable {
-        case kinds, largest, info
-
-        var id: Self { self }
-
-        var title: String {
-            switch self {
-            case .kinds: "Kinds"
-            case .largest: "Largest"
-            case .info: "Info"
-            }
-        }
-    }
+    @AppStorage(Inspector.tabKey) private var tab = Inspector.Tab.legend
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("Show", selection: $tab) {
-                ForEach(Tab.allCases) { Text($0.title) }
+                ForEach(Inspector.Tab.allCases) { Text(title(of: $0)) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -33,7 +39,7 @@ struct InspectorView: View {
 
             if let tree = browser.tree, !browser.isPreview {
                 switch tab {
-                case .kinds: KindsView(browser: browser)
+                case .legend: LegendView(browser: browser, tree: tree)
                 case .largest: LargestFilesView(browser: browser, tree: tree)
                 case .info:
                     if let group = browser.selectedGroup {
@@ -51,6 +57,19 @@ struct InspectorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
+
+    private func title(of tab: Inspector.Tab) -> String {
+        switch tab {
+        case .legend:
+            switch browser.coloring {
+            case .kind: "Kinds"
+            case .age: "Ages"
+            case .change: "Changes"
+            }
+        case .largest: "Largest"
+        case .info: "Info"
+        }
+    }
 }
 
 private struct LargestFilesView: View {
@@ -58,11 +77,16 @@ private struct LargestFilesView: View {
     let tree: FileTree
 
     var body: some View {
-        FileList(browser: browser, tree: tree, items: browser.largestFiles) {
-            Text("\(browser.highlight?.title ?? "Files") in \(folderName)")
-                .lineLimit(1)
-                .truncationMode(.middle)
+        if browser.largestFiles.isEmpty, browser.legend != nil {
+            NoFilesView(browser: browser)
+        } else {
+            FileList(browser: browser, tree: tree, items: browser.largestFiles) {
+                Text("\(browser.highlight?.title ?? "Files") in \(folderName)")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
+        FilterNote(browser: browser)
     }
 
     private var folderName: String {

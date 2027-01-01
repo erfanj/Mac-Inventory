@@ -17,17 +17,21 @@ final class TreemapNSView: NSView {
         var root: NodeID
         var selection: [NodeID]
         var options: ViewOptions
+        var coloring: TreemapColoring
+        var colorRevision: Int
         var highlight: Highlight?
+        var picked: NodeSet?
         var matches: SearchMatches?
-        var searchRevision: Int
+        var focusRevision: Int
 
         /// Whether tiles are in the same places as in another state.
         func hasSameLayout(as other: Content) -> Bool {
-            revision == other.revision && root == other.root && options == other.options
+            revision == other.revision && root == other.root && options.hasSameLayout(as: other.options)
         }
 
-        func hasSameEmphasis(as other: Content) -> Bool {
-            highlight == other.highlight && searchRevision == other.searchRevision
+        /// Whether tiles look the same as in another state.
+        func hasSameColors(as other: Content) -> Bool {
+            colorRevision == other.colorRevision && highlight == other.highlight && focusRevision == other.focusRevision
         }
     }
 
@@ -105,7 +109,7 @@ final class TreemapNSView: NSView {
         guard let previous, picture != nil else { return update(over: 0) }
         if !content.hasSameLayout(as: previous) {
             update(over: content.isPreview && previous.isPreview ? 0.3 : 0.45)
-        } else if !content.hasSameEmphasis(as: previous) {
+        } else if !content.hasSameColors(as: previous) {
             update(over: 0.2)
         } else if content.selection != previous.selection {
             withoutImplicitAnimations {
@@ -174,8 +178,10 @@ final class TreemapNSView: NSView {
         options.titleHeight = content.options.showsTitles ? TreemapLabels.titleHeight * scale : 0
         let layout = TreemapLayout(
             tree: content.tree, root: content.root, width: width, height: height, options: options)
+        let colors = TreemapColors(
+            content.coloring, for: layout, of: content.tree, metric: content.options.metric, dark: isDark)
         let new = TreemapRenderer.Picture(
-            layout: layout, kinds: content.tree.kinds, emphasis: emphasis(for: layout, in: content))
+            layout: layout, colors: colors, emphasis: emphasis(for: layout, colors, in: content))
 
         var old = duration > 0 ? picture ?? new : new
         if animation != nil, duration > 0, let transition {
@@ -197,19 +203,19 @@ final class TreemapNSView: NSView {
         withoutImplicitAnimations {
             (canvas.isHidden, overlay.isHidden) = (false, false)
             labels.update(
-                from: old.layout, to: new.layout, transition: transition, emphasis: new.emphasis, content: content,
-                isDark: isDark, scale: scale)
+                from: old.layout, to: new, transition: transition, content: content, isDark: isDark, scale: scale)
             chooseSelectedTiles()
             hoverMarker.hide()
             placeOverlay()
         }
     }
 
-    private func emphasis(for layout: TreemapLayout, in content: Content) -> [Float] {
-        guard content.highlight != nil || content.matches != nil else { return [] }
-        let isIncluded = content.tree.kinds.map { content.highlight?.includes($0) ?? true }
-        return layout.cells.map { cell in
-            isIncluded[Int(cell.tint)] && content.matches?.touches(cell.node) ?? true ? 1 : 0
+    private func emphasis(for layout: TreemapLayout, _ colors: TreemapColors, in content: Content) -> [Float] {
+        guard content.highlight != nil || content.picked != nil || content.matches != nil else { return [] }
+        return layout.emphasis(
+            of: content.tree, metric: content.options.metric, picked: content.picked, found: content.matches?.touched
+        ) { cell in
+            content.highlight?.includes(layout.cells[cell], in: colors.groups[cell]) ?? true
         }
     }
 
@@ -341,8 +347,9 @@ final class TreemapNSView: NSView {
             else { return updateHover(at: nil) }
             let cell = layout.cells[position]
             if cell.role == .remainder {
-                let rest = layout.remainder(at: position, in: content.tree, metric: content.options.metric)
-                browser.hover.item = .init(node: cell.node, smallItems: rest.items, bytes: rest.bytes)
+                let items = layout.smallItems(at: position, in: content.tree)
+                let bytes = items.reduce(0) { $0 + content.tree[$1].size(content.options.metric) }
+                browser.hover.item = .init(node: cell.node, smallItems: items.count, bytes: bytes)
             } else {
                 let bytes = content.tree[cell.node].size(content.options.metric)
                 browser.hover.item = .init(node: cell.node, smallItems: nil, bytes: bytes)
@@ -498,7 +505,8 @@ final class TreemapNSView: NSView {
             tile.setAccessibilityParent(self)
             tile.setAccessibilityRole(.button)
             tile.setAccessibilityLabel(content.tree.name(of: cell.node))
-            tile.setAccessibilityValue(content.tree[cell.node].size(content.options.metric).asFileSize)
+            tile.setAccessibilityValue(
+                content.coloring.amount(of: cell.node, in: content.tree, metric: content.options.metric))
             // The part of a folder that belongs to itself is its title.
             var rect = cell.rect
             if cell.titleHeight > 0 { rect.maxY = rect.minY + cell.titleHeight }

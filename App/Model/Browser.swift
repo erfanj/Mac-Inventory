@@ -40,6 +40,20 @@ final class Browser {
         }
     }
 
+    /// An earlier scan, and what has changed since then.
+    struct Comparison {
+        /// When the earlier scan was made.
+        let date: Date
+        fileprivate(set) var changes: TreeComparison
+        /// Whether `changes` is about the tree as it is now. Working that out can take a moment.
+        fileprivate(set) var isUpToDate = false
+
+        fileprivate init(with earlier: FileTree, from date: Date) {
+            self.date = date
+            changes = TreeComparison(waitingFor: earlier)
+        }
+    }
+
     struct Problem: Equatable {
         let title: String
         let message: String
@@ -85,31 +99,57 @@ final class Browser {
     private(set) var collected = ItemGroup()
     let hover = HoverState()
 
+    /// An earlier scan that this one is being compared with.
+    private(set) var comparison: Comparison?
+    /// Goes up whenever `coloring` changes.
+    private(set) var colorRevision = 0
+
     var highlight: Highlight? {
         didSet { if highlight != oldValue { updateStatistics() } }
     }
+    /// Files that it doesn't pick are dimmed, and don't count.
+    var filter = FileFilter() {
+        didSet { if filter != oldValue { updateFilter() } }
+    }
+    /// What the filter picks. Nil if it lets everything through.
+    private(set) var picked: NodeSet?
     var searchText = "" {
         didSet { if searchText != oldValue { updateSearch() } }
     }
     private(set) var matches: SearchMatches?
-    /// Goes up whenever `matches` changes.
-    private(set) var searchRevision = 0
+    /// Goes up whenever `picked` or `matches` change.
+    private(set) var focusRevision = 0
     /// Goes up whenever the cursor should move to the search field.
     private(set) var findRequests = 0
 
-    /// What the displayed folder consists of.
-    private(set) var usage: [CategoryUsage] = []
-    /// The largest files in the displayed folder. Only includes files of the highlighted kind, if there is one.
+    /// What the displayed folder consists of. Nil until that's known.
+    private(set) var legend: Legend?
+    /// The largest files in the displayed folder. Only includes those that are highlighted, if something is.
     private(set) var largestFiles: [NodeID] = []
 
     var options = ViewOptions.saved {
         didSet {
             guard options != oldValue else { return }
             options.save()
-            updateStatistics()
-            if options.metric != oldValue.metric { updateSearch() }
+            if options.metric != oldValue.metric || options.opensPackages != oldValue.opensPackages {
+                updateFilter()
+            } else if options.coloring != oldValue.coloring {
+                colorsHaveChanged()
+            }
         }
     }
+
+    /// What the colours of the map stand for.
+    var coloring: TreemapColoring {
+        if let comparison { return .change(comparison.changes) }
+        return switch options.coloring {
+        case .kind: .kind
+        case .modified: .age(at: scanTime)
+        }
+    }
+
+    /// The moment from which the age of files is seen. Otherwise nothing in an old scan would be new.
+    private var scanTime: UInt32 { (target?.date ?? .now).treeSeconds }
 
     /// The name of a file that's being written, if that takes a while.
     private(set) var fileInProgress: String?
@@ -137,6 +177,8 @@ final class Browser {
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var writeTask: Task<Void, Never>?
     @ObservationIgnored private var progressTask: Task<Void, Never>?
+    @ObservationIgnored private var comparisonTask: Task<Void, Never>?
+    @ObservationIgnored private var filterTask: Task<Void, Never>?
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
 
@@ -198,15 +240,20 @@ final class Browser {
     var isSavedScan: Bool { tree?.isSaved == true }
 
     /// Scans everything again. What's on screen stays there until the new scan is done.
-    func rescan() {
+    ///
+    /// - Parameter isComparing: Whether to show then what has changed since the scan that's on screen now.
+    func rescan(isComparing: Bool = false) {
         guard canRescan else { return }
+        let date = target?.date
         startScan { [self] result in
             guard let old = tree else { return }
             let view = viewState
+            if isComparing, let date { comparison = Comparison(with: old, from: date) }
             issues = result.issues
             scanDuration = result.duration
             replaceTree(with: result.tree)
             restore(view, from: old)
+            if isComparing { Inspector.show(.legend) }
         }
     }
 
@@ -271,6 +318,8 @@ final class Browser {
         scanDuration = nil
         searchText = ""
         highlight = nil
+        filter = FileFilter()
+        comparison = nil
         previewURL = nil
         replaceTree(with: nil)
     }
@@ -297,7 +346,7 @@ final class Browser {
             let (scanner, target) = await inBackground {
                 var target = target
                 if looksUpTarget { target.lookUp() }
-                return (DiskScanner(path: path), target)
+                return (DiskScanner(path: path, leavingOut: ScanSettings.leftOutFolders), target)
             }
             guard !Task.isCancelled else { return }
             if isFirst { self.target = target }
@@ -407,9 +456,11 @@ final class Browser {
         (selectedItems, selectedGroup, collected) = ([], nil, ItemGroup())
         hover.item = nil
         trashCandidate = nil
-        (usage, largestFiles, matches) = ([], [], nil)
+        (legend, largestFiles, picked, matches) = (nil, [], nil, nil)
         if case .kind = highlight { highlight = nil }
+        if let old = comparison { comparison = Comparison(with: old.changes.earlier, from: old.date) }
         treeChanged()
+        colorsHaveChanged()
     }
 
     private func treeWasEdited() {
@@ -422,8 +473,8 @@ final class Browser {
 
     private func treeChanged() {
         revision += 1
-        updateStatistics()
-        updateSearch()
+        updateComparison()
+        updateFilter()
     }
 
     /// Takes items out of the tree after they were moved to the Trash.
@@ -547,7 +598,7 @@ final class Browser {
     func collect(_ ids: [NodeID]) {
         if let tree { collected = ItemGroup(collected.items + ids, in: tree) }
         // That's where they go. Otherwise it would look as if nothing had happened.
-        UserDefaults.standard.set(true, forKey: "showsInspector")
+        Inspector.show()
     }
 
     func removeFromCollected(_ ids: [NodeID]) {
@@ -557,23 +608,130 @@ final class Browser {
 
     func emptyCollected() { collected = ItemGroup() }
 
+    // MARK: Comparing
+
+    /// Shows what has changed since a scan that was saved before this one.
+    func compare(with file: URL) {
+        guard let tree, canSave, let date = target?.date else { return }
+        let (name, revision) = (file.lastPathComponent, revision)
+        openTask?.cancel()
+        openTask = Task {
+            let result = await inBackground {
+                Result {
+                    let scan = try SavedScan(contentsOf: file)
+                    return (scan, TreeComparison(of: tree, with: scan.tree))
+                }
+            }
+            guard !Task.isCancelled else { return }
+            switch result {
+            case .failure(let error):
+                problem = Problem(title: "“\(name)” couldn’t be opened", message: error.localizedDescription)
+            // A saved scan only knows the second.
+            case .success((let scan, _)) where scan.details.date.timeIntervalSince(date) > 1:
+                problem = Problem(
+                    title: "“\(name)” is newer than this scan",
+                    message: "Open it first, and then compare it with the earlier one.")
+            case .success((let scan, nil)):
+                problem = Problem(
+                    title: "“\(name)” can’t be compared with this scan",
+                    message: "It’s about “\(scan.tree.rootPath)”, and this one is about “\(tree.rootPath)”.")
+            case .success((let scan, let changes?)):
+                comparison = Comparison(with: scan.tree, from: scan.details.date)
+                // Something may have been moved to the Trash meanwhile, for example.
+                if revision == self.revision {
+                    comparison?.changes = changes
+                    comparison?.isUpToDate = true
+                } else {
+                    updateComparison()
+                }
+                colorsHaveChanged()
+                Inspector.show(.legend)
+                // This is the same scan. Only a new one can tell what has changed since then.
+                if !tree.isSaved, abs(scan.details.date.timeIntervalSince(date)) < 1 { rescan() }
+            }
+        }
+    }
+
+    func stopComparing() {
+        comparisonTask?.cancel()
+        comparison = nil
+        colorsHaveChanged()
+    }
+
+    private func updateComparison() {
+        comparisonTask?.cancel()
+        guard let tree, !isPreview, let earlier = comparison?.changes.earlier else { return }
+        // What's known so far is still right for most items, so it stays there until then.
+        comparison?.isUpToDate = false
+        comparisonTask = Task {
+            let changes = await inBackground { TreeComparison(of: tree, with: earlier) }
+            guard !Task.isCancelled else { return }
+            guard let changes else { return stopComparing() }
+            comparison?.changes = changes
+            comparison?.isUpToDate = true
+            colorsHaveChanged()
+        }
+    }
+
+    /// Shows the space on the disk that isn't in any file.
+    func selectOtherSpace() {
+        guard let tree, let id = tree.syntheticNodes.first(where: { !tree.kind(of: $0).isFreeSpace }) else { return }
+        options.showsOtherSpace = true
+        select(id)
+    }
+
+    // MARK: Colours
+
+    /// Lets the files of one colour stand out, or all of them if that's how it is already.
+    func toggleHighlight(_ new: Highlight) {
+        // For a moment, a list can still be about what the colours stood for before.
+        guard coloring.fits(new) else { return }
+        highlight = highlight == new ? nil : new
+    }
+
+    /// Has to be called when the colours stand for something else than before.
+    private func colorsHaveChanged() {
+        colorRevision += 1
+        if let highlight, !coloring.fits(highlight) { self.highlight = nil }
+        updateStatistics()
+    }
+
     // MARK: Summaries
+
+    /// Finds out what the filter picks, and then everything that depends on that.
+    private func updateFilter() {
+        filterTask?.cancel()
+        guard let tree, !isPreview, !filter.isEmpty else {
+            picked = nil
+            focusRevision += 1
+            updateStatistics()
+            return updateSearch()
+        }
+        let (filter, options, now) = (filter, options, scanTime)
+        filterTask = Task {
+            let picked = await inBackground {
+                tree.items(pickedBy: filter, metric: options.metric, opensPackages: options.opensPackages, at: now)
+            }
+            guard !Task.isCancelled else { return }
+            self.picked = picked
+            focusRevision += 1
+            updateStatistics()
+            updateSearch()
+        }
+    }
 
     private func updateStatistics() {
         statisticsTask?.cancel()
         guard let tree, !isPreview else { return }
-        let (folder, options, highlight) = (displayed, options, highlight)
+        // It happens again when the comparison is done. Until then, the numbers would be wrong.
+        if let comparison, !comparison.isUpToDate { return }
+        let request = LegendRequest(
+            tree: tree, folder: displayed, metric: options.metric, opensPackages: options.opensPackages,
+            coloring: coloring, highlight: highlight, filter: filter, picked: picked, now: scanTime)
         statisticsTask = Task {
-            let (usage, largestFiles) = await inBackground {
-                (
-                    tree.usage(in: folder, metric: options.metric, opensPackages: options.opensPackages),
-                    tree.largestFiles(
-                        in: folder, limit: 200, metric: options.metric, opensPackages: options.opensPackages
-                    ) { highlight?.includes($0) ?? true }
-                )
-            }
+            let (legend, largestFiles) = await inBackground { (request.legend(), request.largestFiles()) }
             guard !Task.isCancelled else { return }
-            self.usage = usage
+            self.legend = legend
             self.largestFiles = largestFiles
         }
     }
@@ -586,19 +744,21 @@ final class Browser {
     private func updateSearch() {
         searchTask?.cancel()
         guard let tree, isSearching else {
+            if matches != nil { focusRevision += 1 }
             matches = nil
-            searchRevision += 1
             return
         }
-        let (text, metric) = (searchText.trimmingCharacters(in: .whitespaces), options.metric)
+        let (text, metric, picked) = (searchText.trimmingCharacters(in: .whitespaces), options.metric, picked)
         searchTask = Task {
             // Waits for a moment, in case another letter follows.
             try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled else { return }
-            let matches = await inBackground { tree.search(for: text, in: .root, limit: 500, metric: metric) }
+            let matches = await inBackground {
+                tree.search(for: text, in: .root, limit: 500, metric: metric) { picked?.contains($0) ?? true }
+            }
             guard !Task.isCancelled else { return }
             self.matches = matches
-            searchRevision += 1
+            focusRevision += 1
         }
     }
 }

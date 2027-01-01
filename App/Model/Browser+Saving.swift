@@ -54,9 +54,19 @@ extension Browser {
     }
 
     func chooseSavedScan() {
+        if let file = chooseFile("Choose a saved scan.", prompt: "Open") { open(anyOf: [file]) }
+    }
+
+    func chooseEarlierScan() {
+        let message = "Choose a scan that was saved earlier. The map then shows what has changed since."
+        if let file = chooseFile(message, prompt: "Compare") { compare(with: file) }
+    }
+
+    private func chooseFile(_ message: String, prompt: String) -> URL? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.savedScan]
-        panel.message = "Choose a saved scan."
-        if panel.runModal() == .OK, let url = panel.url { open(anyOf: [url]) }
+        panel.message = message
+        panel.prompt = prompt
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }

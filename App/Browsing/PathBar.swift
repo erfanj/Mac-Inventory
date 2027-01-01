@@ -28,11 +28,20 @@ struct PathBar: View {
             let id = hovered?.node ?? group?.folder ?? browser.selection ?? browser.displayed
             HStack(spacing: 10) {
                 Breadcrumbs(browser: browser, tree: tree, id: id)
-                if browser.highlight != nil || !browser.issues.isEmpty {
+                if browser.highlight != nil || !browser.filter.isEmpty || !browser.issues.isEmpty {
                     ViewThatFits(in: .horizontal) {
                         remarks(isShort: false)
                         remarks(isShort: true)
                     }
+                }
+                if group == nil, hovered?.smallItems == nil,
+                    let remark = browser.coloring.remark(on: id, in: tree, metric: browser.options.metric)
+                {
+                    Text(remark)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .accessibilityIdentifier("pathBarRemark")
                 }
                 Group {
                     if let hovered, let count = hovered.smallItems {
@@ -53,20 +62,37 @@ struct PathBar: View {
     /// What people should know besides. Without enough room, most of the words are left out.
     private func remarks(isShort: Bool) -> some View {
         HStack(spacing: 10) {
-            if let highlight = browser.highlight { highlightChip(highlight, isShort: isShort) }
+            if let highlight = browser.highlight {
+                chip(isShort ? nil : highlight.title) {
+                    browser.highlight = nil
+                } icon: {
+                    Swatch(highlight: highlight, size: 9)
+                }
+                .accessibilityLabel(highlight.title)
+                .help("Stop highlighting “\(highlight.title)”")
+            }
+            if !browser.filter.isEmpty {
+                chip(isShort ? nil : browser.filter.title) {
+                    browser.filter = FileFilter()
+                } icon: {
+                    Image(systemName: "line.3.horizontal.decrease").imageScale(.small)
+                }
+                .accessibilityLabel(browser.filter.title)
+                .help("Clear the filter “\(browser.filter.title)”")
+            }
             if !browser.issues.isEmpty { issuesButton(isShort: isShort) }
         }
         .fixedSize()
     }
 
-    /// Reminds people that the map only shows some files brightly, also when the list of kinds is hidden.
-    private func highlightChip(_ highlight: Highlight, isShort: Bool) -> some View {
-        Button {
-            browser.highlight = nil
-        } label: {
+    /// Reminds people that the map only shows some files brightly, also when the inspector is hidden. A click ends that.
+    private func chip(
+        _ title: String?, clear: @escaping () -> Void, @ViewBuilder icon: () -> some View
+    ) -> some View {
+        Button(action: clear) {
             HStack(spacing: 5) {
-                Swatch(category: highlight.category, size: 9)
-                if !isShort { Text(highlight.title) }
+                icon()
+                if let title { Text(title) }
                 Image(systemName: "xmark")
                     .imageScale(.small)
                     .foregroundStyle(.secondary)
@@ -76,8 +102,6 @@ struct PathBar: View {
             .background(.quaternary, in: .capsule)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(highlight.title)
-        .help("Show all kinds")
     }
 
     private func issuesButton(isShort: Bool) -> some View {

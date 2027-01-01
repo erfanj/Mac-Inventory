@@ -14,7 +14,7 @@ struct FileOutline: View {
                 content: Content(
                     tree: tree, revision: browser.revision, scanRevision: browser.scanRevision,
                     isPreview: browser.isPreview, displayed: browser.displayed, selection: browser.selectedItems,
-                    options: browser.options),
+                    options: browser.options, coloring: browser.coloring, colorRevision: browser.colorRevision),
                 isHidden: browser.isSearching)
         } else {
             Color.clear
@@ -29,6 +29,13 @@ struct FileOutline: View {
         var displayed: NodeID
         var selection: [NodeID]
         var options: ViewOptions
+        var coloring: TreemapColoring
+        var colorRevision: Int
+
+        /// Whether there are the same rows with the same things in them as in another state.
+        func hasSameRows(as other: Content) -> Bool {
+            revision == other.revision && options == other.options && colorRevision == other.colorRevision
+        }
 
         func sortedChildren(of folder: NodeID) -> [NodeID] {
             let children = tree.children(of: folder).filter { id in
@@ -36,7 +43,14 @@ struct FileOutline: View {
                 return tree.kind(of: id).isFreeSpace ? options.showsFreeSpace : options.showsOtherSpace
             }
             switch options.order {
-            case .size: return children.sorted { tree[$0].size(options.metric) > tree[$1].size(options.metric) }
+            case .size:
+                // What has changed most comes first, if that's what the list shows.
+                return children.map { id in
+                    let change = coloring.difference(of: id, in: tree, metric: options.metric) ?? 0
+                    return (id: id, change: abs(change), size: tree[id].size(options.metric))
+                }
+                .sorted { ($0.change, $0.size) > ($1.change, $1.size) }
+                .map(\.id)
             case .modified: return children.sorted { tree[$0].modified > tree[$1].modified }
             case .name:
                 return children.map { ($0, tree.name(of: $0)) }
@@ -125,7 +139,7 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
 
         if let old, old.scanRevision == new.scanRevision {
             content = new
-            if old.revision != new.revision || old.options != new.options {
+            if !old.hasSameRows(as: new) {
                 // The same items with other sizes, or in another order. Open folders stay open.
                 root.children = nil
                 for item in items.values { item.children = nil }
@@ -229,8 +243,7 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         let identifier = NSUserInterfaceItemIdentifier("file")
         let cell = outlineView.makeView(withIdentifier: identifier, owner: nil) as? FileCell ?? FileCell()
         cell.identifier = identifier
-        cell.show(
-            id, in: content.tree, metric: content.options.metric, scale: outline.window?.backingScaleFactor ?? 2)
+        cell.show(id, in: content, scale: outline.window?.backingScaleFactor ?? 2)
         cell.isDisplayed = id == content.displayed
         return cell
     }
@@ -308,7 +321,7 @@ private final class FileCell: NSTableCellView {
     private let size = NSTextField(labelWithString: "")
     private let bar = NSView()
     private var share: CGFloat = 0
-    private var category: FileCategory?
+    private var barColors: (light: SRGBColor, dark: SRGBColor)?
     private var iconSources: [FileIcons.Source] = []
     private var iconScale: CGFloat = 2
     private var loading: Task<Void, Never>?
@@ -337,18 +350,24 @@ private final class FileCell: NSTableCellView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ id: NodeID, in tree: FileTree, metric: SizeMetric, scale: CGFloat) {
+    func show(_ id: NodeID, in content: FileOutline.Content, scale: CGFloat) {
+        let (tree, metric, coloring) = (content.tree, content.options.metric, content.coloring)
         let node = tree[id]
         let bytes = node.size(metric)
         iconSources = FileIcons.sources(for: id, in: tree)
         iconScale = scale
         showIcon()
         name.stringValue = tree.name(of: id)
-        size.stringValue = bytes.asFileSize
+        size.stringValue =
+            node.flags.contains(.leftOut) ? "Left out" : coloring.amount(of: id, in: tree, metric: metric)
         let whole = tree.parent(of: id).map { tree[$0].size(metric) } ?? 0
         share = whole > 0 ? min(CGFloat(bytes) / CGFloat(whole), 1) : 0
-        // Folders are grey on the map, too.
-        category = node.isDirectory && !node.flags.contains(.package) ? nil : tree.kind(of: id).category
+        barColors = (
+            coloring.color(of: id, in: tree, metric: metric, dark: false),
+            coloring.color(of: id, in: tree, metric: metric, dark: true)
+        )
+        // There can be files of any kind in a folder. They're grey on the map, too.
+        if case .kind = coloring, node.isDirectory, !node.flags.contains(.package) { barColors = nil }
         needsLayout = true
         needsDisplay = true
     }
@@ -396,7 +415,7 @@ private final class FileCell: NSTableCellView {
     }
 
     override func updateLayer() {
-        let color = category.map { NSColor($0.color(dark: isDark)) } ?? NSColor(white: 0.5, alpha: 0.45)
+        let color = barColors.map { NSColor(isDark ? $0.dark : $0.light) } ?? NSColor(white: 0.5, alpha: 0.45)
         bar.layer?.backgroundColor = color.cgColor
         bar.isHidden = share == 0
     }

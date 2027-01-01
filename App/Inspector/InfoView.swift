@@ -31,9 +31,18 @@ struct InfoView: View {
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if node.flags.contains(.leftOut), !tree.isSaved {
+                    SettingsLink { Text("Open Settings…") }
+                }
             }
 
             Section {
+                if let comparison = browser.comparison, !node.flags.contains(.synthetic),
+                    let change = browser.coloring.remark(on: id, in: tree, metric: browser.options.metric)
+                {
+                    LabeledContent("Change", value: change)
+                        .help("Since \(comparison.date.formatted(date: .long, time: .shortened))")
+                }
                 LabeledContent("Size on disk", value: node.allocated.asFileSize)
                 if !node.flags.contains(.synthetic) {
                     LabeledContent("Size of contents", value: node.logical.asFileSize)
@@ -43,8 +52,7 @@ struct InfoView: View {
                     if node.isDirectory {
                         LabeledContent("Files", value: Int(node.fileCount).formatted())
                     }
-                    if node.modified > 0 {
-                        let date = Date(timeIntervalSince1970: TimeInterval(node.modified))
+                    if let date = tree.modificationDate(of: id) {
                         LabeledContent(
                             node.isDirectory ? "Newest file" : "Modified",
                             value: date.formatted(date: .abbreviated, time: .omitted)
@@ -91,9 +99,12 @@ struct InfoView: View {
             return tree.kind(of: id).isFreeSpace
                 ? "Space that nothing uses."
                 : "Used space that isn’t in any file found by the scan. This includes other parts of macOS, local "
-                    + "Time Machine snapshots, purgeable files, and folders that can’t be read."
+                    + "Time Machine snapshots, purgeable files, and folders that can’t be read or are left out."
         }
         if node.flags.contains(.mountPoint) { return "This is another disk. It isn’t part of this scan." }
+        if node.flags.contains(.leftOut) {
+            return tree.isSaved ? "This folder was left out of the scan." : "Scans leave this folder out. You can change that."
+        }
         if node.flags.contains(.unreadable) { return "This folder couldn’t be read, so its size isn’t complete." }
         if node.flags.contains(.cloudOnly) { return "Its contents are in the cloud. They take up no space on this Mac." }
         if node.flags.contains(.hardLink) {

@@ -4,7 +4,7 @@ import SwiftUI
 /// The menu bar. Commands act on the window in front.
 struct AppCommands: Commands {
     @FocusedValue(Browser.self) private var browser
-    @AppStorage("showsInspector") private var showsInspector = true
+    @AppStorage(Inspector.isShownKey) private var showsInspector = true
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
@@ -32,6 +32,14 @@ struct AppCommands: Commands {
                 Button("JSON…") { browser?.export(as: .json) }
             }
             .disabled(browser?.canSave != true)
+            if browser?.comparison == nil {
+                Button("Compare with Earlier Scan…", systemImage: "plus.forwardslash.minus") {
+                    browser?.chooseEarlierScan()
+                }
+                .disabled(browser?.canSave != true)
+            } else {
+                Button("Stop Comparing", systemImage: "plus.forwardslash.minus") { browser?.stopComparing() }
+            }
             Divider()
         }
 
@@ -131,6 +139,13 @@ struct ViewOptionsMenu: View {
         Picker("Sort List by", selection: $browser.options.order) {
             ForEach(ViewOptions.Order.allCases) { Text($0.title) }
         }
+        Picker("Color by", selection: $browser.options.coloring) {
+            ForEach(ViewOptions.Coloring.allCases) { Text($0.title) }
+        }
+        // During a comparison, colours stand for what has changed.
+        .disabled(browser.comparison != nil)
+        Divider()
+        FilterPickers(browser: browser)
         Divider()
         Toggle("Show Package Contents", isOn: $browser.options.opensPackages)
         Toggle("Show Folder Names in Map", isOn: $browser.options.showsTitles)

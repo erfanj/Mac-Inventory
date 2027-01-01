@@ -9,6 +9,7 @@ struct SettingsView: View {
             Section {
                 Toggle("Ask before moving items to the Trash", isOn: $confirmsTrash)
             }
+            LeftOutFoldersSection()
             Section {
                 LabeledContent("Full Disk Access") {
                     HStack {

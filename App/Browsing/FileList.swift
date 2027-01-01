@@ -83,13 +83,21 @@ struct SearchResults: View {
 
     var body: some View {
         if let tree = browser.tree, let matches = browser.matches {
-            if matches.count == 0 {
-                ContentUnavailableView.search(text: browser.searchText)
-            } else {
+            if matches.count > 0 {
                 FileList(browser: browser, tree: tree, items: matches.items) {
                     Text("\(matches.count.formatted()) found, \(matches.bytes.asFileSize)")
                 }
                 .accessibilityIdentifier("searchResults")
+            } else if browser.filter.isEmpty {
+                ContentUnavailableView.search(text: browser.searchText)
+            } else {
+                ContentUnavailableView {
+                    Label("No Results", systemImage: "magnifyingglass")
+                } description: {
+                    Text("Nothing that fits the filter has “\(browser.searchText)” in its name.")
+                } actions: {
+                    Button("Clear Filter") { browser.filter = FileFilter() }
+                }
             }
         } else {
             Color.clear

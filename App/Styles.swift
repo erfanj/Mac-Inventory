@@ -70,14 +70,18 @@ extension Color {
 
 /// The square that connects a name with a colour in the treemap.
 struct Swatch: View {
-    let category: FileCategory
+    let highlight: Highlight
     var size: CGFloat = 12
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size / 4)
-            .fill(Color(category.color(dark: colorScheme == .dark)))
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        let shape = RoundedRectangle(cornerRadius: size / 4)
+        let color = Color(highlight.color(dark: colorScheme == .dark))
+        Group {
+            // What's gone isn't on the map, and the colour stands for what has shrunk there.
+            if highlight == .change(.gone) { shape.strokeBorder(color, lineWidth: 2) } else { shape.fill(color) }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

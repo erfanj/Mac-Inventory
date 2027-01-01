@@ -16,10 +16,11 @@ final class MacInventoryUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ arguments: String...) -> XCUIApplication {
+    private func launch(_ arguments: String..., leavesNothingOut: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         // Starts with the standard view options and one new window, whatever the last test has left behind.
         app.launchArguments = arguments + ["-viewOptions", "standard", "-ApplePersistenceIgnoreState", "YES"]
+        if leavesNothingOut { app.launchArguments += ["-leftOutFolders", "()"] }
         app.launch()
         return app
     }
@@ -75,6 +76,48 @@ final class MacInventoryUITests: XCTestCase {
         // The title that apps like VoiceOver get to see includes the subtitle.
         let window = app.windows.matching(NSPredicate(format: "title BEGINSWITH %@", title)).firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 5), "The window should be called \(title)")
+    }
+
+    /// Moves a file to the Trash, like someone who has thought about it.
+    @MainActor
+    private func moveToTrash(_ name: String, in app: XCUIApplication) {
+        let tile = app.groups["map"].buttons[name]
+        tile.click()
+        app.typeKey(.delete, modifierFlags: .command)
+        let confirm = app.sheets.firstMatch.buttons["Move to Trash"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.click()
+        XCTAssertTrue(tile.waitForNonExistence(timeout: 5))
+        app.menuBars.firstMatch.hover()
+    }
+
+    /// Lets a panel for files go to a folder or a file.
+    @MainActor
+    private func goTo(_ path: String, in app: XCUIApplication) {
+        XCTAssertTrue(app.dialogs.firstMatch.waitForExistence(timeout: 10))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        Thread.sleep(forTimeInterval: 1)
+        app.typeText(path + "\r")
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// Fills in a panel for saving a file.
+    @MainActor
+    private func save(_ name: String, in folder: String, with button: String, of app: XCUIApplication) {
+        let panel = app.dialogs.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        app.typeText(name)
+        goTo(folder, in: app)
+        panel.buttons[button].firstMatch.click()
+        // There's one from the last time.
+        let replace = panel.sheets.buttons["Replace"]
+        if replace.waitForExistence(timeout: 1) { replace.click() }
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+    }
+
+    private func waitForFile(_ path: String) throws -> Data {
+        for _ in 0..<50 where !FileManager.default.fileExists(atPath: path) { Thread.sleep(forTimeInterval: 0.1) }
+        return try Data(contentsOf: URL(filePath: path))
     }
 
     /// Drags the right edge of a window.
@@ -454,47 +497,26 @@ final class MacInventoryUITests: XCTestCase {
         let map = app.groups["map"]
         let (folder, name) = ("/Users/Shared", "Saved by a Test")
         let panel = app.dialogs.firstMatch
-        func goTo(_ path: String) {
-            app.typeKey("g", modifierFlags: [.command, .shift])
-            Thread.sleep(forTimeInterval: 1)
-            app.typeText(path + "\r")
-            Thread.sleep(forTimeInterval: 1)
-        }
-        func save(_ button: String) {
-            XCTAssertTrue(panel.waitForExistence(timeout: 10))
-            app.typeText(name)
-            goTo(folder)
-            panel.buttons[button].firstMatch.click()
-            // There's one from the last time.
-            let replace = panel.sheets.buttons["Replace"]
-            if replace.waitForExistence(timeout: 1) { replace.click() }
-            XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
-        }
-        func waitForFile(_ path: String) throws -> Data {
-            for _ in 0..<50 where !FileManager.default.fileExists(atPath: path) { Thread.sleep(forTimeInterval: 0.1) }
-            return try Data(contentsOf: URL(filePath: path))
-        }
 
         app.typeKey("s", modifierFlags: .command)
         XCTAssertTrue(panel.waitForExistence(timeout: 10))
         let suggestion = panel.textFields.firstMatch.value as? String ?? ""
         XCTAssertTrue(suggestion.hasPrefix("Mac Inventory Demo 20"), suggestion)
-        save("Save")
+        save(name, in: folder, with: "Save", of: app)
         let file = "\(folder)/\(name).inventory"
         XCTAssertGreaterThan(try waitForFile(file).count, 10_000)
 
         app.menuBars.menuItems["Table (CSV)…"].click()
-        save("Export")
+        save(name, in: folder, with: "Export", of: app)
         let table = String(decoding: try waitForFile("\(folder)/\(name).csv"), as: UTF8.self)
         XCTAssertTrue(table.contains("\n\(Self.demoFolder)/Downloads/Installer.dmg,File,"))
         app.menuBars.menuItems["JSON…"].click()
-        save("Export")
+        save(name, in: folder, with: "Export", of: app)
         let objects = try JSONSerialization.jsonObject(with: try waitForFile("\(folder)/\(name).json"))
         XCTAssertEqual((objects as? [String: Any])?["scannedFolder"] as? String, Self.demoFolder)
 
         app.typeKey("o", modifierFlags: [.command, .shift])
-        XCTAssertTrue(panel.waitForExistence(timeout: 10))
-        goTo(file)
+        goTo(file, in: app)
         panel.buttons["Open"].firstMatch.click()
         let note = app.descendants(matching: .any)["savedScanNote"]
         XCTAssertTrue(note.waitForExistence(timeout: 10))
@@ -514,6 +536,162 @@ final class MacInventoryUITests: XCTestCase {
         keepScreenshot(of: app, "start with a saved scan")
         recent.click()
         XCTAssertTrue(note.waitForExistence(timeout: 5))
+        app.radioButtons["Kinds"].click()
+    }
+
+    /// What ate all that space since the last time?
+    @MainActor
+    func testComparing() throws {
+        let app = launchWithDemoFolder()
+        let map = app.groups["map"]
+        let (folder, name) = ("/Users/Shared", "Compared by a Test")
+        let file = "\(folder)/\(name).inventory"
+        let note = app.descendants(matching: .any)["comparisonNote"]
+        func row(_ change: String, _ amount: String) -> XCUIElement {
+            let text = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", amount, amount)
+            return app.buttons.matching(identifier: "change-\(change)").matching(text).firstMatch
+        }
+
+        // To that scan, one file is new and another one is gone.
+        moveToTrash("Dataset.csv", in: app)
+        app.typeKey("s", modifierFlags: .command)
+        save(name, in: folder, with: "Save", of: app)
+        _ = try waitForFile(file)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(map.buttons["Dataset.csv"].waitForExistence(timeout: 5))
+        moveToTrash("Installer.dmg", in: app)
+
+        app.menuBars.menuItems["Compare with Earlier Scan…"].click()
+        goTo(file, in: app)
+        app.dialogs.firstMatch.buttons["Compare"].firstMatch.click()
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.radioButtons["Changes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["−530 MB"].waitForExistence(timeout: 5))
+        XCTAssertTrue(row("new", "+330 MB").exists)
+        XCTAssertTrue(row("gone", "−860 MB").exists)
+        XCTAssertEqual(map.buttons["Dataset.csv"].value as? String, "+330 MB")
+        XCTAssertTrue(app.outlines["files"].staticTexts["−530 MB"].exists, "Downloads has changed as a whole")
+        keepScreenshot(of: app, "changes")
+        row("new", "+330 MB").click()
+        keepScreenshot(of: app, "new files")
+        row("new", "+330 MB").click()
+
+        // It stays right when something changes, and after another scan.
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["+330 MB"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["change-gone"].waitForNonExistence(timeout: 5))
+        app.typeKey("r", modifierFlags: .command)
+        XCTAssertTrue(row("new", "+330 MB").waitForExistence(timeout: 10))
+        note.buttons["Stop Comparing"].click()
+        XCTAssertTrue(app.radioButtons["Kinds"].waitForExistence(timeout: 5))
+        XCTAssertFalse(note.exists)
+
+        // The short way from a saved scan to what has changed since.
+        app.typeKey("o", modifierFlags: [.command, .shift])
+        goTo(file, in: app)
+        app.dialogs.firstMatch.buttons["Open"].firstMatch.click()
+        let showChanges = app.buttons["Show Changes"]
+        XCTAssertTrue(showChanges.waitForExistence(timeout: 10))
+        showChanges.click()
+        XCTAssertTrue(row("new", "+330 MB").waitForExistence(timeout: 10))
+        XCTAssertTrue(note.exists)
+        note.buttons["Stop Comparing"].click()
+    }
+
+    /// Colours can stand for the age of files instead, and a filter picks those that matter.
+    @MainActor
+    func testColorsAndFilters() {
+        let app = launchWithDemoFolder()
+        let files = app.outlines["files"]
+        let picker = app.popUpButtons["coloring"]
+        picker.click()
+        picker.menuItems["Date Modified"].click()
+        let old = app.buttons["age-older"]
+        XCTAssertTrue(old.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.radioButtons["Ages"].exists)
+        keepScreenshot(of: app, "ages")
+        XCUIDevice.shared.appearance = .dark
+        keepScreenshot(of: app, "ages dark")
+        XCUIDevice.shared.appearance = .light
+        old.click()
+        keepScreenshot(of: app, "old files")
+        // That's also at the bottom of the map, where a click ends it.
+        let chip = app.buttons["Over 5 Years Ago"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.click()
+        XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
+
+        let note = app.descendants(matching: .any)["filterNote"]
+        app.menuBars.menuItems["Larger than 1 GB"].click()
+        XCTAssertTrue(note.staticTexts["7 files, 11.41 GB"].waitForExistence(timeout: 5))
+        app.menuBars.menuItems["Not Changed in 2 Years"].click()
+        XCTAssertTrue(note.staticTexts["1 file, 1.25 GB"].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "filtered")
+        app.radioButtons["Largest"].click()
+        XCTAssertTrue(app.staticTexts["Anna’s Wedding.mp4"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Linux.utm"].exists, "That's larger, but new")
+
+        // A folder without any such file, and a search for something else.
+        files.staticTexts["Applications"].doubleClick()
+        XCTAssertTrue(app.staticTexts["Nothing in this folder fits the filter."].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "nothing fits")
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("norway")
+        let clear = app.buttons["Clear Filter"].firstMatch
+        XCTAssertTrue(app.staticTexts["No Results"].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "nothing found with a filter")
+        clear.click()
+        let results = app.descendants(matching: .any)["searchResults"]
+        XCTAssertTrue(results.staticTexts["Holiday in Norway.mov"].waitForExistence(timeout: 5))
+        XCTAssertFalse(note.exists)
+        app.radioButtons["Ages"].click()
+    }
+
+    /// Some folders are of no interest, or take forever to scan.
+    @MainActor
+    func testLeavingOutFolders() {
+        let app = launch("--scan", Self.demoFolder, leavesNothingOut: false)
+        let files = app.outlines["files"]
+        let leftOut = files.staticTexts["Left out"]
+        XCTAssertTrue(files.staticTexts["Developer"].waitForExistence(timeout: 10))
+        XCTAssertFalse(leftOut.exists)
+
+        app.typeKey(",", modifierFlags: .command)
+        let add = app.buttons["Add…"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
+        goTo(Self.demoFolder + "/Developer", in: app)
+        app.dialogs.firstMatch.buttons["Leave Out"].firstMatch.click()
+        let folder = app.staticTexts[Self.demoFolder + "/Developer"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        let settings = XCTAttachment(screenshot: app.windows.containing(.button, identifier: "Add…").firstMatch.screenshot())
+        settings.name = "settings"
+        settings.lifetime = .keepAlways
+        self.add(settings)
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(add.waitForNonExistence(timeout: 5))
+
+        app.typeKey("r", modifierFlags: .command)
+        XCTAssertTrue(leftOut.waitForExistence(timeout: 10))
+        files.staticTexts["Developer"].click()
+        app.radioButtons["Info"].click()
+        XCTAssertTrue(app.buttons["Open Settings…"].waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "left out")
+        // Someone who scans this folder wants to see it.
+        app.typeKey("r", modifierFlags: [.command, .option])
+        XCTAssertTrue(leftOut.waitForNonExistence(timeout: 10))
+
+        XCTAssertTrue(app.buttons["Open Settings…"].waitForNonExistence(timeout: 5))
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.click()
+        app.buttons["Remove"].click()
+        XCTAssertTrue(folder.waitForNonExistence(timeout: 5))
+        app.typeKey("w", modifierFlags: .command)
+        app.typeKey("r", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(files.staticTexts["Developer"].exists)
+        XCTAssertFalse(leftOut.exists)
         app.radioButtons["Kinds"].click()
     }
 

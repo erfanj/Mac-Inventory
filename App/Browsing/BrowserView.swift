@@ -4,7 +4,7 @@ import SwiftUI
 /// A scan: the list of files on the left, the map in the middle, and details on the right.
 struct BrowserView: View {
     let browser: Browser
-    @AppStorage("showsInspector") private var showsInspector = true
+    @AppStorage(Inspector.isShownKey) private var showsInspector = true
     @State private var columns = NavigationSplitViewVisibility.all
     /// Goes up whenever the cursor should move to the search field.
     @State private var searchRequests = 0
@@ -170,28 +170,51 @@ private struct Sidebar: View {
 
 // MARK: Map and inspector
 
-/// Tells that the map shows how things were some time ago.
-private struct SavedScanNote: View {
+/// Tells that the map shows how things were some time ago, or what has changed since then.
+private struct TimeNote: View {
     let browser: Browser
-    let date: Date
 
     var body: some View {
-        HStack(spacing: 12) {
-            Label(
-                "Saved scan from \(date.formatted(date: .long, time: .shortened))", systemImage: "clock.arrow.circlepath"
-            )
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            Button("Scan Again") { browser.rescan() }
-                .controlSize(.small)
-                .disabled(!browser.canRescan)
-                .help("See what’s in \(browser.target?.url.filePath ?? "") now")
+        if let date = browser.target?.date, browser.isSavedScan || browser.comparison != nil {
+            HStack(spacing: 12) {
+                Label(title(date), systemImage: "clock.arrow.circlepath")
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                buttons
+                    .controlSize(.small)
+            }
+            .font(.callout)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 7)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(browser.comparison == nil ? "savedScanNote" : "comparisonNote")
         }
-        .font(.callout)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 7)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("savedScanNote")
+    }
+
+    private func title(_ date: Date) -> String {
+        guard let earlier = browser.comparison?.date else {
+            return "Saved scan from \(date.formatted(date: .long, time: .shortened))"
+        }
+        guard browser.isSavedScan else {
+            return "Changes since \(earlier.formatted(date: .long, time: .shortened))"
+        }
+        let dates = [earlier, date].map { $0.formatted(date: .abbreviated, time: .shortened) }
+        return "Changes from \(dates[0]) to \(dates[1])"
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        if browser.comparison != nil {
+            Button("Stop Comparing", action: browser.stopComparing)
+        } else {
+            let folder = browser.target?.url.filePath ?? ""
+            Button("Show Changes") { browser.rescan(isComparing: true) }
+                .disabled(!browser.canRescan)
+                .help("See what has changed in \(folder) since then")
+            Button("Scan Again") { browser.rescan() }
+                .disabled(!browser.canRescan)
+                .help("See what’s in \(folder) now")
+        }
     }
 }
 
@@ -259,7 +282,7 @@ private struct MapPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if browser.isSavedScan, let date = browser.target?.date { SavedScanNote(browser: browser, date: date) }
+            TimeNote(browser: browser)
             TreemapView(browser: browser)
                 .clipShape(.rect(cornerRadius: 6))
                 .padding(.horizontal, 8)

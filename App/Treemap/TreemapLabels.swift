@@ -21,11 +21,11 @@ final class TreemapLabels {
         leaving = []
     }
 
-    /// - Parameter emphasis: For each cell, 0 if it's dimmed. Empty if none are.
     func update(
-        from old: TreemapLayout, to new: TreemapLayout, transition: TreemapTransition, emphasis: [Float],
+        from old: TreemapLayout, to picture: TreemapRenderer.Picture, transition: TreemapTransition,
         content: TreemapNSView.Content, isDark: Bool, scale: CGFloat
     ) {
+        let new = picture.layout
         finishTransition()
         var previous = labels
         labels = [:]
@@ -39,13 +39,11 @@ final class TreemapLabels {
             let label = existing ?? Label()
             if existing == nil { layer.addSublayer(label.layer) }
             labels[new.keys[position]] = label
-            let isDimmed = !emphasis.isEmpty && emphasis[position] == 0
             label.show(
                 name: content.tree.name(of: cell.node),
-                size: content.tree[cell.node].size(content.options.metric).asFileSize,
+                size: content.coloring.amount(of: cell.node, in: content.tree, metric: content.options.metric),
                 style: isTitle
-                    ? .title(isDark: isDark)
-                    : isDimmed ? .dimmed(isDark: isDark) : style(of: cell, in: content.tree, isDark: isDark),
+                    ? .title(isDark: isDark) : style(ofTile: position, in: picture, of: content.tree, isDark: isDark),
                 width: frame.width, scale: scale)
             label.move(from: CGRect(tile.from, scale: scale), to: frame, change: existing == nil ? .appears : .moves)
         }
@@ -72,10 +70,13 @@ final class TreemapLabels {
         leaving = []
     }
 
-    private func style(of cell: TreemapCell, in tree: FileTree, isDark: Bool) -> Label.Style {
-        // Space without files is drawn in the colours of folders.
-        if tree[cell.node].flags.contains(.synthetic) { return .plain(isDark: isDark) }
-        return .onColor(tree.kinds[Int(cell.tint)].category.color(dark: isDark))
+    private func style(
+        ofTile position: Int, in picture: TreemapRenderer.Picture, of tree: FileTree, isDark: Bool
+    ) -> Label.Style {
+        // Space without files is drawn in the colours of folders, and never dimmed.
+        if tree[picture.layout.cells[position].node].flags.contains(.synthetic) { return .plain(isDark: isDark) }
+        let isDimmed = !picture.emphasis.isEmpty && picture.emphasis[position] == 0
+        return isDimmed ? .dimmed(isDark: isDark) : .onColor(picture.colors[position])
     }
 }
 

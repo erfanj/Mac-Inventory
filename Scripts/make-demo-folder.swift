@@ -24,8 +24,10 @@ struct FixedGenerator: RandomNumberGenerator {
     }
 }
 var random = FixedGenerator()
+var randomAge = FixedGenerator(state: 99)
 
-func file(_ path: String, megabytes: Double) {
+/// - Parameter days: How long ago the file was last changed.
+func file(_ path: String, megabytes: Double, days: Double) {
     let path = "\(root)/\(path)"
     let folder = (path as NSString).deletingLastPathComponent
     try! FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -39,60 +41,63 @@ func file(_ path: String, megabytes: Double) {
     }
     ftruncate(descriptor, size)
     close(descriptor)
+    try! FileManager.default.setAttributes([.modificationDate: Date.now - days * 24 * 60 * 60], ofItemAtPath: path)
 }
 
-/// Makes files with numbers in their names, for example "IMG_0001.heic". Sizes are spread evenly over a range.
-func files(_ pattern: String, _ count: Int, megabytes: ClosedRange<Double>) {
+/// Makes files with numbers in their names, for example "IMG_0001.heic". Sizes and ages are spread evenly over a range.
+func files(_ pattern: String, _ count: Int, megabytes: ClosedRange<Double>, days: ClosedRange<Double>) {
     for number in 1...count {
         let name = pattern.replacingOccurrences(of: "#", with: String(format: "%04d", number))
-        file(name, megabytes: Double.random(in: megabytes, using: &random))
+        file(
+            name, megabytes: Double.random(in: megabytes, using: &random),
+            days: Double.random(in: days, using: &randomAge))
     }
 }
 
-file("Movies/Holiday in Norway.mov", megabytes: 2100)
-file("Movies/Anna’s Wedding.mp4", megabytes: 1250)
-file("Movies/Short Film.fcpbundle/Original Media/Take 1.mov", megabytes: 620)
-file("Movies/Short Film.fcpbundle/Original Media/Take 2.mov", megabytes: 480)
-file("Movies/Short Film.fcpbundle/Render Files/Final.mov", megabytes: 350)
-files("Movies/Screen Recordings/Screen Recording #.mov", 9, megabytes: 30...190)
+file("Movies/Holiday in Norway.mov", megabytes: 2100, days: 500)
+file("Movies/Anna’s Wedding.mp4", megabytes: 1250, days: 1200)
+file("Movies/Short Film.fcpbundle/Original Media/Take 1.mov", megabytes: 620, days: 140)
+file("Movies/Short Film.fcpbundle/Original Media/Take 2.mov", megabytes: 480, days: 139)
+file("Movies/Short Film.fcpbundle/Render Files/Final.mov", megabytes: 350, days: 100)
+files("Movies/Screen Recordings/Screen Recording #.mov", 9, megabytes: 30...190, days: 3...320)
 
-files("Pictures/Photos Library.photoslibrary/originals/IMG_#.heic", 420, megabytes: 1...4)
-files("Pictures/Photos Library.photoslibrary/originals/IMG_#.mov", 14, megabytes: 20...90)
-files("Pictures/RAW/DSC_#.dng", 44, megabytes: 22...34)
-files("Pictures/Exports/Print #.tiff", 6, megabytes: 60...130)
-files("Pictures/Exports/Web #.jpg", 60, megabytes: 1...6)
+files("Pictures/Photos Library.photoslibrary/originals/IMG_#.heic", 420, megabytes: 1...4, days: 4...2500)
+files("Pictures/Photos Library.photoslibrary/originals/IMG_#.mov", 14, megabytes: 20...90, days: 10...1500)
+files("Pictures/RAW/DSC_#.dng", 44, megabytes: 22...34, days: 900...930)
+files("Pictures/Exports/Print #.tiff", 6, megabytes: 60...130, days: 60...90)
+files("Pictures/Exports/Web #.jpg", 60, megabytes: 1...6, days: 60...400)
 
-file("Music/Podcast/Episode 12.wav", megabytes: 540)
-file("Music/Podcast/Episode 12 Session.logicx/Media/Audio Files/Vocals.aif", megabytes: 380)
-files("Music/Albums/Northern Lights/Track #.flac", 12, megabytes: 24...48)
-files("Music/Albums/Late Summer/Track #.m4a", 14, megabytes: 6...14)
-files("Music/Audiobooks/Part #.m4b", 5, megabytes: 40...110)
+file("Music/Podcast/Episode 12.wav", megabytes: 540, days: 3)
+file("Music/Podcast/Episode 12 Session.logicx/Media/Audio Files/Vocals.aif", megabytes: 380, days: 4)
+files("Music/Albums/Northern Lights/Track #.flac", 12, megabytes: 24...48, days: 2600...2601)
+files("Music/Albums/Late Summer/Track #.m4a", 14, megabytes: 6...14, days: 3100...3101)
+files("Music/Audiobooks/Part #.m4b", 5, megabytes: 40...110, days: 800...820)
 
-file("Documents/Scans/House Papers.pdf", megabytes: 410)
-files("Documents/Invoices/Invoice #.pdf", 90, megabytes: 0.2...3)
-files("Documents/Presentations/Quarter #.key", 6, megabytes: 25...120)
-file("Documents/Thesis.pages", megabytes: 85)
-file("Documents/Backup 2023.zip", megabytes: 780)
-file("Documents/Finances.numbers", megabytes: 12)
+file("Documents/Scans/House Papers.pdf", megabytes: 410, days: 1500)
+files("Documents/Invoices/Invoice #.pdf", 90, megabytes: 0.2...3, days: 5...2400)
+files("Documents/Presentations/Quarter #.key", 6, megabytes: 25...120, days: 20...500)
+file("Documents/Thesis.pages", megabytes: 85, days: 2400)
+file("Documents/Backup 2023.zip", megabytes: 780, days: 1000)
+file("Documents/Finances.numbers", megabytes: 12, days: 1)
 
-file("Applications/Studio.app/Contents/MacOS/Studio", megabytes: 310)
-file("Applications/Studio.app/Contents/Resources/Assets.car", megabytes: 260)
-files("Applications/Studio.app/Contents/Frameworks/Engine#.dylib", 8, megabytes: 20...80)
-file("Applications/Notebook.app/Contents/MacOS/Notebook", megabytes: 140)
+file("Applications/Studio.app/Contents/MacOS/Studio", megabytes: 310, days: 45)
+file("Applications/Studio.app/Contents/Resources/Assets.car", megabytes: 260, days: 45)
+files("Applications/Studio.app/Contents/Frameworks/Engine#.dylib", 8, megabytes: 20...80, days: 45...46)
+file("Applications/Notebook.app/Contents/MacOS/Notebook", megabytes: 140, days: 410)
 
-file("Developer/Virtual Machines/Linux.utm/Data/disk.qcow2", megabytes: 2300)
-file("Developer/Models/assistant-7b.gguf", megabytes: 1450)
-files("Developer/Website/node_modules/package-#/index.js", 1600, megabytes: 0.01...0.25)
-files("Developer/Website/public/hero-#.webp", 24, megabytes: 1...5)
-files("Developer/Weather/Sources/File#.swift", 60, megabytes: 0.005...0.06)
-files("Developer/Weather/.build/debug/Module#.o", 90, megabytes: 1...9)
-file("Developer/Weather/.build/index.db", megabytes: 240)
+file("Developer/Virtual Machines/Linux.utm/Data/disk.qcow2", megabytes: 2300, days: 12)
+file("Developer/Models/assistant-7b.gguf", megabytes: 1450, days: 200)
+files("Developer/Website/node_modules/package-#/index.js", 1600, megabytes: 0.01...0.25, days: 450...460)
+files("Developer/Website/public/hero-#.webp", 24, megabytes: 1...5, days: 440...470)
+files("Developer/Weather/Sources/File#.swift", 60, megabytes: 0.005...0.06, days: 1...90)
+files("Developer/Weather/.build/debug/Module#.o", 90, megabytes: 1...9, days: 1...6)
+file("Developer/Weather/.build/index.db", megabytes: 240, days: 1)
 
-file("Downloads/Installer.dmg", megabytes: 860)
-file("Downloads/Dataset.csv", megabytes: 330)
-file("Downloads/Old Phone Backup.tar", megabytes: 690)
-files("Downloads/Receipt #.pdf", 20, megabytes: 0.1...1)
-file("Downloads/Notes without extension", megabytes: 95)
+file("Downloads/Installer.dmg", megabytes: 860, days: 640)
+file("Downloads/Dataset.csv", megabytes: 330, days: 250)
+file("Downloads/Old Phone Backup.tar", megabytes: 690, days: 2000)
+files("Downloads/Receipt #.pdf", 20, megabytes: 0.1...1, days: 10...700)
+file("Downloads/Notes without extension", megabytes: 95, days: 1300)
 
 // A copy that Finder makes shares its data with the original until one of them changes.
 let copies = URL(fileURLWithPath: root + " Copies", isDirectory: true)

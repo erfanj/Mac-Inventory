@@ -17,12 +17,27 @@ struct ViewOptions: Codable, Equatable {
         }
     }
 
+    /// What the colours of the map stand for, unless it shows what has changed since an earlier scan.
+    enum Coloring: String, Codable, CaseIterable, Identifiable {
+        case kind, modified
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .kind: "Kind"
+            case .modified: "Date Modified"
+            }
+        }
+    }
+
     var metric = SizeMetric.allocated
     var opensPackages = false
     var showsFreeSpace = false
     var showsOtherSpace = false
     var showsTitles = true
     var order = Order.size
+    var coloring = Coloring.kind
 
     private static let key = "viewOptions"
 
@@ -33,6 +48,32 @@ struct ViewOptions: Codable, Equatable {
 
     func save() {
         if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+}
+
+extension ViewOptions {
+    /// What another version of the app has saved can lack an option, or have one that this version doesn't know. All others
+    /// should still be as they were.
+    init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        func read<Value: Decodable>(_ key: CodingKeys, into value: inout Value) {
+            if let known = try? saved.decode(Value.self, forKey: key) { value = known }
+        }
+        self.init()
+        read(.metric, into: &metric)
+        read(.opensPackages, into: &opensPackages)
+        read(.showsFreeSpace, into: &showsFreeSpace)
+        read(.showsOtherSpace, into: &showsOtherSpace)
+        read(.showsTitles, into: &showsTitles)
+        read(.order, into: &order)
+        read(.coloring, into: &coloring)
+    }
+
+    /// Whether tiles are in the same places. The other options don't move any.
+    func hasSameLayout(as other: ViewOptions) -> Bool {
+        var other = other
+        (other.order, other.coloring) = (order, coloring)
+        return self == other
     }
 }
 
