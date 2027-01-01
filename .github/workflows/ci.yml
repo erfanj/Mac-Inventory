@@ -63,7 +63,7 @@ jobs:
   app:
     name: Build and test the app
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' && inputs.tests != 'self-test' && inputs.tests != 'experiment' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' && inputs.tests != 'self-test' && !contains(inputs.tests, 'experiment') }}
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -132,7 +132,7 @@ jobs:
   # every macOS. It has its own identifier, and isn't published.
   self-test-app:
     name: Build the app that tests itself
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || inputs.tests == 'self-test' || inputs.tests == 'experiment') }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || inputs.tests == 'self-test' || contains(inputs.tests, 'experiment')) }}
     needs: version
     runs-on: xcode-27
     timeout-minutes: 15
@@ -191,7 +191,7 @@ jobs:
 
   experiment:
     name: TEMPORARY find out how macOS behaves (${{ matrix.system }})
-    if: ${{ inputs.tests == 'experiment' && !cancelled() && needs.self-test-app.result == 'success' }}
+    if: ${{ contains(inputs.tests, 'experiment') && !cancelled() && needs.self-test-app.result == 'success' }}
     needs: self-test-app
     strategy:
       fail-fast: false
