@@ -99,12 +99,4 @@ enum SuggestionRules {
     static func belongsToPrograms(_ name: some Collection<UInt8>) -> Bool {
         name.first == UInt8(ascii: ".") || name.elementsEqual("Library".utf8)
     }
-
-    /// Whether a name fits a pattern with at most one star in it.
-    static func fits(_ name: some BidirectionalCollection<UInt8>, _ pattern: [UInt8]) -> Bool {
-        guard let star = pattern.firstIndex(of: UInt8(ascii: "*")) else { return name.elementsEqual(pattern) }
-        let (start, end) = (pattern[..<star], pattern[(star + 1)...])
-        return name.count >= start.count + end.count && name.starts(with: start)
-            && name.suffix(end.count).elementsEqual(end)
-    }
 }

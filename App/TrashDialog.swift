@@ -63,6 +63,13 @@ extension TrashCandidate {
         if size > 0, !isComplete {
             sentences.append("There can be more, because the scan hasn’t looked into everything inside.")
         }
+        if consequences.contains(.vanishesElsewhere) {
+            sentences.append(
+                "\(isSingle ? "It’s" : "Some of this is") kept in a cloud, so it also disappears from your other devices.")
+        }
+        if consequences.contains(.appsLoseData) {
+            sentences.append("Apps keep settings and documents in the Library folder, and can lose them.")
+        }
         if changedItems > 0 {
             sentences.append(
                 changedItems == 1

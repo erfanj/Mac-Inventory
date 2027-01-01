@@ -37,6 +37,10 @@ public struct NodeFlags: OptionSet, Sendable, Hashable {
     public static let severalNames = NodeFlags(rawValue: 1 << 10)
     /// A folder that someone didn't want to have scanned. Nobody knows what's in it.
     public static let leftOut = NodeFlags(rawValue: 1 << 11)
+    /// A folder that the Mac or someone's account needs. What's in it can go, but not the folder itself.
+    public static let essential = NodeFlags(rawValue: 1 << 12)
+    /// A folder for what was thrown away.
+    public static let trash = NodeFlags(rawValue: 1 << 13)
 
     /// Each of these means that there can be more in a folder than the scan has found.
     static let incomplete: NodeFlags = [.unreadable, .leftOut, .mountPoint]
@@ -193,7 +197,8 @@ public struct FileTree: Sendable {
     /// Whether an item can be moved to the Trash.
     public func canMoveToTrash(_ id: NodeID) -> Bool {
         id != .root && !isSaved && volume.hasTrash
-            && nodes[id.index].flags.isDisjoint(with: [.systemProtected, .mountPoint, .synthetic, .removed])
+            && nodes[id.index].flags.isDisjoint(with: [.systemProtected, .mountPoint, .synthetic, .removed, .essential])
+            && !isInTrash(id)
     }
 
     /// Whether an item can be opened up to show what's inside.

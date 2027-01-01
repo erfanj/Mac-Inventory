@@ -13,6 +13,8 @@ struct TrashCandidate {
     let fileCount: Int?
     /// Whether the scan has looked into every folder. Otherwise, there can be a lot more inside.
     let isComplete: Bool
+    /// What else happens, because of where the items are.
+    let consequences: Set<FileTree.Consequence>
     /// How much space becomes free, or at least how much. Nil if it would take too long to find out.
     let reclaimable: FreedSpace?
     /// What holds on to some of that space for a while.
@@ -47,7 +49,8 @@ extension Browser {
                 let candidate = TrashCandidate(
                     items: items, scanRevision: scanRevision, names: group.items.prefix(3).map(tree.name(of:)),
                     size: group.allocated, fileCount: hasFolders ? group.fileCount : nil,
-                    isComplete: tree.isComplete(group.items), reclaimable: reclaimable,
+                    isComplete: tree.isComplete(group.items),
+                    consequences: Self.consequences(ofTrashing: items, in: tree), reclaimable: reclaimable,
                     snapshots: isHeld ? Snapshot.all(onDiskOf: tree.path(of: group.items[0])) ?? [] : [],
                     changedItems: changed.count)
                 return (candidate, changed)
@@ -55,6 +58,18 @@ extension Browser {
             guard !Task.isCancelled, revision == self.revision else { return }
             if let candidate { trashCandidate = candidate } else { await explain(changed) }
         }
+    }
+
+    private nonisolated static func consequences(
+        ofTrashing items: [ScannedItem], in tree: FileTree
+    ) -> Set<FileTree.Consequence> {
+        var result = Set(items.compactMap { tree.consequence(ofTrashing: $0.id) })
+        // Desktop and Documents can be in iCloud, too. Asking about thousands of items would take too long.
+        let isInCloud = items.prefix(200).contains { item in
+            (try? item.url.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true
+        }
+        if isInCloud { result.insert(.vanishesElsewhere) }
+        return result
     }
 
     /// Moves items to the Trash without asking: all of them in one go, so that they also come back together.

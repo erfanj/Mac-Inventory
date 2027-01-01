@@ -104,7 +104,7 @@ private struct SuggestionFinder {
             for place in SuggestionRules.places {
                 for index in items(at: place.path, in: home) {
                     let node = tree.nodes[index]
-                    if place.exceptions.contains(where: { SuggestionRules.fits(tree.nameBytes(of: index), $0) }) { continue }
+                    if place.exceptions.contains(where: { Pattern.fits(tree.nameBytes(of: index), $0) }) { continue }
                     if let age = place.minimumAge, !isOld(node.modified, age) { continue }
                     var owner = index
                     for _ in 0..<place.ownerDistance { owner = Int(tree.nodes[owner].parent) }
@@ -115,13 +115,13 @@ private struct SuggestionFinder {
     }
 
     private func items(at path: [[UInt8]], in home: Home) -> [Int] {
-        guard path.count > home.skipped.count, zip(home.skipped, path).allSatisfy({ SuggestionRules.fits($0, $1) })
+        guard path.count > home.skipped.count, zip(home.skipped, path).allSatisfy({ Pattern.fits($0, $1) })
         else { return [] }
         var items = [home.folder]
         for pattern in path[home.skipped.count...] {
             items = items.flatMap { folder in
                 tree.nodes[folder].children.filter {
-                    isThere($0) && SuggestionRules.fits(tree.nameBytes(of: $0), pattern)
+                    isThere($0) && Pattern.fits(tree.nameBytes(of: $0), pattern)
                 }
             }
         }

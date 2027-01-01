@@ -1,3 +1,5 @@
+import Foundation
+
 /// Turns the live tree into a compact `FileTree`.
 struct TreeBuilder {
     let live: LiveTree
@@ -55,7 +57,9 @@ struct TreeBuilder {
 
         let names = ContiguousArray(UnsafeBufferPointer(start: live.names.base, count: live.names.count))
         issues.sort { $0.path < $1.path }
-        return (FileTree(nodes: nodes, names: names, kinds: kinds, rootPath: live.rootPath, volume: volume), issues)
+        var tree = FileTree(nodes: nodes, names: names, kinds: kinds, rootPath: live.rootPath, volume: volume)
+        tree.markSpecialFolders(home: DiskScanner.canonicalPath(NSHomeDirectory()))
+        return (tree, issues)
     }
 
     // MARK: Scan in progress
