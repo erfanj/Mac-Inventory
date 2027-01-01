@@ -8,14 +8,31 @@ struct PathBar: View {
     @State private var showsIssues = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            if let tree = browser.tree, !browser.isPreview {
-                let hovered = browser.hover.item
-                let id = hovered?.node ?? browser.selection ?? browser.displayed
+        // This is exactly as wide as the map. However long a path is, it mustn't push the map aside.
+        GeometryReader { geometry in
+            contents
+                .padding(.horizontal, 14)
+                // The size is at the end. It should be there even if nothing else has room.
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .trailing)
+                .clipped()
+        }
+        .font(.callout)
+        .frame(height: 32)
+    }
+
+    @ViewBuilder
+    private var contents: some View {
+        if let tree = browser.tree, !browser.isPreview {
+            let hovered = browser.hover.item
+            let id = hovered?.node ?? browser.selection ?? browser.displayed
+            HStack(spacing: 10) {
                 Breadcrumbs(browser: browser, tree: tree, id: id)
-                Spacer(minLength: 4)
-                if let highlight = browser.highlight { highlightChip(highlight) }
-                if !browser.issues.isEmpty { issuesButton }
+                if browser.highlight != nil || !browser.issues.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        remarks(isShort: false)
+                        remarks(isShort: true)
+                    }
+                }
                 Group {
                     if let hovered, let count = hovered.smallItems {
                         Text("\(count.formatted()) small items, \(hovered.bytes.asFileSize)")
@@ -28,20 +45,25 @@ struct PathBar: View {
                 .accessibilityIdentifier("pathBarSize")
             }
         }
-        .font(.callout)
-        .padding(.horizontal, 14)
-        .frame(height: 32)
-        .frame(maxWidth: .infinity)
+    }
+
+    /// What people should know besides. Without enough room, most of the words are left out.
+    private func remarks(isShort: Bool) -> some View {
+        HStack(spacing: 10) {
+            if let highlight = browser.highlight { highlightChip(highlight, isShort: isShort) }
+            if !browser.issues.isEmpty { issuesButton(isShort: isShort) }
+        }
+        .fixedSize()
     }
 
     /// Reminds people that the map only shows some files brightly, also when the list of kinds is hidden.
-    private func highlightChip(_ highlight: Highlight) -> some View {
+    private func highlightChip(_ highlight: Highlight, isShort: Bool) -> some View {
         Button {
             browser.highlight = nil
         } label: {
             HStack(spacing: 5) {
                 Swatch(category: highlight.category, size: 9)
-                Text(highlight.title)
+                if !isShort { Text(highlight.title) }
                 Image(systemName: "xmark")
                     .imageScale(.small)
                     .foregroundStyle(.secondary)
@@ -51,19 +73,20 @@ struct PathBar: View {
             .background(.quaternary, in: .capsule)
         }
         .buttonStyle(.plain)
-        .fixedSize()
+        .accessibilityLabel(highlight.title)
         .help("Show all kinds")
     }
 
-    private var issuesButton: some View {
-        Button {
+    private func issuesButton(isShort: Bool) -> some View {
+        let count = browser.issues.count.formatted()
+        return Button {
             showsIssues.toggle()
         } label: {
-            Label("\(browser.issues.count.formatted()) not readable", systemImage: "exclamationmark.triangle.fill")
+            Label(isShort ? count : "\(count) not readable", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
-        .fixedSize()
+        .accessibilityLabel("\(count) not readable")
         .help("Folders that couldn’t be read")
         .popover(isPresented: $showsIssues, arrowEdge: .bottom) { IssueList(issues: browser.issues) }
     }
@@ -75,30 +98,45 @@ private struct Breadcrumbs: View {
     let tree: FileTree
     let id: NodeID
 
+    /// The room for an icon and the beginning and end of a name, in points.
+    private static let smallestCrumb: CGFloat = 60
+
     var body: some View {
+        GeometryReader { geometry in
+            crumbs(limit: Int(geometry.size.width / Self.smallestCrumb))
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                .clipped()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("path")
+    }
+
+    /// If there are too many folders, those in the middle move into a menu, and the first one follows if there's hardly
+    /// any room. The item itself always stays.
+    private func crumbs(limit: Int) -> some View {
         let path = tree.ancestors(of: id) + [id]
-        // If it's long, the folders in the middle move into a menu.
-        let hidden = path.count > 6 ? path.dropFirst().dropLast(4) : []
-        HStack(spacing: 3) {
-            crumb(path[0])
+        let limit = min(max(limit, 1), 6)
+        let isComplete = path.count <= limit
+        let start = isComplete || limit > 2 ? 1 : 0
+        let hidden = isComplete ? [] : path.dropFirst(start).dropLast(max(limit - 2, 1))
+        return HStack(spacing: 3) {
+            ForEach(path.prefix(start), id: \.self) { crumb($0) }
             if !hidden.isEmpty {
-                separator
+                if start > 0 { separator }
                 Menu("…") {
                     ForEach(hidden, id: \.self) { folder in
-                        Button(tree.name(of: folder)) { open(folder) }
+                        Button(name(of: folder)) { open(folder) }
                     }
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
             }
-            ForEach(path.dropFirst(1 + hidden.count), id: \.self) { item in
+            ForEach(path.dropFirst(start + hidden.count), id: \.self) { item in
                 separator
                 crumb(item)
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("path")
     }
 
     private var separator: some View {
@@ -113,7 +151,7 @@ private struct Breadcrumbs: View {
         } label: {
             HStack(spacing: 4) {
                 FileIcon(id: item, tree: tree, size: 15)
-                Text(item == .root ? browser.target?.name ?? "" : tree.name(of: item))
+                Text(name(of: item))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -123,6 +161,10 @@ private struct Breadcrumbs: View {
         .foregroundStyle(item == id ? .primary : .secondary)
         // The item itself matters most, so its name is the last one to be shortened.
         .layoutPriority(item == id ? 1 : 0)
+    }
+
+    private func name(of item: NodeID) -> String {
+        item == .root ? browser.target?.name ?? "" : tree.name(of: item)
     }
 
     private func open(_ item: NodeID) {

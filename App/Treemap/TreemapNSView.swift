@@ -70,6 +70,10 @@ final class TreemapNSView: NSView {
             addSubview(view)
         }
         layerContentsRedrawPolicy = .onSetNeedsDisplay
+        // This follows the view by itself. Replacing it after every layout, as views often do, has a risk: if the pointer
+        // leaves at that moment, nobody gets to know.
+        let options: NSTrackingArea.Options = [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect]
+        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityIdentifier("map")
@@ -132,6 +136,15 @@ final class TreemapNSView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         update(over: 0)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            if let window { NotificationCenter.default.removeObserver(self, name: name, object: window) }
+            guard let newWindow else { continue }
+            NotificationCenter.default.addObserver(self, selector: #selector(refreshHover), name: name, object: newWindow)
+        }
     }
 
     override func viewDidMoveToWindow() {
@@ -275,10 +288,7 @@ final class TreemapNSView: NSView {
         Self.logger.debug("The map is up to date after \(self.frameCount) frames")
         frameCount = 0
         labels.finishTransition()
-        // Something else may be under the pointer now.
-        guard let window, window.isKeyWindow else { return }
-        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        updateHover(at: bounds.contains(point) ? point : nil)
+        refreshHover()
     }
 
     // MARK: Markers
@@ -304,17 +314,26 @@ final class TreemapNSView: NSView {
     /// The identifiers on screen are only valid for the tree they came from.
     private var isUpToDate: Bool { content?.revision == browser.revision && content?.isPreview == false }
 
+    /// Something else can be under the pointer although it hasn't moved. In a window in the background, nothing is.
+    @objc private func refreshHover() {
+        guard let window, window.isKeyWindow else { return updateHover(at: nil) }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        updateHover(at: bounds.contains(point) ? point : nil)
+    }
+
     private func updateHover(at point: CGPoint?) {
-        guard isUpToDate, animation == nil, let content, let layout = picture?.layout else { return }
         withoutImplicitAnimations {
-            guard
-                let point, let position = layout.cell(atX: Float(point.x * scale), y: Float(point.y * scale)), position > 0,
-                let (rect, radius) = frame(ofCell: position)
-            else {
+            guard let point else {
                 hoverMarker.hide()
-                browser.hover.item = nil
+                if browser.hover.item != nil { browser.hover.item = nil }
                 return
             }
+            // After a transition, this happens again.
+            guard isUpToDate, animation == nil, let content, let layout = picture?.layout else { return }
+            guard
+                let position = layout.cell(atX: Float(point.x * scale), y: Float(point.y * scale)), position > 0,
+                let (rect, radius) = frame(ofCell: position)
+            else { return updateHover(at: nil) }
             let cell = layout.cells[position]
             if cell.role == .remainder {
                 let rest = layout.remainder(at: position, in: content.tree, metric: content.options.metric)
@@ -329,13 +348,6 @@ final class TreemapNSView: NSView {
     }
 
     // MARK: Mouse and trackpad
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        let options: NSTrackingArea.Options = [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect]
-        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
-    }
 
     private func cell(at event: NSEvent) -> Int? {
         guard isUpToDate else { return nil }
