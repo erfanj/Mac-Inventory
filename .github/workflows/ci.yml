@@ -214,7 +214,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: Self-test (${{ matrix.system }})
+          name: Self-test experiment (${{ matrix.system }})
           path: build/results
 
   # The website always offers the newest version, so it doesn't have to be changed for this.
