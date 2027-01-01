@@ -30,7 +30,8 @@ func sortInParallel(_ count: Int, _ isBefore: @escaping @Sendable (Int, Int) -> 
         nonisolated(unsafe) let buffer = buffer
         DispatchQueue.concurrentPerform(iterations: parts) { part in
             let range = count * part / parts..<count * (part + 1) / parts
-            UnsafeMutableBufferPointer(rebasing: buffer[range]).sort(by: isBefore)
+            var slice = UnsafeMutableBufferPointer(rebasing: buffer[range])
+            slice.sort(by: isBefore)
         }
     }
     var runs = (0..<parts).map { Array(all[count * $0 / parts..<count * ($0 + 1) / parts]) }
