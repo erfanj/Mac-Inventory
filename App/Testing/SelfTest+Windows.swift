@@ -1,0 +1,94 @@
+#if DEBUG
+import AppKit
+import InventoryCore
+
+/// People don't only open one folder at a time.
+extension SelfTest {
+    /// Opens several folders at once, in every way there is. Each of them has to get a window of its own.
+    ///
+    /// The app can have been opened together with some folders already. Then `--opened` has their names, with commas
+    /// between them.
+    func testWindows() async throws {
+        let names = (1...20).map { "Folder \($0)" }
+        let places = names.map { folder.appending(path: $0, directoryHint: .isDirectory) }
+        for place in places {
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            try Data(repeating: 1, count: 20_000).write(to: place.appending(path: "File"))
+        }
+
+        var windows: [NSWindow] { NSApp.windows.filter { $0.isVisible && $0.canBecomeMain } }
+        /// What the windows show, once their scans are done.
+        var titles: [String] { windows.map { $0.subtitle == "Scanning…" ? "a scan" : $0.title }.sorted() }
+        func expect(_ names: some Sequence<String>, _ situation: String) async throws {
+            let (names, end) = (names.sorted(), ContinuousClock.now + .seconds(60))
+            while titles != names, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+            // There could be another window a moment later.
+            try await Task.sleep(for: .milliseconds(700))
+            guard titles == names else {
+                throw Failure("\(situation): The windows show \(titles), and that should be \(names).")
+            }
+            print("  \(situation): right")
+        }
+        func act(_ activity: String) { Watchdog.note(activity) }
+        /// Like Finder, if several things are dropped on the app's icon.
+        func open(_ range: Range<Int>) {
+            NSWorkspace.shared.open(
+                Array(places[range]), withApplicationAt: Bundle.main.bundleURL,
+                configuration: NSWorkspace.OpenConfiguration())
+        }
+        func closeAll() async throws {
+            for window in windows { window.performClose(nil) }
+            try await Self.wait("the windows to close") { windows.isEmpty }
+        }
+        func answer(_ title: String) async throws {
+            try await Self.wait("the question") { NSApp.modalWindow != nil }
+            try await Task.sleep(for: .milliseconds(500))
+            let question = NSApp.modalWindow?.contentView
+            guard let button = Monkey.view(NSButton.self, in: question, where: { $0.title == title }) else {
+                throw Failure("There’s no button “\(title)”.")
+            }
+            button.performClick(nil)
+            // Only an event lets macOS notice it.
+            let event = NSEvent.otherEvent(
+                with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                subtype: 0, data1: 0, data2: 0)
+            if let event { NSApp.postEvent(event, atStart: false) }
+            try await Self.wait("the question to go away") { NSApp.modalWindow == nil }
+        }
+
+        let opened = Self.value(of: "--opened")?.split(separator: ",").map(String.init) ?? []
+        try await expect(opened.isEmpty ? ["Mac Inventory"] : opened, "at the start")
+        act("drop three folders on a window")
+        browser.open(anyOf: Array(places[0..<3]))
+        try await expect(opened.dropFirst() + names[0..<3], "dropped on a window")
+        try await closeAll()
+        act("open three folders without a window")
+        open(3..<6)
+        try await expect(names[3..<6], "without a window")
+        act("open two folders")
+        open(6..<8)
+        try await expect(names[3..<8], "next to other windows")
+        try await closeAll()
+
+        act("open a new window")
+        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+        for menu in menus {
+            if let item = menu.items.firstIndex(where: { $0.keyEquivalent == "n" }) { menu.performActionForItem(at: item) }
+        }
+        try await expect(["Mac Inventory"], "a new window")
+        act("open two folders")
+        open(3..<5)
+        try await expect(names[3..<5], "with a window that’s still free")
+
+        act("open too many folders")
+        open(5..<20)
+        try await answer("Cancel")
+        try await expect(names[3..<6], "too many")
+        open(6..<20)
+        try await answer("Open")
+        try await expect(names[3..<20], "a lot of them")
+        act("close all windows")
+        try await closeAll()
+    }
+}
+#endif

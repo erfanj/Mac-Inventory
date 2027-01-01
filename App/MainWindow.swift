@@ -19,11 +19,11 @@ struct MainWindow: View {
                 isDropTarget = $0
             }
             .onOpenURL { browser.open(anyOf: [$0]) }
-            // A window that already shows something leaves what's opened in Finder to a new window.
-            .handlesExternalEvents(preferring: isFree ? ["*"] : [], allowing: isFree ? ["*"] : [])
+            // A window that shows something, or is about to, leaves what's opened in Finder to another window.
+            .handlesExternalEvents(preferring: takesPlaces ? ["*"] : [], allowing: takesPlaces ? ["*"] : [])
             .task {
                 #if DEBUG
-                if SelfTest.isWanted { return await SelfTest(browser: browser).run() }
+                if SelfTest.start(with: browser) { return }
                 #endif
                 if let place = LaunchArguments.takePlace() { browser.open(anyOf: [place]) }
             }
@@ -56,6 +56,8 @@ struct MainWindow: View {
     }
 
     private var isFree: Bool { browser.target == nil }
+
+    private var takesPlaces: Bool { isFree && !browser.isOpening }
 
     private var hasProblem: Binding<Bool> {
         Binding { browser.problem != nil } set: { if !$0 { browser.problem = nil } }

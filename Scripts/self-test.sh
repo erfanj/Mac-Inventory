@@ -12,6 +12,8 @@ results="$(cd "$2" && pwd)"
 seconds="${3:-40}"
 demo="/Users/Shared/Mac Inventory Demo"
 failures=0
+# What the app is opened with.
+places=()
 
 # Usage: try <name> <test> [arguments]
 try() {
@@ -20,7 +22,8 @@ try() {
     shift
     # Opened like this, its window is the active one. If even its own watchdog doesn't notice that it hangs, this ends it.
     perl -e 'alarm shift; exec @ARGV' 900 \
-        open -n -W "$app" --args --self-test "$@" --seconds "$seconds" --output "$output" -ApplePersistenceIgnoreState YES
+        open -n -W -a "$app" ${places[@]+"${places[@]}"} \
+        --args --self-test "$@" --seconds "$seconds" --output "$output" -ApplePersistenceIgnoreState YES
     pkill -f "$app/Contents/MacOS/"
     grep -E '^(passed|failed|seed|round|  [^ ])' "$output" | tail -60
     if ! grep -q '^passed$' "$output"; then
@@ -43,6 +46,12 @@ try "lists with scroll bars" lists -AppleShowScrollBars Always
 try "lists without scroll bars" lists -AppleShowScrollBars WhenScrolling
 try "very many files" crowd
 try "the Trash" trash
+try "several folders" windows
+places=("$results/"{One,Two,Three})
+mkdir -p "${places[@]}"
+try "several folders at the start" windows --opened "One,Two,Three"
+rmdir "${places[@]}"
+places=()
 try "random use" monkey
 try "random use with scroll bars" monkey -AppleShowScrollBars Always
 try "a whole disk" disk

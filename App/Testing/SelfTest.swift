@@ -12,8 +12,8 @@ import Synchronization
 ///
 ///     open -n -W "Mac Inventory.app" --args --self-test lists --output ~/Desktop/lists.txt
 ///
-/// The tests are `lists`, `crowd`, `trash`, `monkey`, `disk`, `pictures` and `start`. `Scripts/self-test.sh` runs most of
-/// them.
+/// The tests are `lists`, `crowd`, `trash`, `windows`, `monkey`, `disk`, `pictures` and `start`. `Scripts/self-test.sh` runs
+/// most of them.
 @MainActor
 struct SelfTest {
     let browser: Browser
@@ -23,7 +23,15 @@ struct SelfTest {
         init(_ description: String) { self.description = description }
     }
 
-    static var isWanted: Bool { value(of: "--self-test") != nil }
+    private static var hasStarted = false
+
+    /// Starts the test that the app was opened for, if there is one. It goes on if its window is closed.
+    static func start(with browser: Browser) -> Bool {
+        guard value(of: "--self-test") != nil, !hasStarted else { return false }
+        hasStarted = true
+        Task { await SelfTest(browser: browser).run() }
+        return true
+    }
 
     static func value(of argument: String) -> String? {
         let arguments = CommandLine.arguments
@@ -52,6 +60,7 @@ struct SelfTest {
             case "lists": try await testLists()
             case "crowd": try await testCrowd()
             case "trash": try await testTrash()
+            case "windows": try await testWindows()
             case "monkey": try await testEverything()
             case "disk": try await testWholeDisk()
             case "pictures": try await takePictures()

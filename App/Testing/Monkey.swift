@@ -268,10 +268,12 @@ final class Monkey {
     private var map: TreemapNSView? { Self.view(TreemapNSView.self, in: window.contentView) }
     private var outline: NSOutlineView? { Self.view(NSOutlineView.self, in: window.contentView) }
 
-    static func view<Wanted: NSView>(_ type: Wanted.Type, in view: NSView?) -> Wanted? {
+    static func view<Wanted: NSView>(
+        _ type: Wanted.Type, in view: NSView?, where isWanted: (Wanted) -> Bool = { _ in true }
+    ) -> Wanted? {
         guard let view else { return nil }
-        if let wanted = view as? Wanted { return wanted }
-        for child in view.subviews { if let wanted = Self.view(type, in: child) { return wanted } }
+        if let wanted = view as? Wanted, isWanted(wanted) { return wanted }
+        for child in view.subviews { if let wanted = Self.view(type, in: child, where: isWanted) { return wanted } }
         return nil
     }
 

@@ -31,7 +31,7 @@ exists for Intel Macs. This one is written from scratch in Swift for current Mac
   because a copy shares the same data.
 - **Fits in.** Light and dark mode, the keyboard, VoiceOver, Reduce Motion and Quick Look all work the way they do
   elsewhere on the Mac. To start from Finder, right-click a folder and choose **Scan with Mac Inventory**, or drop the
-  folder on the app's icon or into its window.
+  folder on the app's icon or into its window. If there are several, each of them gets a window of its own.
 
 ![A search for "final" in dark mode, with everything else on the map darkened](docs/images/search-dark.webp)
 

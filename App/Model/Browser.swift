@@ -66,6 +66,8 @@ final class Browser {
     }
 
     private(set) var target: Target?
+    /// Whether something is about to be shown. A disk can take a while to tell what it is.
+    private(set) var isOpening = false
 
     /// Everything that was found. Nil until there is something to show.
     private(set) var tree: FileTree?
@@ -206,13 +208,16 @@ final class Browser {
     /// Scans a folder or volume and shows it in this window.
     func open(_ url: URL) { open(Target(url: url)) }
 
-    /// Shows the first folder or saved scan among some things, for example those that were dropped on the window.
+    /// Shows a folder or a saved scan. If there are several, for example because someone has dropped all of them on the
+    /// window, each of the others gets a window of its own.
     func open(anyOf urls: [URL]) {
         openTask?.cancel()
+        isOpening = true
         openTask = Task {
-            let place = await inBackground { Place(anyOf: urls) }
+            let places = await inBackground { Place.all(in: urls) }
             guard !Task.isCancelled else { return }
-            switch place {
+            FinderService.openWindows(for: places.dropFirst().compactMap(\.url))
+            switch places.first {
             case .folder(let url): open(url)
             case .savedScan(let url): await openSavedScan(url)
             case .other(let name):
@@ -224,6 +229,8 @@ final class Browser {
                     title: "“\(name)” isn’t there", message: "It may have been moved, renamed or deleted.")
             case nil: break
             }
+            // Something else may be about to be opened by now.
+            if !Task.isCancelled { isOpening = false }
         }
     }
 
@@ -352,6 +359,7 @@ final class Browser {
     /// Goes back to the start screen.
     func close() {
         openTask?.cancel()
+        isOpening = false
         scanTask?.cancel()
         scanTask = nil
         missedPaths = []
@@ -736,6 +744,7 @@ final class Browser {
         guard let tree, canSave, let date = target?.date else { return }
         let (name, revision) = (file.lastPathComponent, revision)
         openTask?.cancel()
+        isOpening = false
         openTask = Task {
             let result = await inBackground {
                 Result {

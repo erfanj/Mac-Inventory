@@ -35,6 +35,7 @@ Fixed:
 - If something isn't there any more, the app says so when you want to open it, look at it or show it in Finder.
 - The app no longer needs more memory each time you scan the same folder again.
 - A folder that couldn't be scanned no longer appears under Recent.
+- If you open several folders at once, each of them gets a window of its own. Before, the app only took the first one.
 - The Help menu no longer says that there isn't any help. It explains how the app works, and lets you report a problem.
 
 ## 1.0.1
