@@ -207,6 +207,9 @@ private struct IssueList: View {
     /// Whether they're from a saved scan. Then it's too late to do something about them.
     let isOld: Bool
 
+    /// Nobody reads more than this.
+    private static let limit = 500
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("These folders couldn’t be read, so their size is missing.")
@@ -221,7 +224,7 @@ private struct IssueList: View {
                     Button("Open Settings…", action: FullDiskAccess.openSettings)
                 }
             }
-            List(issues.prefix(500), id: \.self) { issue in
+            List(issues.prefix(Self.limit), id: \.self) { issue in
                 LabeledContent {
                     Text(issue.isPrivacyRestriction ? "Protected" : String(cString: strerror(issue.errorNumber)))
                 } label: {
@@ -233,6 +236,11 @@ private struct IssueList: View {
                 .font(.callout)
             }
             .listStyle(.bordered(alternatesRowBackgrounds: true))
+            if issues.count > Self.limit {
+                Text("And \((issues.count - Self.limit).formatted()) more.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding()
         .frame(width: 520, height: 340)
