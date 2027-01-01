@@ -1,6 +1,9 @@
 #!/bin/bash
 # Lets the app use itself in several ways. It's only right if it always answers, and if it shows what's really there.
-# Usage: self-test.sh <app> <folder for the results> [seconds for each test]
+# Usage: self-test.sh <app> <folder for the results> [tests]
+#
+# Without any names, this runs all tests: lists crowd trash windows monkey disk pictures. If a test only fails sometimes, name
+# it as many times as it should run.
 #
 # Only debug versions of the app can do this. It should have another bundle identifier than the real one. Otherwise, it
 # also changes its settings.
@@ -9,7 +12,8 @@ set -uo pipefail
 app="$(cd "$1" && pwd)"
 mkdir -p "$2/pictures"
 results="$(cd "$2" && pwd)"
-seconds="${3:-40}"
+shift 2
+[ $# -gt 0 ] || set -- lists crowd trash windows monkey disk pictures
 demo="/Users/Shared/Mac Inventory Demo"
 failures=0
 # What the app is opened with.
@@ -17,13 +21,18 @@ places=()
 
 # Usage: try <name> <test> [arguments]
 try() {
-    local output="$results/$1.txt"
-    echo "== $1"
+    local name="$1" number=1
+    while [ -e "$results/$name.txt" ]; do
+        number=$((number + 1))
+        name="$1 $number"
+    done
+    local output="$results/$name.txt"
+    echo "== $name"
     shift
     # Opened like this, its window is the active one. If even its own watchdog doesn't notice that it hangs, this ends it.
     perl -e 'alarm shift; exec @ARGV' 900 \
         open -n -W -a "$app" ${places[@]+"${places[@]}"} \
-        --args --self-test "$@" --seconds "$seconds" --output "$output" -ApplePersistenceIgnoreState YES
+        --args --self-test "$@" --seconds 40 --output "$output" -ApplePersistenceIgnoreState YES
     pkill -f "$app/Contents/MacOS/"
     grep -E '^(passed|failed|seed|round|  [^ ])' "$output" | tail -60
     if ! grep -q '^passed$' "$output"; then
@@ -42,24 +51,39 @@ take_pictures() {
     done
 }
 
-try "lists with scroll bars" lists -AppleShowScrollBars Always
-try "lists without scroll bars" lists -AppleShowScrollBars WhenScrolling
-try "very many files" crowd
-try "the Trash" trash
-try "several folders" windows
-places=("$results/"{One,Two,Three})
-mkdir -p "${places[@]}"
-try "several folders at the start" windows --opened "One,Two,Three"
-rmdir "${places[@]}"
-places=()
-try "random use" monkey
-try "random use with scroll bars" monkey -AppleShowScrollBars Always
-try "a whole disk" disk
-if [ -d "$demo" ]; then
-    take_pictures &
-    try "pictures" pictures --demo "$demo" --pictures "$results/pictures"
-    kill $!
-fi
+for test in "$@"; do
+    case "$test" in
+    lists)
+        try "lists with scroll bars" lists -AppleShowScrollBars Always
+        try "lists without scroll bars" lists -AppleShowScrollBars WhenScrolling
+        ;;
+    crowd) try "very many files" crowd ;;
+    trash) try "the Trash" trash ;;
+    windows)
+        try "several folders" windows
+        places=("$results/"{One,Two,Three})
+        mkdir -p "${places[@]}"
+        try "several folders at the start" windows --opened "One,Two,Three"
+        rmdir "${places[@]}"
+        places=()
+        ;;
+    monkey)
+        try "random use" monkey
+        try "random use with scroll bars" monkey -AppleShowScrollBars Always
+        ;;
+    disk) try "a whole disk" disk ;;
+    pictures)
+        [ -d "$demo" ] || continue
+        take_pictures &
+        try "pictures" pictures --demo "$demo" --pictures "$results/pictures"
+        kill $!
+        ;;
+    *)
+        echo "There's no test called \"$test\"."
+        failures=$((failures + 1))
+        ;;
+    esac
+done
 
 # What macOS writes down when an app crashes.
 cp ~/Library/Logs/DiagnosticReports/"Mac Inventory"*.ips "$results" 2> /dev/null

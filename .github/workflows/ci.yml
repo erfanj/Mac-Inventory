@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       tests:
-        description: Only run these tests of the app, such as "testKeyboard testNarrowWindow", or "engine" for those of the engine, or "self-test" for what the app does by itself. Nothing is published then.
+        description: Only run these tests of the app, such as "testKeyboard testNarrowWindow", or "engine" for those of the engine, or "self-test" for those that the app does by itself, or for some of them "self-test trash windows". Nothing is published then.
         type: string
         default: ""
 
@@ -83,7 +83,7 @@ jobs:
   app:
     name: Build and test the app
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' && inputs.tests != 'self-test' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && inputs.tests != 'engine' && !startsWith(inputs.tests, 'self-test') }}
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -152,7 +152,7 @@ jobs:
   # every macOS. It has its own identifier, and isn't published.
   self-test-app:
     name: Build the app that tests itself
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || inputs.tests == 'self-test') }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (!inputs.tests || startsWith(inputs.tests, 'self-test')) }}
     needs: version
     runs-on: xcode-27
     timeout-minutes: 15
@@ -189,9 +189,11 @@ jobs:
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
-      - run: |
+      - env:
+          TESTS: ${{ inputs.tests }}
+        run: |
           ditto -x -k build/app.zip build
-          Scripts/self-test.sh "build/Mac Inventory.app" build/results
+          Scripts/self-test.sh "build/Mac Inventory.app" build/results ${TESTS#self-test}
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
