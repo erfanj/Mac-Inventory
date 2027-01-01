@@ -72,7 +72,7 @@ public final class ReclaimableSpace: Sendable {
                 }
                 if answer.names > 1, answer.names > namesInTrash[node.fileID] ?? 0 { return }
                 if answer.copies > 1 {
-                    copies[answer.copyID, default: Copies()].add(answer, size: node.allocated)
+                    copies[answer.copyID, default: Copies()].add(node, answer)
                 } else {
                     freed.bytes += answer.own
                     freed.held += answer.held
@@ -84,8 +84,8 @@ public final class ReclaimableSpace: Sendable {
 
         if copies.contains(where: { !$0.value.isComplete }) {
             // Some of the others may be in the Trash already.
-            for (index, answer) in answers.unusual where answer.copies > 1 && tree.wasMovedToTrash(index) {
-                copies[answer.copyID]?.add(answer, size: tree.nodes[index].allocated)
+            for (index, answer) in answers.unusual where answer.copies > 1 && tree.state(of: NodeID(index)) == .removed {
+                copies[answer.copyID]?.add(tree.nodes[index], answer)
             }
         }
         for group in copies.values where group.isComplete {
@@ -147,18 +147,19 @@ public final class ReclaimableSpace: Sendable {
 /// Another one that was changed since can also have some of it. There's no way to find out, and it's rare: most copies are
 /// either never changed, or there's only one other.
 private struct Copies {
-    /// How many of them would be gone.
-    private var gone = 0
+    /// The numbers of those that would be gone. After another look into the Trash, a file can be in the tree twice: where it
+    /// was, and where it is now.
+    private var gone: Set<UInt64> = []
     private var all = 0
     private(set) var size: Int64 = 0
 
-    var isComplete: Bool { gone >= all }
+    var isComplete: Bool { gone.count >= all }
 
-    mutating func add(_ answer: FileSharing, size: Int64) {
-        gone += 1
+    mutating func add(_ file: FileTree.Node, _ answer: FileSharing) {
+        gone.insert(file.fileID)
         // There may have been more of them when the disk was asked about another one.
         all = max(all, answer.copies)
-        self.size = max(self.size, size)
+        size = max(size, file.allocated)
     }
 }
 
@@ -207,18 +208,5 @@ extension FileTree {
         (pathBytes(of: id) + [0]).withUnsafeBufferPointer { buffer in
             buffer.withMemoryRebound(to: CChar.self) { body($0.baseAddress!) }
         }
-    }
-
-    /// Whether an item was moved to the Trash since the scan, alone or with a folder around it.
-    fileprivate func wasMovedToTrash(_ index: Int) -> Bool {
-        var (index, isRemoved) = (index, false)
-        while index != NodeID.root.index {
-            let parent = Int(nodes[index].parent)
-            // After another scan of a folder, what it found before doesn't belong to the tree any more.
-            guard nodes[parent].children.contains(index) else { return false }
-            isRemoved = isRemoved || nodes[index].flags.contains(.removed)
-            index = parent
-        }
-        return isRemoved
     }
 }

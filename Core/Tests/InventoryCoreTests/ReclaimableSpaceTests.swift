@@ -163,6 +163,42 @@ import Glibc
         #expect(try freed("Movies", "third film") == 0)
     }
 
+    /// After another look into the Trash, what was moved there is in the tree twice: where it was, and where it is now.
+    @Test func nothingInTheTrashCountsTwice() async throws {
+        let home = try TemporaryFolder()
+        for name in ["a", "b", "c", ".Trash"] { try home.makeFolder(name) }
+        try home.makeFile("a/three names", bytes: 40_000)
+        for place in ["b", "c"] { try home.makeLink("\(place)/other name", to: "a/three names") }
+        for name in ["a/film", "b/film copy", "c/third film"] { try home.makeFile(name, bytes: 90_000) }
+        var tree = try DiskScanner(path: home.path).runBlocking().tree
+        let film = FileSharing(own: 0, copies: 3, copyID: 1)
+        let space = ReclaimableSpace { path, allocated, sharesData in
+            let isCopy = String(cString: path).contains("film")
+            return isCopy ? film : FileSharing(path: path, allocated: allocated, sharesData: sharesData)
+        }
+        func freed(_ names: String...) throws -> Int64? {
+            space.measure(try names.map { try tree.id($0) }, in: tree)?.bytes
+        }
+        let (names, films) = (tree[try tree.id("a/three names")].allocated, tree[try tree.id("a/film")].allocated)
+
+        // Someone throws away a name of the one file and a copy of the other. The app has asked about them before.
+        #expect(try freed("a") == 0)
+        for name in ["three names", "film"] {
+            try #require(rename(home.absolute("a/\(name)"), home.absolute(".Trash/\(name)")) == 0)
+        }
+        let trash = home.absolute(".Trash")
+        #expect(try freed("b") == 0)
+        let changes = await TrashChanges.find(in: tree, trash: trash)
+        #expect(changes.gone.count == 2)
+        tree = changes.tree
+        #expect(tree.node(atPath: trash + "/film") != nil)
+        #expect(try freed("b") == 0, "There's one more of both")
+        #expect(try freed(".Trash", "b") == 0)
+        #expect(try freed("b", "c") == names + films)
+        #expect(try freed(".Trash", "b", "c") == names + films)
+        #expect(space.measure([.root], in: tree)?.bytes == names + films)
+    }
+
     @Test func snapshotsHoldSomeOfIt() throws {
         let tree = FileTree([.folder("Old", [.file("a", 1_000), .file("b", 500)]), .file("new", 300)])
         let space = space(["a": FileSharing(own: 1_000, held: 1_000), "b": FileSharing(own: 500, held: 200)])

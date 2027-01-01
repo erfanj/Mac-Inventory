@@ -129,8 +129,11 @@ extension FileTree {
         let existing = syntheticNodes
         if existing.count == entries.count {
             for (id, entry) in zip(existing.reversed(), entries) {
-                nodes[id.index].allocated = min(max(0, entry.1), SizeLimit.disk)
-                nodes[id.index].logical = nodes[id.index].allocated
+                let size = min(max(0, entry.1), SizeLimit.disk)
+                // Writing the same number again would copy the whole tree if something else still uses it.
+                if nodes[id.index].allocated == size { continue }
+                nodes[id.index].allocated = size
+                nodes[id.index].logical = size
             }
             return
         }
