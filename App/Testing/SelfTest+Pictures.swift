@@ -29,7 +29,7 @@ extension SelfTest {
         browser.open(URL(filePath: demo))
         try await Self.wait("the scan") { browser.canSave && !browser.isScanning && browser.legend != nil }
         try await take("kinds", of: window)
-        browser.options.coloring = .age
+        browser.options.coloring = .modified
         try await take("ages", of: window)
         NSApp.appearance = NSAppearance(named: .darkAqua)
         try await take("ages dark", of: window)

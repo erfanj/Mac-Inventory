@@ -85,7 +85,7 @@ extension SelfTest {
         let new = folders.first { tree.name(of: $0) == "New" } ?? .root
         browser.emptyCollected()
         if content != .changes { browser.stopComparing() }
-        browser.options.coloring = content == .ages ? .age : .kind
+        browser.options.coloring = content == .ages ? .modified : .kind
         browser.filter = content == .nothing ? FileFilter(minimumSize: 1 << 40) : FileFilter()
         switch content {
         case .kinds, .ages, .nothing:
