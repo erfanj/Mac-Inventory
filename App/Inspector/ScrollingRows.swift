@@ -23,5 +23,5 @@ struct ScrollingRows<Rows: View>: View {
         }
     }
 
-    private static var isLazy: Bool { ProcessInfo.processInfo.environment["VARIANT"] == "lazy" }
+    private static var isLazy: Bool { UserDefaults.standard.string(forKey: "variant") == "lazy" }
 }

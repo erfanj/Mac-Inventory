@@ -175,10 +175,13 @@ jobs:
       - name: TEMPORARY try the lazy list
         if: ${{ !cancelled() && matrix.system == 'xcode-27' }}
         run: |
-          for seed in 1 2 3 4 5 6; do
-            VARIANT=lazy "build/Mac Inventory.app/Contents/MacOS/Mac Inventory" --self-test lists --seconds 20 --seed $seed \
-              -AppleShowScrollBars Always -ApplePersistenceIgnoreState YES > "build/results/lazy $seed.txt" 2>&1 || true
-            grep -E '^(passed|failed)' "build/results/lazy $seed.txt" || true
+          for pair in "changes kinds" "oneKind kinds" "nothing kinds" "ages kinds" "kinds ages" "kinds changes" \
+            "oneKind changes" "infoAboutFile suggestions" "suggestions kinds"; do
+            set -- $pair
+            open -n -W "$PWD/build/Mac Inventory.app" --args --self-test lists --seconds 15 --before $1 --after $2 \
+              --output "$PWD/build/results/lazy $pair.txt" -variant lazy -AppleShowScrollBars Always \
+              -ApplePersistenceIgnoreState YES
+            echo "$pair: $(grep -E '^(passed|failed)' "build/results/lazy $pair.txt")"
           done
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

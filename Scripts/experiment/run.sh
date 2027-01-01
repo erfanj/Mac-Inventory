@@ -18,6 +18,9 @@ echo 1 > ~/.Trash/"already there.txt"
 swiftc -o "$results/recycle" "$here/recycle.swift" 2>&1 | head
 limit 200 "$results/recycle" "$w/plain" "$w/read-only" "$w/deny" "$w/locked" "$w/root" "$HOME/.Trash/already there.txt" "$w/missing" ~/Movies 2>&1
 ls -la ~/.Trash | head -20; ls -la ~/Movies 2>&1 | head -3
+sudo mkdir -p "/Applications/Root Test.app/Contents" && sudo chown -R root:wheel "/Applications/Root Test.app"
+(sleep 9; screencapture -x "$results/root app.png") &
+limit 60 "$results/recycle" "/Applications/Root Test.app"; wait; ls -d "/Applications/Root Test.app"
 rm "$results/recycle"
 
 say "A server that stops answering"
@@ -39,6 +42,13 @@ if [ -d "build/Mac Inventory.app" ]; then
     echo "The app ended after $(($(date +%s) - start)) s"
 fi
 sudo pfctl -d 2>&1 | tail -1; sleep 2; limit 30 sudo umount -f /Volumes/Server; mount | grep -i server
+
+say "Several folders at once"
+mkdir -p ~/several/{One,Two,Three}; for f in One Two Three; do head -c 3000000 /dev/urandom > ~/several/$f/$f.bin; done
+open -n -a "$PWD/build/Mac Inventory.app" ~/several/One ~/several/Two ~/several/Three --args -ApplePersistenceIgnoreState YES
+sleep 8; screencapture -x "$results/several folders.png"
+osascript -e 'tell application "System Events" to get {name, position} of every window of process "Mac Inventory"' 2>&1
+pkill -f "$PWD/build/Mac Inventory.app"
 
 say "Settings"
 n=0
