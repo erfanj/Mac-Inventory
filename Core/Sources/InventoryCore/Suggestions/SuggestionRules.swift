@@ -36,7 +36,7 @@ enum SuggestionRules {
         Place(.xcodeBuilds, "Library/Developer/CoreSimulator/Caches/*"),
         // There's one for each system: iOS, watchOS and so on.
         Place(.deviceSupport, "Library/Developer/Xcode/* DeviceSupport/*"),
-        // Without this folder, a simulator starts like a new one. The files next to it say which one it is.
+        // This is what makes a simulator large. The files next to it say which one it is, and can be newer.
         Place(.simulators, "Library/Developer/CoreSimulator/Devices/*/data", ownerDistance: 1, minimumAge: oldUse),
 
         Place(.downloads, "Library/Caches/Homebrew"),

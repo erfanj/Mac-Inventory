@@ -737,6 +737,9 @@ final class MacInventoryUITests: XCTestCase {
         // These have names that say nothing. Something else tells what people call them.
         app.buttons["Show items of Unused Simulators"].click()
         XCTAssertTrue(item("iPhone 17 Pro (iOS 26.1)").waitForExistence(timeout: 5))
+        // Xcode has to delete them, or it has simulators that can't start.
+        XCTAssertTrue(app.buttons["Open Xcode"].exists)
+        XCTAssertFalse(app.buttons["collect-simulators"].exists)
         keepScreenshot(of: app, "suggested items")
         app.buttons["Hide items of Xcode Builds"].click()
         XCTAssertTrue(item("Chess").waitForNonExistence(timeout: 5))

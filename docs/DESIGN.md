@@ -182,10 +182,11 @@ with.
 - Folders in **projects** are only suggested if the file that a tool makes them from is next to them (`node_modules` and
   `package.json`, for example), and if nothing else in the project has changed for three months. What programs keep for
   themselves isn't a project: packages, hidden folders, and everything in a Library.
-- A **simulator** keeps its place in Xcode. Only what's on it goes, and then it starts like a new one.
 - What **doesn't come back** has a section of its own, and isn't part of the sum at the top: backups of iPhones and iPads that
-  are older than six months, Docker's disk image, and the Trash. The disk image can't go to the Trash as long as Docker is
-  there, because that would be the end of all images, containers and volumes at once.
+  are older than six months, simulators that weren't used for three months, Docker's disk image, and the Trash.
+- Some things have to be deleted with **the program that they belong to**, as long as it's there. Without its files, a
+  simulator stays in Xcode's list but can't start any more (tried with Xcode 16, 26 and 27). And moving Docker's disk image
+  would be the end of all images, containers and volumes at once. So the panel explains that and opens the program.
 
 Nothing is chosen in advance. Collecting a suggestion puts it with the other collected items, and they only go to the Trash
 after the usual question.

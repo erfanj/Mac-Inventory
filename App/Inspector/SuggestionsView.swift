@@ -19,7 +19,7 @@ struct SuggestionsView: View {
                 ContentUnavailableView {
                     Label("Nothing to Clean Up", systemImage: "checkmark.circle")
                 } description: {
-                    Text("There are no large caches, old builds or other things here that you can surely do without.")
+                    Text("There are no large caches, old builds or other things here that you can probably do without.")
                 }
             } else {
                 ScrollingRows { rows(suggestions) }
@@ -150,17 +150,29 @@ private struct SuggestionRow: View {
         .hoverBackground(isOn: !ids.isEmpty && browser.selectedItems == ids)
         .contextMenu { if canMoveToTrash { ItemMenu(browser: browser, items: ids) } }
         .task {
-            guard kind == .docker, !tree.isSaved else { return }
-            isLeftBehind = await inBackground { SystemPlace.docker.url == nil }
+            guard let app, !tree.isSaved else { return }
+            isLeftBehind = await inBackground { app.url == nil }
+        }
+    }
+
+    /// The app that knows how to delete some of it.
+    private var app: SystemPlace? {
+        switch suggestion.kind {
+        case .docker: .docker
+        case .simulators: .xcode
+        default: nil
         }
     }
 
     private var canMoveToTrash: Bool { suggestion.kind.canMoveToTrash || isLeftBehind }
 
     private var explanation: String {
-        isLeftBehind
-            ? "Holds all images, containers and volumes of Docker Desktop, which isn’t on this Mac any more."
-            : suggestion.kind.explanation
+        switch suggestion.kind {
+        case .docker where isLeftBehind:
+            "Holds all images, containers and volumes of Docker Desktop, which isn’t on this Mac any more."
+        case .simulators where isLeftBehind: "Nothing can use them any more, because Xcode isn’t on this Mac."
+        default: suggestion.kind.explanation
+        }
     }
 
     @ViewBuilder
@@ -184,6 +196,9 @@ private struct SuggestionRow: View {
                     Button("Manage Backups…", action: SystemPlace.storageSettings.open)
                         .help("Open the storage settings, where backups are listed under “iOS Files”")
                 case .docker where !isLeftBehind: Button("Open Docker", action: SystemPlace.docker.open)
+                case .simulators where !isLeftBehind:
+                    Button("Open Xcode", action: SystemPlace.xcode.open)
+                        .help("Delete them in Device Hub, or in the window Devices and Simulators of older versions")
                 case .trash: Button("Open Trash", action: SystemPlace.trash.open)
                 default: EmptyView()
                 }

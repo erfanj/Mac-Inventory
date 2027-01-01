@@ -80,11 +80,15 @@ extension FileTree {
         guard let library = names.prefix(3).firstIndex(where: { $0.elementsEqual("Library".utf8) }),
             library == 0 || library == 2 && names[0].elementsEqual("Users".utf8), names.count > library + 1
         else { return nil }
-        let (place, inside) = (String(decoding: names[library + 1], as: UTF8.self), names[(library + 1)...])
-        if ["Mobile Documents", "CloudStorage"].contains(place) { return .vanishesElsewhere }
+        let inside = names[(library + 1)...]
+        func isInside(_ names: String...) -> Bool {
+            inside.contains { name in names.contains { Pattern.fits(name, Array($0.utf8)) } }
+        }
+        if ["Mobile Documents", "CloudStorage"].contains(where: { inside.first!.elementsEqual($0.utf8) }) {
+            return .vanishesElsewhere
+        }
         // That's made to be thrown away.
-        if inside.contains(where: { $0.elementsEqual("Caches".utf8) }) || ["Logs", "Developer"].contains(place) { return nil }
-        return .appsLoseData
+        return isInside("Caches", "Logs", "DerivedData", "* DeviceSupport") ? nil : .appsLoseData
     }
 
     /// Whether an item was thrown away already, or is the Trash itself.

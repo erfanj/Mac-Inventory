@@ -94,7 +94,11 @@ import Testing
             ("Users/me/Library/Mail", .appsLoseData), ("Library/Application Support/Player", .appsLoseData),
             ("Users/me/Library/Containers/com.example.mail/Data/Documents", .appsLoseData),
             ("Users/me/Library/Containers/com.example.mail/Data/Library/Caches/Images", nil),
-            ("Users/me/Library/Caches/Player", nil), ("Users/me/Library/Developer/Xcode/DerivedData", nil),
+            ("Users/me/Library/Caches/Player", nil), ("Users/me/Library/Logs/Player", nil),
+            ("Users/me/Library/Developer/Xcode/DerivedData/Chess", nil),
+            ("Users/me/Library/Developer/Xcode/iOS DeviceSupport/iPhone17,1 26.1", nil),
+            ("Users/me/Library/Developer/CoreSimulator/Devices/0A1B/data", .appsLoseData),
+            ("Users/me/Library/Developer/Xcode/Archives", .appsLoseData),
             ("Users/me/Movies/Library/Mail", nil), ("Users/me/Movies", nil), ("Users/me/Library", nil),
             ("Volumes/Big/Library/Mail", nil), ("Applications/Chess.app", nil),
         ]

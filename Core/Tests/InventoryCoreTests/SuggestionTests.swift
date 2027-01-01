@@ -136,8 +136,9 @@ struct SuggestionTests {
         }
         #expect(suggestions(in: tree(89)).isEmpty)
         #expect(suggestions(in: tree(90)).map(\.kind) == [.simulators])
-        #expect(suggestions(in: tree(180)).map(\.kind) == [.simulators, .deviceBackups])
-        #expect(suggestions(in: tree(180)).last?.items.first?.lastUse == now - 180 * day)
+        let all = suggestions(in: tree(180))
+        #expect(Set(all.map(\.kind)) == [.simulators, .deviceBackups])
+        #expect(all.first { $0.kind == .deviceBackups }?.items.first?.lastUse == now - 180 * day)
         // Without a date, nobody knows.
         #expect(suggestions(in: self.tree("/Users/me", [
             file("Library/Application Support/MobileSync/Backup/B/a", modified: 0)
@@ -224,10 +225,11 @@ struct SuggestionTests {
         let found = suggestions(in: tree("/Users/me", [
             file(".Trash/a", 90_000_000), file("Library/Caches/Player/a", 2_000_000),
             file("Library/Caches/Homebrew/a", 3_000_000), file("Library/Application Support/MobileSync/Backup/B/a", 99_000_000),
+            file("Library/Developer/CoreSimulator/Devices/C/data/a", 95_000_000),
         ]))
-        #expect(found.map(\.kind) == [.downloads, .appCaches, .deviceBackups, .trash])
-        #expect(found.map(\.kind.comesBack) == [true, true, false, false])
-        #expect(found.map(\.kind.canMoveToTrash) == [true, true, true, false])
+        #expect(found.map(\.kind) == [.downloads, .appCaches, .deviceBackups, .simulators, .trash])
+        #expect(found.map(\.kind.comesBack) == [true, true, false, false, false])
+        #expect(found.map(\.kind.canMoveToTrash) == [true, true, true, false, false])
     }
 
     @Test func nothingInTheTrashIsSuggestedAgain() throws {

@@ -1,9 +1,9 @@
 /// Some items in well-known places that someone can probably do without.
 public struct Suggestion: Sendable, Equatable, Identifiable {
     public enum Kind: String, Sendable, CaseIterable {
-        case appCaches, xcodeBuilds, deviceSupport, simulators, oldProjects, downloads
+        case appCaches, xcodeBuilds, deviceSupport, oldProjects, downloads
         // These don't come back.
-        case deviceBackups, docker, trash
+        case deviceBackups, simulators, docker, trash
     }
 
     public struct Item: Sendable, Equatable, Identifiable {
@@ -43,7 +43,9 @@ extension Suggestion.Kind {
         case .appCaches: "Apps make or load these files again when they need them. It’s best to quit an app first."
         case .xcodeBuilds: "Xcode makes these again the next time you build."
         case .deviceSupport: "Xcode copies these from an iPhone or another device again when you connect it."
-        case .simulators: "Not used for 3 months. They start anew then, without the apps and data in them."
+        case .simulators:
+            "Not used for 3 months. Delete those that you don’t need in Xcode, where it lists your devices. Without their files, "
+                + "they can’t start any more."
         case .oldProjects: "Packages and builds in projects that haven’t changed for 3 months. Your tools can bring them back."
         case .downloads: "Package managers keep what they’ve downloaded, and download it again when it’s needed."
         case .deviceBackups: "Not renewed for 6 months. They don’t come back, so be sure that you don’t need them."
@@ -57,11 +59,16 @@ extension Suggestion.Kind {
     /// Whether programs make or load these things again by themselves.
     public var comesBack: Bool {
         switch self {
-        case .appCaches, .xcodeBuilds, .deviceSupport, .simulators, .oldProjects, .downloads: true
-        case .deviceBackups, .docker, .trash: false
+        case .appCaches, .xcodeBuilds, .deviceSupport, .oldProjects, .downloads: true
+        case .deviceBackups, .simulators, .docker, .trash: false
         }
     }
 
-    /// Whether the items can just go to the Trash.
-    public var canMoveToTrash: Bool { self != .docker && self != .trash }
+    /// Whether the items can just go to the Trash. Otherwise, there's another program that knows how to delete them.
+    public var canMoveToTrash: Bool {
+        switch self {
+        case .appCaches, .xcodeBuilds, .deviceSupport, .oldProjects, .downloads, .deviceBackups: true
+        case .simulators, .docker, .trash: false
+        }
+    }
 }
