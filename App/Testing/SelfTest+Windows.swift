@@ -47,11 +47,7 @@ extension SelfTest {
                 throw Failure("There’s no button “\(title)”.")
             }
             button.performClick(nil)
-            // Only an event lets macOS notice it.
-            let event = NSEvent.otherEvent(
-                with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
-                subtype: 0, data1: 0, data2: 0)
-            if let event { NSApp.postEvent(event, atStart: false) }
+            Self.postEvent()
             try await Self.wait("the question to go away") { NSApp.modalWindow == nil }
         }
 
@@ -86,11 +82,15 @@ extension SelfTest {
         open(places[3..<5])
         try await expect(names[3..<5], "with a window that’s still free")
 
+        act("open two folders, one right after the other")
+        for place in places[5..<7] { open([place]) }
+        try await expect(names[3..<7], "one right after the other")
+
         act("open too many folders")
-        open(places[5..<20])
+        open(places[7..<20])
         try await answer("Cancel")
-        try await expect(names[3..<6], "too many")
-        open(places[6..<20])
+        try await expect(names[3..<8], "too many")
+        open(places[8..<20])
         try await answer("Open")
         try await expect(names[3..<20], "a lot of them")
         print("  memory with \(windows.count) windows: \(Self.memory)")

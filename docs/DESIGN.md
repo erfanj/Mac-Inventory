@@ -218,8 +218,9 @@ something goes there from a cloud, or from a place where apps keep their data, t
   many threads for tasks as there are processor cores. So work in the background goes to threads of its own
   (`inBackground`), and the start screen asks about each disk separately.
 - Of several folders that are opened at once, SwiftUI only passes on the first one. So `FinderService` takes what comes from
-  Finder itself, and opens each of the others again, one after the other. This way, each of them goes to a window that's
-  still free, or gets a new one.
+  Finder itself, and lets SwiftUI find a window for one after the other: one that's still free, or a new one. Each has to
+  wait until the one before it has arrived. Otherwise, a window that's just being made would get both, and only show the
+  last one.
 - The inspector is an ordinary column. With SwiftUI's own `inspector`, layout in a narrow window never ended on macOS
   27.0, and macOS stopped the app. `testNarrowWindow` makes sure that this doesn't come back.
 - Lists in the inspector lay out all of their rows at once (`ScrollingRows`), so they're kept short. With a lazy stack, the app

@@ -18,9 +18,9 @@ struct MainWindow: View {
             } isTargeted: {
                 isDropTarget = $0
             }
-            .onOpenURL { browser.open(anyOf: [$0]) }
+            .onOpenURL { FinderService.open($0, in: browser) }
             // A window that shows something, or is about to, leaves what's opened in Finder to another window.
-            .handlesExternalEvents(preferring: takesPlaces ? ["*"] : [], allowing: takesPlaces ? ["*"] : [])
+            .handlesExternalEvents(preferring: browser.isFree ? ["*"] : [], allowing: browser.isFree ? ["*"] : [])
             .task {
                 #if DEBUG
                 if SelfTest.start(with: browser) { return }
@@ -52,12 +52,8 @@ struct MainWindow: View {
 
     @ViewBuilder
     private var contents: some View {
-        if isFree { StartView(browser: browser) } else { BrowserView(browser: browser) }
+        if browser.target == nil { StartView(browser: browser) } else { BrowserView(browser: browser) }
     }
-
-    private var isFree: Bool { browser.target == nil }
-
-    private var takesPlaces: Bool { isFree && !browser.isOpening }
 
     private var hasProblem: Binding<Bool> {
         Binding { browser.problem != nil } set: { if !$0 { browser.problem = nil } }

@@ -67,7 +67,9 @@ final class Browser {
 
     private(set) var target: Target?
     /// Whether something is about to be shown. A disk can take a while to tell what it is.
-    private(set) var isOpening = false
+    private var isOpening = false
+    /// Whether there's nothing in this window, and nothing is about to be.
+    var isFree: Bool { target == nil && !isOpening }
 
     /// Everything that was found. Nil until there is something to show.
     private(set) var tree: FileTree?
