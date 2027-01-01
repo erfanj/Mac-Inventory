@@ -125,6 +125,30 @@ import Testing
         #expect(item.status() == .replaced)
     }
 
+    /// Whoever throws away a folder doesn't mean the disk that has been mounted in it since.
+    @Test func foldersWithDisksInside() throws {
+        try folder.makeFile("disk/before.txt", bytes: 10)
+        let before = try DiskScanner(path: folder.path).runBlocking().tree
+        try makeImage("one", format: "APFS")
+        try attach("one")
+        #expect(before.scannedItem(.root).status() == .holdsDisk)
+        #expect(before.scannedItem(try before.id("disk")).status() == .replaced)
+        #expect(before.unchangedFolder(around: [try before.id("disk/before.txt")]) == .root)
+
+        let tree = try DiskScanner(path: folder.path).runBlocking().tree
+        let disk = try tree.id("disk")
+        #expect(tree[disk].flags.contains(.mountPoint) && !tree.canMoveToTrash(disk))
+        #expect(!tree.isComplete([.root]))
+        #expect(tree.scannedItem(.root).status() == .holdsDisk)
+        try folder.makeFolder("disk/folder")
+        let inside = try DiskScanner(path: folder.absolute("disk")).runBlocking().tree
+        #expect(inside.scannedItem(.root).status() == .same)
+        #expect(inside.scannedItem(try inside.id("folder")).status() == .same)
+        try eject()
+        #expect(before.scannedItem(.root).status() == .same)
+        #expect(before.scannedItem(try before.id("disk/before.txt")).status() == .same)
+    }
+
     private typealias Things = (tree: FileTree, ids: [NodeID])
 
     /// Scans the disk that's there now.

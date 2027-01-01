@@ -11,6 +11,8 @@ struct TrashCandidate {
     let size: Int64
     /// Number of files inside. Nil if none of the items is a folder.
     let fileCount: Int?
+    /// Whether the scan has looked into every folder. Otherwise, there can be a lot more inside.
+    let isComplete: Bool
     /// How much space becomes free, or at least how much. Nil if it would take too long to find out.
     let reclaimable: FreedSpace?
     /// What holds on to some of that space for a while.
@@ -44,7 +46,8 @@ extension Browser {
                 let isHeld = reclaimable.map { $0.held > 0 } ?? false
                 let candidate = TrashCandidate(
                     items: items, scanRevision: scanRevision, names: group.items.prefix(3).map(tree.name(of:)),
-                    size: group.allocated, fileCount: hasFolders ? group.fileCount : nil, reclaimable: reclaimable,
+                    size: group.allocated, fileCount: hasFolders ? group.fileCount : nil,
+                    isComplete: tree.isComplete(group.items), reclaimable: reclaimable,
                     snapshots: isHeld ? Snapshot.all(onDiskOf: tree.path(of: group.items[0])) ?? [] : [],
                     changedItems: changed.count)
                 return (candidate, changed)
@@ -118,8 +121,15 @@ extension Browser {
         let title = isSingle
             ? "“\(first.item.name)” wasn’t moved to the Trash"
             : "\(left.count.formatted()) items weren’t moved to the Trash"
-        if case .unknown(let number)? = left.map(\.status).first(where: { $0 != .missing && $0 != .replaced }) {
+        let errors = left.compactMap { if case .unknown(let number) = $0.status { number } else { nil } }
+        if let number = errors.first {
             problem = Problem(title: title, message: String(cString: strerror(number)) + ".")
+        } else if left.contains(where: { $0.status == .holdsDisk }) {
+            problem = Problem(
+                title: title,
+                message: isSingle
+                    ? "Another disk is mounted inside. Eject that disk first."
+                    : "Other disks are mounted inside some of them. Eject those disks first.")
         } else if left.allSatisfy({ $0.status == .missing }) {
             problem = Problem(
                 title: title,

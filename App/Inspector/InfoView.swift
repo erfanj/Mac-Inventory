@@ -43,8 +43,9 @@ struct InfoView: View {
                     LabeledContent("Change", value: change)
                         .help("Since \(comparison.date.formatted(date: .long, time: .shortened))")
                 }
-                LabeledContent("Size on disk", value: node.allocated.asFileSize)
-                if !node.flags.contains(.synthetic) {
+                let isKnown = tree.reasonForUnknownSize(of: id) == nil
+                LabeledContent("Size on disk", value: isKnown ? node.allocated.asFileSize : "Not known")
+                if isKnown, !node.flags.contains(.synthetic) {
                     LabeledContent("Size of contents", value: node.logical.asFileSize)
                     if !tree.isSaved {
                         ReclaimableRow(measurement: measurement, size: node.allocated, isWanted: isWanted)

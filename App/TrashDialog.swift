@@ -49,7 +49,9 @@ extension TrashCandidate {
         let (contain, use) = isSingle ? ("contains", "uses") : ("contain", "use")
         let contents = fileCount.map { "\(subject) \(contain) \($0.asFileCount) and" } ?? subject
         var sentences: [String]
-        if size == 0 {
+        if size == 0, !isComplete {
+            sentences = ["The scan hasn’t looked into everything inside, so nobody knows how much space this frees."]
+        } else if size == 0 {
             sentences = [
                 isSingle
                     ? "\(contents) takes up no space of its own, so this won’t free any."
@@ -57,6 +59,9 @@ extension TrashCandidate {
             ]
         } else {
             sentences = ["\(contents) \(use) \(size.asFileSize).", effect] + [delay].compactMap(\.self)
+        }
+        if size > 0, !isComplete {
+            sentences.append("There can be more, because the scan hasn’t looked into everything inside.")
         }
         if changedItems > 0 {
             sentences.append(

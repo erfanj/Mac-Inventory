@@ -49,7 +49,7 @@ struct PathBar: View {
                     } else if let group {
                         Text("\(browser.selectedItems.count.asItemCount), \(group.size(browser.options.metric).asFileSize)")
                     } else {
-                        Text(tree[id].size(browser.options.metric).asFileSize)
+                        Text(tree.sizeText(of: id, metric: browser.options.metric))
                     }
                 }
                 .monospacedDigit()

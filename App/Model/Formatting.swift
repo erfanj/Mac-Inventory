@@ -1,4 +1,5 @@
 import Foundation
+import InventoryCore
 
 extension Int64 {
     /// The size the way Finder writes it, for example "4.2 GB".
@@ -11,6 +12,21 @@ extension Int64 {
 
     /// Whether it's so much of another size that the difference doesn't matter to a person.
     func isNearlyAll(of size: Int64) -> Bool { Double(self) >= Double(size) * 0.98 }
+}
+
+extension FileTree {
+    /// Why nobody knows how large a folder is. Otherwise, people would take it for an empty one.
+    func reasonForUnknownSize(of id: NodeID) -> String? {
+        let node = self[id]
+        if node.flags.contains(.leftOut) { return "Left out" }
+        if node.flags.contains(.mountPoint) { return "Other disk" }
+        return node.flags.contains(.unreadable) && node.logical == 0 ? "Not readable" : nil
+    }
+
+    /// The size of an item, or why it isn't known.
+    func sizeText(of id: NodeID, metric: SizeMetric) -> String {
+        reasonForUnknownSize(of: id) ?? self[id].size(metric).asFileSize
+    }
 }
 
 extension Int {

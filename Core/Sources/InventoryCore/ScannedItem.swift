@@ -17,6 +17,9 @@ public struct ScannedItem: Sendable {
         /// Something else is there now.
         case replaced
         case missing
+        /// It's still the same folder, but another disk is mounted in it. Whatever happens to the folder, people don't
+        /// expect that to happen to everything on that disk.
+        case holdsDisk
         /// The disk doesn't tell.
         case unknown(errorNumber: Int32)
     }
@@ -41,7 +44,7 @@ public struct ScannedItem: Sendable {
     }
 
     /// Looks at what's there now. That can take a while, for example if the disk is asleep.
-    public func status() -> Status { status(at: url) }
+    public func status() -> Status { Self.statuses(of: [self])[0] }
 
     /// Looks whether the item is somewhere else on the same disk now, for example in its Trash.
     public func status(at url: URL) -> Status { status(at: url, isOnSameVolume: isOnSameVolume) }
@@ -50,7 +53,17 @@ public struct ScannedItem: Sendable {
     public static func statuses(of items: [ScannedItem]) -> [Status] {
         // There can be thousands, and it's the same disk for all of them.
         guard let isOnSameVolume = items.first?.isOnSameVolume else { return [] }
-        return items.map { $0.status(at: $0.url, isOnSameVolume: isOnSameVolume) }
+        let mountPoints = Volume.mountPoints()
+        return items.map { item in
+            let status = item.status(at: item.url, isOnSameVolume: isOnSameVolume)
+            return status == .same && item.contains(anyOf: mountPoints) ? .holdsDisk : status
+        }
+    }
+
+    private func contains(anyOf paths: [[UInt8]]) -> Bool {
+        guard node.isDirectory else { return false }
+        let start = path + [UInt8(ascii: "/")]
+        return paths.contains { $0.starts(with: start) }
     }
 
     private func status(at url: URL, isOnSameVolume: Bool) -> Status {
@@ -99,6 +112,6 @@ extension FileTree {
     /// happened to them.
     public func unchangedFolder(around ids: [NodeID]) -> NodeID {
         let folder = commonFolder(of: ids)
-        return (ancestors(of: folder) + [folder]).last { scannedItem($0).status() == .same } ?? .root
+        return (ancestors(of: folder) + [folder]).last { [.same, .holdsDisk].contains(scannedItem($0).status()) } ?? .root
     }
 }

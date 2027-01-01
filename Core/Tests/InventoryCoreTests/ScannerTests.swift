@@ -55,7 +55,6 @@ import Glibc
         #expect(mismatches.isEmpty)
     }
 
-    /// A file can have any length without using space for it. Together, these would have more than fits into a number.
     @Test func foldersCanBeLeftOut() throws {
         let folder = try TemporaryFolder()
         try folder.makeFile("VMs/disk.img", bytes: 50_000)
@@ -69,7 +68,7 @@ import Glibc
             let scanner = DiskScanner(
                 path: folder.path, leavingOut: leftOut, threadPlan: .fixed(3), alwaysReadsPortably: isPortable)
             let result = try scanner.runBlocking()
-            let tree = result.tree
+            var tree = result.tree
             tree.checkInvariants()
             #expect(result.issues.isEmpty)
             #expect(tree[.root].logical == 60_000, "Only folders can be left out")
@@ -79,6 +78,16 @@ import Glibc
                 #expect((node.logical == 0) == isLeftOut)
                 #expect(tree.children(of: try tree.id(path)).isEmpty == isLeftOut)
             }
+            for (path, isComplete) in [("VMs", false), ("Work", false), ("Work/VMs", true), ("Work/notes", true)] {
+                #expect(tree.isComplete([try tree.id(path)]) == isComplete, "\(path)")
+            }
+            let folders = [try tree.id("Work/notes"), try tree.id("VMs"), try tree.id("Work/Cafe\u{301}")]
+            #expect(tree.isComplete([]))
+            #expect(!tree.isComplete(folders))
+            _ = tree.remove([folders[1]])
+            #expect(!tree.isComplete([.root]))
+            _ = tree.remove([folders[2]])
+            #expect(tree.isComplete([.root]), "What has been thrown away doesn't matter")
         }
         // Who scans such a folder wants to see what's in it.
         for path in ["VMs", "Work/VMs"] {
@@ -109,6 +118,7 @@ import Glibc
         #expect(LeftOutFolders([], in: "/").start == nil)
     }
 
+    /// A file can have any length without using space for it. Together, these would have more than fits into a number.
     @Test func filesThatClaimToBeHuge() throws {
         #if os(Linux)
         // The usual place only allows 16 TB.
@@ -280,6 +290,8 @@ import Glibc
         #expect(result.issues.first?.errorNumber == EACCES)
         #expect(result.issues.first?.isPrivacyRestriction == false)
         #expect(result.tree[try result.tree.id("secret")].flags.contains(.unreadable))
+        #expect(!result.tree.isComplete([.root]))
+        #expect(result.tree.isComplete([try result.tree.id("open")]))
         #expect(result.tree[.root].fileCount == 1)
     }
 

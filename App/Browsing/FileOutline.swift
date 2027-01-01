@@ -358,8 +358,7 @@ private final class FileCell: NSTableCellView {
         iconScale = scale
         showIcon()
         name.stringValue = tree.name(of: id)
-        size.stringValue =
-            node.flags.contains(.leftOut) ? "Left out" : coloring.amount(of: id, in: tree, metric: metric)
+        size.stringValue = tree.reasonForUnknownSize(of: id) ?? coloring.amount(of: id, in: tree, metric: metric)
         let whole = tree.parent(of: id).map { tree[$0].size(metric) } ?? 0
         share = whole > 0 ? min(CGFloat(bytes) / CGFloat(whole), 1) : 0
         barColors = (

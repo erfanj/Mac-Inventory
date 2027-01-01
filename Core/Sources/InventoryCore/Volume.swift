@@ -83,3 +83,27 @@ public struct Volume: Identifiable, Hashable, Sendable {
     }
     #endif
 }
+
+extension Volume {
+    /// Where disks are mounted right now, including hidden ones and those of servers, as the bytes the file system uses.
+    static func mountPoints() -> [[UInt8]] {
+        #if canImport(Darwin)
+        // More can come up between the two calls.
+        let count = Int(getfsstat(nil, 0, MNT_NOWAIT)) + 8
+        var disks = Array(repeating: statfs(), count: max(count, 8))
+        let found = getfsstat(&disks, Int32(disks.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
+        // Folders like /Users are really on another part of the startup disk, and only seem to be at the top.
+        let data = Array("/System/Volumes/Data/".utf8)
+        return disks.prefix(max(0, Int(found))).map { disk in
+            let path = withUnsafeBytes(of: disk.f_mntonname) { Array($0.prefix { $0 != 0 }) }
+            return path.starts(with: data) ? Array(path[(data.count - 1)...]) : path
+        }
+        #else
+        // Spaces and a few other characters are written as three octal digits after a backslash.
+        let table = (try? String(contentsOfFile: "/proc/self/mounts", encoding: .utf8)) ?? ""
+        return table.split(separator: "\n").compactMap { line in
+            line.split(separator: " ").dropFirst().first.map { Array($0.replacing("\\040", with: " ").utf8) }
+        }
+        #endif
+    }
+}

@@ -58,7 +58,7 @@ private struct FileRow: View {
                     Text(tree.name(of: id))
                         .truncationMode(.middle)
                     Spacer(minLength: 4)
-                    Text(tree[id].size(metric).asFileSize)
+                    Text(tree.sizeText(of: id, metric: metric))
                         .font(.callout)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)

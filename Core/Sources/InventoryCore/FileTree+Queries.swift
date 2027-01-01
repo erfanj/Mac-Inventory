@@ -65,6 +65,18 @@ extension FileTree {
         }
     }
 
+    /// Whether the scan has looked into everything inside some items. Otherwise, they can be a lot larger than it seems.
+    public func isComplete(_ ids: [NodeID]) -> Bool {
+        var stack = ids.map(\.index)
+        while let index = stack.popLast() {
+            let node = nodes[index]
+            if node.flags.contains(.removed) { continue }
+            if !node.flags.isDisjoint(with: .incomplete) { return false }
+            for child in node.children where nodes[child].isDirectory { stack.append(child) }
+        }
+        return true
+    }
+
     /// The number of folders that belong to the scan, including the scanned one.
     public var folderCount: Int {
         var (count, stack) = (1, [0])

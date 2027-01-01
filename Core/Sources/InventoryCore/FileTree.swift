@@ -37,6 +37,9 @@ public struct NodeFlags: OptionSet, Sendable, Hashable {
     public static let severalNames = NodeFlags(rawValue: 1 << 10)
     /// A folder that someone didn't want to have scanned. Nobody knows what's in it.
     public static let leftOut = NodeFlags(rawValue: 1 << 11)
+
+    /// Each of these means that there can be more in a folder than the scan has found.
+    static let incomplete: NodeFlags = [.unreadable, .leftOut, .mountPoint]
 }
 
 /// Which of a file's two sizes to use.

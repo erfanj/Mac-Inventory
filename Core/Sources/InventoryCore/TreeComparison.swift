@@ -170,7 +170,7 @@ public struct TreeComparison: Sendable {
 
 extension FileTree.Node {
     /// Whether there can be more in a folder than the scan has found.
-    fileprivate var isIncomplete: Bool { !flags.isDisjoint(with: [.unreadable, .leftOut, .mountPoint]) }
+    fileprivate var isIncomplete: Bool { !flags.isDisjoint(with: .incomplete) }
     /// Whether it's a file or folder that's still there.
     fileprivate var isListed: Bool { flags.isDisjoint(with: [.removed, .synthetic]) }
 }
