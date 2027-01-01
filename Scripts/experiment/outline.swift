@@ -158,47 +158,6 @@ final class Outline: NSOutlineView {
     }
 
     func run() async {
-        let ways: [(String, (() -> Void) -> Void)] = [
-            ("as now", { $0() }), ("in one update", inOneUpdate), ("hidden", hidden), ("away", away), ("still", still),
-            ("hidden in one update", { action in self.hidden { self.inOneUpdate(action) } }),
-        ]
-        let plan: [(Int, Set<String>)] = [
-            (300, Set(ways.map(\.0))), (2500, ["in one update", "hidden", "away", "hidden in one update"]),
-        ]
-        for (count, names) in plan {
-            for (name, way) in ways where names.contains(name) {
-                let (closed, open) = (count + 50_000, count * 12 + 50_000)
-                await prepare(count)
-                await measure("\(name), everything", count, rows: open) { way { outline.expandItem(nil, expandChildren: true) } }
-                await measure("\(name), close everything", count, rows: closed) {
-                    way { outline.collapseItem(nil, collapseChildren: true) }
-                }
-                await prepare(count)
-                await measure("\(name), one by one", count, rows: open) {
-                    way {
-                        for folder in source.root.children.prefix(count) {
-                            outline.expandItem(folder)
-                            outline.expandItem(folder.children[0])
-                        }
-                    }
-                }
-                await measure("\(name), reload and one by one", count, rows: open) {
-                    outline.reloadData()
-                    way {
-                        for folder in source.root.children.prefix(count) {
-                            outline.expandItem(folder)
-                            outline.expandItem(folder.children[0])
-                        }
-                    }
-                }
-            }
-        }
-        for name in ["in one update", "hidden in one update", "away"] {
-            await prepare(20_000, files: 0)
-            let way = ways.first { $0.0 == name }!.1
-            await measure("\(name), everything", 20_000, rows: 240_000) { way { outline.expandItem(nil, expandChildren: true) } }
-        }
-
         // What people do for that.
         await prepare(3, files: 10)
         outline.selectRowIndexes([1], byExtendingSelection: false)
@@ -228,6 +187,38 @@ final class Outline: NSOutlineView {
             try? await Task.sleep(for: .milliseconds(500))
             print("option and a click: \(calls), \(outline.numberOfRows) rows")
             calls = []
+        }
+
+        let ways: [(String, (() -> Void) -> Void)] = [
+            ("as now", { $0() }), ("in one update", inOneUpdate), ("still, in one update", { action in self.still { self.inOneUpdate(action) } }),
+            ("hidden, in one update", { action in self.hidden { self.inOneUpdate(action) } }),
+        ]
+        let plan: [(Int, Int, Set<String>)] = [
+            (300, 50_000, ["as now", "in one update"]), (2500, 0, ["in one update"]),
+            (2500, 50_000, ["in one update", "still, in one update", "hidden, in one update"]), (20_000, 0, ["in one update"]),
+        ]
+        for (count, files, names) in plan {
+            for (name, way) in ways where names.contains(name) {
+                let (closed, open) = (count + files, count * 12 + files)
+                let title = "\(name), \(files) files"
+                await prepare(count, files: files)
+                await measure("\(title), everything", count, rows: open) { way { outline.expandItem(nil, expandChildren: true) } }
+                await measure("\(title), close everything", count, rows: closed) {
+                    way { outline.collapseItem(nil, collapseChildren: true) }
+                }
+                await measure("\(title), everything again", count, rows: open) {
+                    way { outline.expandItem(nil, expandChildren: true) }
+                }
+                await measure("\(title), reload and one by one", count, rows: open) {
+                    outline.reloadData()
+                    way {
+                        for folder in source.root.children.prefix(count) {
+                            outline.expandItem(folder)
+                            outline.expandItem(folder.children[0])
+                        }
+                    }
+                }
+            }
         }
     }
 }
