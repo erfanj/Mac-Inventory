@@ -191,6 +191,23 @@ public struct TreemapLayout: Sendable {
         }
         return best?.cell
     }
+
+    /// The cells that show some items, each one once. For those that are too small to see, it's again the smallest visible
+    /// folder around them.
+    public func cells(showing ids: [NodeID], in tree: FileTree) -> [Int] {
+        if ids.count <= 1 { return ids.compactMap { cell(showing: $0, in: tree) } }
+        var positions: [NodeID: Int] = [:]
+        for (position, cell) in cells.enumerated() where cell.role != .remainder { positions[cell.node] = position }
+        var found: Set<Int> = []
+        return ids.compactMap { id in
+            var current: NodeID? = id
+            while let node = current {
+                if let position = positions[node] { return found.insert(position).inserted ? position : nil }
+                current = tree.parent(of: node)
+            }
+            return nil
+        }
+    }
 }
 
 private struct Box {

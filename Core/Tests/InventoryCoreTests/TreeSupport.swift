@@ -124,6 +124,10 @@ extension FileTree {
         }
     }
 
+    mutating func remove(_ id: NodeID) -> Bool { !remove([id]).isEmpty }
+
+    mutating func restore(_ id: NodeID) { restore([id]) }
+
     mutating func removeExistingItem(_ id: NodeID, sourceLocation: SourceLocation = #_sourceLocation) {
         let isRemoved = remove(id)
         #expect(isRemoved, sourceLocation: sourceLocation)

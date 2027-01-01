@@ -2,9 +2,9 @@ import AppKit
 import InventoryCore
 import SwiftUI
 
-/// Things that can be done with an item.
+/// Things that can be done with one or more items.
 enum ItemAction: CaseIterable, Identifiable {
-    case zoomIn, quickLook, open, showInFinder, copyPath, rescan, moveToTrash
+    case zoomIn, quickLook, open, showInFinder, copyPath, rescan, collect, uncollect, moveToTrash
 
     var id: Self { self }
 
@@ -16,6 +16,8 @@ enum ItemAction: CaseIterable, Identifiable {
         case .showInFinder: "Show in Finder"
         case .copyPath: "Copy Path"
         case .rescan: "Scan This Folder Again"
+        case .collect: "Add to Collected"
+        case .uncollect: "Remove from Collected"
         case .moveToTrash: "Move to Trash…"
         }
     }
@@ -28,25 +30,27 @@ enum ItemAction: CaseIterable, Identifiable {
         case .showInFinder: "folder"
         case .copyPath: "document.on.document"
         case .rescan: "arrow.clockwise"
+        case .collect: "tray.and.arrow.down"
+        case .uncollect: "tray.and.arrow.up"
         case .moveToTrash: "trash"
         }
     }
 }
 
-/// The menu for an item, wherever it's shown.
+/// The menu for some items, wherever they're shown.
 struct ItemMenu: View {
     let browser: Browser
-    let id: NodeID
+    let items: [NodeID]
 
     private static let groups: [[ItemAction]] = [
-        [.zoomIn], [.quickLook, .open, .showInFinder], [.copyPath, .rescan], [.moveToTrash],
+        [.zoomIn], [.quickLook, .open, .showInFinder], [.copyPath, .rescan], [.collect, .uncollect, .moveToTrash],
     ]
 
     var body: some View {
         ForEach(Self.groups, id: \.self) { group in
             Section {
-                ForEach(group.filter { browser.isAvailable($0, for: id) }) { action in
-                    Button(action.title, systemImage: action.symbol) { browser.perform(action, on: id) }
+                ForEach(group.filter { browser.isAvailable($0, for: items) }) { action in
+                    Button(action.title, systemImage: action.symbol) { browser.perform(action, on: items) }
                 }
             }
         }
@@ -54,29 +58,43 @@ struct ItemMenu: View {
 }
 
 extension Browser {
-    func isAvailable(_ action: ItemAction, for id: NodeID) -> Bool {
-        guard let tree, !isPreview, tree[id].flags.isDisjoint(with: [.synthetic, .removed]) else { return false }
+    func isAvailable(_ action: ItemAction, for items: [NodeID]) -> Bool {
+        guard
+            let tree, !isPreview, let first = items.first,
+            items.allSatisfy({ tree[$0].flags.isDisjoint(with: [.synthetic, .removed]) })
+        else { return false }
+        let isSingle = items.count == 1
         switch action {
-        case .zoomIn: return id != displayed && tree.isExpandable(id, opensPackages: true)
-        case .quickLook, .open, .showInFinder, .copyPath: return true
-        case .rescan: return canRescan && tree[id].isDirectory && !tree[id].flags.contains(.mountPoint)
-        case .moveToTrash: return !isScanning && tree.canMoveToTrash(id)
+        case .zoomIn: return isSingle && first != displayed && tree.isExpandable(first, opensPackages: true)
+        case .quickLook, .copyPath: return true
+        // Nobody wants hundreds of windows.
+        case .open: return items.count <= 20
+        case .showInFinder: return isSingle || items.count <= 1000 && Set(items.map(tree.parent(of:))).count <= 10
+        case .rescan:
+            return isSingle && canRescan && tree[first].isDirectory && !tree[first].flags.contains(.mountPoint)
+        case .collect: return items.allSatisfy(tree.canMoveToTrash) && !items.allSatisfy { isCollected($0) }
+        case .uncollect: return items.allSatisfy(collected.contains)
+        case .moveToTrash: return !isScanning && items.allSatisfy(tree.canMoveToTrash)
         }
     }
 
-    func perform(_ action: ItemAction, on id: NodeID) {
-        guard let tree, isAvailable(action, for: id) else { return }
-        let url = tree.url(of: id)
+    func perform(_ action: ItemAction, on items: [NodeID]) {
+        guard let tree, let last = items.last, isAvailable(action, for: items) else { return }
         switch action {
-        case .zoomIn: display(id)
-        case .quickLook: previewURL = previewURL == nil ? url : nil
-        case .open: NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
-        case .showInFinder: NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .zoomIn: display(last)
+        case .quickLook: previewURL = previewURL == nil ? tree.url(of: last) : nil
+        case .open:
+            for url in items.map(tree.url(of:)) {
+                NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+            }
+        case .showInFinder: NSWorkspace.shared.activateFileViewerSelecting(items.map(tree.url(of:)))
         case .copyPath:
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(tree.path(of: id), forType: .string)
-        case .rescan: rescan(id)
-        case .moveToTrash: moveToTrash(id)
+            NSPasteboard.general.setString(items.map(tree.path(of:)).joined(separator: "\n"), forType: .string)
+        case .rescan: rescan(last)
+        case .collect: collect(items)
+        case .uncollect: removeFromCollected(items)
+        case .moveToTrash: moveToTrash(items)
         }
     }
 

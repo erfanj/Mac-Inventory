@@ -9,7 +9,7 @@ struct FileList<Header: View>: View {
     @ViewBuilder let header: Header
 
     var body: some View {
-        List(selection: Binding { browser.selection } set: { browser.select($0) }) {
+        List(selection: selection) {
             Section {
                 ForEach(items, id: \.self) { FileRow(tree: tree, id: $0, metric: browser.options.metric) }
             } header: {
@@ -20,14 +20,27 @@ struct FileList<Header: View>: View {
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: NodeID.self) { selection in
-            if let id = selection.first { ItemMenu(browser: browser, id: id) }
+            ItemMenu(browser: browser, items: items.filter(selection.contains))
         } primaryAction: { selection in
-            if let id = selection.first { browser.perform(.quickLook, on: id) }
+            browser.perform(.quickLook, on: items.filter(selection.contains))
         }
         .onKeyPress(.space) {
-            guard let selection = browser.selection else { return .ignored }
-            browser.perform(.quickLook, on: selection)
+            guard !browser.selectedItems.isEmpty else { return .ignored }
+            browser.perform(.quickLook, on: browser.selectedItems)
             return .handled
+        }
+    }
+
+    /// The selected items that are in this list.
+    private var selection: Binding<Set<NodeID>> {
+        Binding {
+            Set(browser.selectedItems).intersection(items)
+        } set: { new in
+            guard new != Set(browser.selectedItems).intersection(items) else { return }
+            // One more item doesn't change what's selected elsewhere.
+            let isForOneItem = NSApp.currentEvent?.modifierFlags.isForOneItem ?? true
+            let elsewhere = isForOneItem ? [] : Set(browser.selectedItems).subtracting(items)
+            browser.select(new.union(elsewhere), inOrderOf: items)
         }
     }
 }

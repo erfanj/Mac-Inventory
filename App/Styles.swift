@@ -50,6 +50,18 @@ struct AlignedLabelStyle: LabelStyle {
     }
 }
 
+/// A title on the left and a value on the right, like in a form.
+struct SpreadLabeledContentStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            configuration.label
+            Spacer(minLength: 4)
+            configuration.content
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 extension Color {
     init(_ color: SRGBColor) {
         self.init(.sRGB, red: Double(color.red), green: Double(color.green), blue: Double(color.blue))

@@ -11,6 +11,9 @@ extension Int64 {
 extension Int {
     /// For example "1 file" or "2,503 files".
     var asFileCount: String { self == 1 ? "1 file" : "\(formatted()) files" }
+
+    /// For example "1 item" or "12 items".
+    var asItemCount: String { self == 1 ? "1 item" : "\(formatted()) items" }
 }
 
 extension URL {

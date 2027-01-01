@@ -24,7 +24,8 @@ struct PathBar: View {
     private var contents: some View {
         if let tree = browser.tree, !browser.isPreview {
             let hovered = browser.hover.item
-            let id = hovered?.node ?? browser.selection ?? browser.displayed
+            let group = hovered == nil ? browser.selectedGroup : nil
+            let id = hovered?.node ?? group?.folder ?? browser.selection ?? browser.displayed
             HStack(spacing: 10) {
                 Breadcrumbs(browser: browser, tree: tree, id: id)
                 if browser.highlight != nil || !browser.issues.isEmpty {
@@ -35,7 +36,9 @@ struct PathBar: View {
                 }
                 Group {
                     if let hovered, let count = hovered.smallItems {
-                        Text("\(count.formatted()) small items, \(hovered.bytes.asFileSize)")
+                        Text("\(count.formatted()) small \(count == 1 ? "item" : "items"), \(hovered.bytes.asFileSize)")
+                    } else if let group {
+                        Text("\(browser.selectedItems.count.asItemCount), \(group.size(browser.options.metric).asFileSize)")
                     } else {
                         Text(tree[id].size(browser.options.metric).asFileSize)
                     }

@@ -65,7 +65,14 @@ final class Browser {
     private var past: [NodeID] = []
     private var future: [NodeID] = []
 
-    private(set) var selection: NodeID?
+    /// The selected items, in the order in which they were selected.
+    private(set) var selectedItems: [NodeID] = []
+    /// The item that was selected last. If there are several, this is the one that the map follows.
+    var selection: NodeID? { selectedItems.last }
+    /// The selected items as a whole, if there are several.
+    private(set) var selectedGroup: ItemGroup?
+    /// Items that someone has put aside, to move them to the Trash together.
+    private(set) var collected = ItemGroup()
     let hover = HoverState()
 
     var highlight: Highlight? {
@@ -96,6 +103,13 @@ final class Browser {
 
     // What the window's sheets and panels show.
     var previewURL: URL?
+    /// Everything that the Quick Look panel can go through.
+    var previewURLs: [URL] {
+        guard let previewURL else { return [] }
+        guard let tree, 2...1000 ~= selectedItems.count else { return [previewURL] }
+        let urls = selectedItems.filter { !tree[$0].flags.contains(.synthetic) }.map(tree.url(of:))
+        return urls.contains(previewURL) ? urls : [previewURL]
+    }
     var trashCandidate: TrashCandidate?
     var problem: Problem?
 
@@ -104,6 +118,8 @@ final class Browser {
     @ObservationIgnored private(set) var reclaimableSpace = ReclaimableSpace()
     @ObservationIgnored var trashTask: Task<Void, Never>?
     @ObservationIgnored var lastMove: Task<Void, Never>?
+    /// How many times something was moved to the Trash or back.
+    @ObservationIgnored var finishedMoves = 0
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var progressTask: Task<Void, Never>?
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?
@@ -143,15 +159,12 @@ final class Browser {
     func rescan() {
         guard canRescan else { return }
         startScan { [self] result in
-            guard let tree else { return }
-            let displayedPath = tree.pathBytes(of: displayed)
-            let selectedPath = selection.map(tree.pathBytes)
+            guard let old = tree else { return }
+            let view = viewState
             issues = result.issues
             scanDuration = result.duration
             replaceTree(with: result.tree)
-            displayed = self.tree?.node(atPath: displayedPath) ?? .root
-            select(selectedPath.flatMap { self.tree?.node(atPath: $0) })
-            updateStatistics()
+            restore(view, from: old)
         }
     }
 
@@ -162,19 +175,32 @@ final class Browser {
         let path = tree.path(of: id)
         startScan(of: path) { [self] result in
             // The folder may have been moved to the Trash in the meantime.
-            guard let tree = self.tree, tree.node(atPath: path) == id else { return }
-            let displayedPath = tree.pathBytes(of: displayed)
-            let selectedPath = selection.map(tree.pathBytes)
+            guard let old = self.tree, old.node(atPath: path) == id else { return }
+            let view = viewState
             self.tree?.replaceContents(of: id, with: result.tree)
             issues.removeAll { $0.path == path || $0.path.hasPrefix(path + "/") }
             issues += result.issues
             // Items inside the folder have new identifiers now.
             scanRevision += 1
-            displayed = self.tree?.node(atPath: displayedPath) ?? id
             (past, future) = ([], [])
+            restore(view, from: old)
             treeWasEdited()
-            select(selectedPath.flatMap { self.tree?.node(atPath: $0) })
         }
+    }
+
+    /// What should still be there after another scan, if the items are.
+    private typealias ViewState = (displayed: NodeID, selected: [NodeID], collected: [NodeID])
+
+    private var viewState: ViewState { (displayed, selectedItems, collected.items) }
+
+    private func restore(_ view: ViewState, from old: FileTree) {
+        guard let tree else { return }
+        // If the displayed folder is gone, the one around it is the next best.
+        let folders = tree.counterparts(of: old.ancestors(of: view.displayed) + [view.displayed], from: old)
+        displayed = folders.compactMap(\.self).last ?? .root
+        collected = ItemGroup(tree.counterparts(of: view.collected, from: old).compactMap(\.self), in: tree)
+        select(tree.counterparts(of: view.selected, from: old).compactMap(\.self))
+        updateStatistics()
     }
 
     func rescanFolder(atPath path: [UInt8]) {
@@ -213,6 +239,7 @@ final class Browser {
     ) {
         guard let target else { return }
         let path = folder ?? target.url.filePath
+        let movesBefore = finishedMoves
         progress = ScanProgress()
         isScanning = true
         scanTask = Task {
@@ -247,6 +274,8 @@ final class Browser {
                 isScanning = false
                 self.target?.volume = volume
                 completion(result)
+                // Nobody knows whether the scan got there before or after that.
+                if finishedMoves != movesBefore { rescan(folder.flatMap { tree?.node(atPath: $0) } ?? .root) }
             } catch {
                 guard !Task.isCancelled else { return }
                 isScanning = false
@@ -299,7 +328,7 @@ final class Browser {
         reclaimableSpace = ReclaimableSpace()
         displayed = .root
         (past, future) = ([], [])
-        selection = nil
+        (selectedItems, selectedGroup, collected) = ([], nil, ItemGroup())
         hover.item = nil
         trashCandidate = nil
         (usage, largestFiles, matches) = ([], [], nil)
@@ -309,6 +338,9 @@ final class Browser {
 
     private func treeWasEdited() {
         if let volume = target?.volume { tree?.setSpace(of: volume) }
+        // Sizes may have changed, and some items may be gone.
+        updateSelectedGroup()
+        if let tree { collected = ItemGroup(collected.items, in: tree) }
         treeChanged()
     }
 
@@ -318,22 +350,24 @@ final class Browser {
         updateSearch()
     }
 
-    /// Takes an item out of the tree after it was moved to the Trash. Returns what `returnToTree` needs to undo that.
-    func removeFromTree(path: [UInt8]) -> NodeID? {
-        guard let id = tree?.node(atPath: path), tree?.remove(id) == true, let tree else { return nil }
-        if tree.isInside(displayed, id) { displayed = tree.parent(of: id) ?? .root }
-        past.removeAll { tree.isInside($0, id) }
-        future.removeAll { tree.isInside($0, id) }
-        if let selection, tree.isInside(selection, id) { self.selection = nil }
+    /// Takes items out of the tree after they were moved to the Trash.
+    func removeFromTree(_ items: [NodeID]) {
+        guard let removed = tree?.remove(items), !removed.isEmpty, let tree else { return }
+        let gone = Set(removed)
+        func isGone(_ id: NodeID) -> Bool { gone.contains(id) || tree.ancestors(of: id).contains(where: gone.contains) }
+        let path = tree.ancestors(of: displayed) + [displayed]
+        if let first = path.firstIndex(where: gone.contains) { displayed = path[max(first - 1, 0)] }
+        past.removeAll(where: isGone)
+        future.removeAll(where: isGone)
+        selectedItems.removeAll(where: isGone)
         hover.item = nil
         treeWasEdited()
-        return id
     }
 
-    func returnToTree(_ id: NodeID) {
-        tree?.restore(id)
+    func returnToTree(_ items: [NodeID]) {
+        tree?.restore(items)
         treeWasEdited()
-        select(id)
+        select(items)
     }
 
     // MARK: Navigation
@@ -386,21 +420,66 @@ final class Browser {
         if let zoomInTarget { display(zoomInTarget) }
     }
 
-    /// Selects an item. If it's somewhere else, the map zooms out just far enough to show it.
-    func select(_ id: NodeID?) {
+    // MARK: Selecting
+
+    /// Selects one item, or nothing.
+    func select(_ id: NodeID?) { select(id.map { [$0] } ?? []) }
+
+    /// Selects some items. If the last one is somewhere else, the map zooms out just far enough to show it.
+    func select(_ ids: [NodeID]) {
         guard !isPreview, let tree else { return }
-        if selection != id { selection = id }
-        guard let id else { return }
+        if selectedItems != ids {
+            selectedItems = ids
+            updateSelectedGroup()
+        }
+        guard let id = ids.last else { return }
         // An open Quick Look panel follows the selection, like in Finder.
         if previewURL != nil, !tree[id].flags.contains(.synthetic) { previewURL = tree.url(of: id) }
-        if !tree.isInside(id, displayed), let common = tree.ancestors(of: displayed).last(where: { tree.isInside(id, $0) }) {
-            display(common)
-        }
+        guard !tree.isInside(id, displayed) else { return }
+        if let common = tree.ancestors(of: displayed).last(where: { tree.isInside(id, $0) }) { display(common) }
+    }
+
+    /// Selects what a list says. Those that were selected before keep their order.
+    func select(_ ids: Set<NodeID>, inOrderOf list: [NodeID]) {
+        let before = Set(selectedItems)
+        select(selectedItems.filter(ids.contains) + list.filter { ids.contains($0) && !before.contains($0) })
+    }
+
+    /// Adds an item to those that are selected, or takes it out if it's one of them.
+    func toggleSelection(of id: NodeID) {
+        let others = selectedItems.filter { $0 != id }
+        select(others.count < selectedItems.count ? others : others + [id])
     }
 
     func selectParent() {
         if let tree, let selection, let parent = tree.parent(of: selection) { select(parent) }
     }
+
+    private func updateSelectedGroup() {
+        let group = selectedItems.count > 1 ? tree.map { ItemGroup(selectedItems, in: $0) } : nil
+        if selectedGroup != group { selectedGroup = group }
+    }
+
+    // MARK: Collecting
+
+    /// Whether an item has been put aside, alone or with a folder around it.
+    func isCollected(_ id: NodeID) -> Bool {
+        guard let tree, !collected.isEmpty else { return false }
+        return collected.contains(id) || tree.ancestors(of: id).contains(where: collected.contains)
+    }
+
+    func collect(_ ids: [NodeID]) {
+        if let tree { collected = ItemGroup(collected.items + ids, in: tree) }
+        // That's where they go. Otherwise it would look as if nothing had happened.
+        UserDefaults.standard.set(true, forKey: "showsInspector")
+    }
+
+    func removeFromCollected(_ ids: [NodeID]) {
+        let ids = Set(ids)
+        if let tree { collected = ItemGroup(collected.items.filter { !ids.contains($0) }, in: tree) }
+    }
+
+    func emptyCollected() { collected = ItemGroup() }
 
     // MARK: Summaries
 

@@ -35,8 +35,14 @@ struct InspectorView: View {
                 switch tab {
                 case .kinds: KindsView(browser: browser)
                 case .largest: LargestFilesView(browser: browser, tree: tree)
-                case .info: InfoView(browser: browser, tree: tree, id: browser.selection ?? browser.displayed)
+                case .info:
+                    if let group = browser.selectedGroup {
+                        GroupInfoView(browser: browser, tree: tree, group: group)
+                    } else {
+                        InfoView(browser: browser, tree: tree, id: browser.selection ?? browser.displayed)
+                    }
                 }
+                if !browser.collected.isEmpty { CollectedView(browser: browser, tree: tree) }
             } else {
                 Text("Available when the scan is done.")
                     .foregroundStyle(.secondary)

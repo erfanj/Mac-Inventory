@@ -1,7 +1,7 @@
 import InventoryCore
 import SwiftUI
 
-/// Asks before an item is moved to the Trash.
+/// Asks before something is moved to the Trash.
 struct TrashDialog: ViewModifier {
     let browser: Browser
 
@@ -14,8 +14,12 @@ struct TrashDialog: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog(question, isPresented: isAsking, presenting: browser.trashCandidate) { candidate in
-                Button("Move to Trash", role: .destructive) { browser.moveToTrash(candidate.item) }
+            .confirmationDialog(
+                browser.trashCandidate?.question ?? "", isPresented: isAsking, presenting: browser.trashCandidate
+            ) { candidate in
+                Button("Move to Trash", role: .destructive) {
+                    browser.moveToTrash(candidate.items, scanRevision: candidate.scanRevision)
+                }
             } message: { candidate in
                 Text(candidate.explanation)
             }
@@ -29,27 +33,57 @@ struct TrashDialog: ViewModifier {
     private var neverAsks: Binding<Bool> {
         Binding { !confirmsTrash } set: { confirmsTrash = !$0 }
     }
-
-    private var question: String {
-        browser.trashCandidate.map { "Move “\($0.name)” to the Trash?" } ?? ""
-    }
 }
 
 extension TrashCandidate {
+    private var isSingle: Bool { items.count == 1 }
+
+    fileprivate var question: String {
+        "Move \(isSingle ? "“\(names[0])”" : items.count.asItemCount) to the Trash?"
+    }
+
     /// What the person should know before they decide.
     fileprivate var explanation: String {
-        let contents = fileCount.map { "It contains \($0.asFileCount) and" } ?? "It"
-        if size == 0 { return "\(contents) takes up no space of its own, so this won’t free any." }
-        let shared = "shared with copies, snapshots or other names of the same \(fileCount == nil ? "file" : "files")"
-        let effect =
-            switch reclaimable {
-            case nil: "Up to that much becomes free when you empty the Trash."
-            case let bytes? where bytes.isNearlyAll(of: size): "That space becomes free when you empty the Trash."
-            case let bytes? where (size - bytes).isNearlyAll(of: size):
-                "Little or none of it becomes free when you empty the Trash, because it’s \(shared)."
-            case let bytes?:
-                "At least \(bytes.asFileSize) of it becomes free when you empty the Trash. The rest is \(shared)."
-            }
-        return "\(contents) uses \(size.asFileSize). \(effect)"
+        // For one item, the question has its name already.
+        let subject = isSingle ? "It" : Self.list(names, of: items.count)
+        let (contain, use) = isSingle ? ("contains", "uses") : ("contain", "use")
+        let contents = fileCount.map { "\(subject) \(contain) \($0.asFileCount) and" } ?? subject
+        var sentences: [String]
+        if size == 0 {
+            sentences = [
+                isSingle
+                    ? "\(contents) takes up no space of its own, so this won’t free any."
+                    : "\(contents) take up no space of their own, so this won’t free any."
+            ]
+        } else {
+            sentences = ["\(contents) \(use) \(size.asFileSize).", effect]
+        }
+        if changedItems > 0 {
+            sentences.append(
+                changedItems == 1
+                    ? "One more has changed since the scan. It stays where it is."
+                    : "\(changedItems.formatted()) more have changed since the scan. They stay where they are.")
+        }
+        return sentences.joined(separator: " ")
+    }
+
+    private var effect: String {
+        let isOneFile = isSingle && fileCount == nil
+        let shared = "shared with copies, snapshots or other names of the same \(isOneFile ? "file" : "files")"
+        return switch reclaimable {
+        case nil: "Up to that much becomes free when you empty the Trash."
+        case let bytes? where bytes.isNearlyAll(of: size): "That space becomes free when you empty the Trash."
+        case let bytes? where (size - bytes).isNearlyAll(of: size):
+            "Little or none of it becomes free when you empty the Trash, because it’s \(shared)."
+        case let bytes?: "At least \(bytes.asFileSize) of it becomes free when you empty the Trash. The rest is \(shared)."
+        }
+    }
+
+    /// For example: “Movie.mov”, “Music” and 10 more
+    private static func list(_ names: [String], of count: Int) -> String {
+        let shown = names.prefix(count <= 3 ? count : 2).map { "“\($0)”" }
+        let rest = count - shown.count
+        let last = rest > 0 ? "\(rest.formatted()) more" : shown.last ?? ""
+        return "\(shown.dropLast(rest > 0 ? 0 : 1).joined(separator: ", ")) and \(last)"
     }
 }

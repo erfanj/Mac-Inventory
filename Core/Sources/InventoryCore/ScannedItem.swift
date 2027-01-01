@@ -21,6 +21,8 @@ public struct ScannedItem: Sendable {
         case unknown(errorNumber: Int32)
     }
 
+    /// The identifier in the tree of that scan.
+    public let id: NodeID
     /// The absolute path, as the bytes the file system uses.
     public let path: [UInt8]
     /// If the name isn't valid Unicode, this can lead to another item, or nowhere. `status` notices that.
@@ -30,6 +32,7 @@ public struct ScannedItem: Sendable {
     private let volume: ScannedVolume
 
     init(_ id: NodeID, in tree: FileTree) {
+        self.id = id
         path = tree.pathBytes(of: id)
         url = tree.url(of: id)
         node = tree[id]
@@ -41,7 +44,16 @@ public struct ScannedItem: Sendable {
     public func status() -> Status { status(at: url) }
 
     /// Looks whether the item is somewhere else on the same disk now, for example in its Trash.
-    public func status(at url: URL) -> Status {
+    public func status(at url: URL) -> Status { status(at: url, isOnSameVolume: isOnSameVolume) }
+
+    /// The status of several items of the same scan.
+    public static func statuses(of items: [ScannedItem]) -> [Status] {
+        // There can be thousands, and it's the same disk for all of them.
+        guard let isOnSameVolume = items.first?.isOnSameVolume else { return [] }
+        return items.map { $0.status(at: $0.url, isOnSameVolume: isOnSameVolume) }
+    }
+
+    private func status(at url: URL, isOnSameVolume: Bool) -> Status {
         var info = stat()
         let error = url.withUnsafeFileSystemRepresentation { path in
             guard let path else { return ENOENT }
@@ -83,9 +95,10 @@ public struct ScannedItem: Sendable {
 extension FileTree {
     public func scannedItem(_ id: NodeID) -> ScannedItem { ScannedItem(id, in: self) }
 
-    /// The innermost folder around an item that's still the one that was scanned. Scanning it again shows what happened
-    /// to the item.
-    public func unchangedFolder(around id: NodeID) -> NodeID {
-        ancestors(of: id).last { scannedItem($0).status() == .same } ?? .root
+    /// The innermost folder around some items that's still the one that was scanned. Scanning it again shows what
+    /// happened to them.
+    public func unchangedFolder(around ids: [NodeID]) -> NodeID {
+        let folder = commonFolder(of: ids)
+        return (ancestors(of: folder) + [folder]).last { scannedItem($0).status() == .same } ?? .root
     }
 }

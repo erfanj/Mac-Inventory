@@ -58,21 +58,7 @@ struct InfoView: View {
                         .font(.callout)
                         .textSelection(.enabled)
                 }
-                Section {
-                    ForEach([ItemAction.quickLook, .showInFinder, .copyPath, .moveToTrash]) { action in
-                        Button {
-                            browser.perform(action, on: id)
-                        } label: {
-                            Label(action.title, systemImage: action.symbol)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(.rect)
-                        }
-                        .disabled(!browser.isAvailable(action, for: id))
-                    }
-                }
-                // A borderless button in a form has a grey title, as if it couldn't be used.
-                .buttonStyle(.plain)
-                .labelStyle(AlignedLabelStyle())
+                ActionSection(browser: browser, items: [id])
             }
 
             if id == .root, let duration = browser.scanDuration {
@@ -85,17 +71,10 @@ struct InfoView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .task(id: Subject(id: id, revision: browser.revision, isWanted: wanted == id)) {
+        .task(id: Measurement.Subject(items: [id], revision: browser.revision, isWanted: wanted == id)) {
             let items = node.flags.contains(.synthetic) ? [] : [id]
             await measurement.measure(items, in: tree, with: browser.reclaimableSpace, isWanted: wanted == id)
         }
-    }
-
-    /// What to measure again when it changes.
-    private struct Subject: Hashable {
-        let id: NodeID
-        let revision: Int
-        let isWanted: Bool
     }
 
     private var isWanted: Binding<Bool> {
@@ -120,5 +99,90 @@ struct InfoView: View {
         }
         if node.flags.contains(.systemProtected) { return "macOS protects this item. It can’t be deleted." }
         return nil
+    }
+}
+
+/// Details about several items.
+struct GroupInfoView: View {
+    let browser: Browser
+    let tree: FileTree
+    let group: ItemGroup
+
+    @State private var measurement = Measurement()
+    /// The items that should be measured although they have a lot of files.
+    @State private var wanted: ItemGroup?
+
+    var body: some View {
+        let count = browser.selectedItems.count
+        Form {
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: "square.stack.3d.up")
+                        .font(.system(size: 32))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 48, height: 48)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(count.asItemCount)
+                            .font(.headline)
+                        Text("in \(group.folder == .root ? browser.target?.name ?? "" : tree.name(of: group.folder))")
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("selectedItems")
+                if group.count < count {
+                    Label("Some are inside others. They only count once.", systemImage: "info.circle")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Section {
+                LabeledContent("Size on disk", value: group.allocated.asFileSize)
+                LabeledContent("Size of contents", value: group.logical.asFileSize)
+                ReclaimableRow(measurement: measurement, size: group.allocated, isWanted: isWanted)
+                LabeledContent("Files", value: group.fileCount.formatted())
+            }
+
+            ActionSection(browser: browser, items: browser.selectedItems)
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .task(id: Measurement.Subject(items: group.items, revision: browser.revision, isWanted: wanted == group)) {
+            await measurement.measure(
+                group.items, in: tree, with: browser.reclaimableSpace, isWanted: wanted == group)
+        }
+    }
+
+    private var isWanted: Binding<Bool> {
+        Binding { wanted == group } set: { wanted = $0 ? group : nil }
+    }
+}
+
+/// What can be done with some items, as a list of buttons.
+private struct ActionSection: View {
+    let browser: Browser
+    let items: [NodeID]
+
+    var body: some View {
+        let collect = browser.isAvailable(.uncollect, for: items) ? ItemAction.uncollect : .collect
+        Section {
+            ForEach([ItemAction.quickLook, .showInFinder, .copyPath, collect, .moveToTrash]) { action in
+                Button {
+                    browser.perform(action, on: items)
+                } label: {
+                    Label(action.title, systemImage: action.symbol)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .disabled(!browser.isAvailable(action, for: items))
+            }
+        }
+        // A borderless button in a form has a grey title, as if it couldn't be used.
+        .buttonStyle(.plain)
+        .labelStyle(AlignedLabelStyle())
     }
 }

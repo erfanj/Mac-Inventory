@@ -181,21 +181,24 @@ import Testing
 
         var tree = try scan()
         #expect(counted(in: tree).count > 10)
-        var removed: [(id: NodeID, path: String, trashed: String)] = []
+        /// Things that were moved to the Trash together, and can only be put back together.
+        var removed: [[(id: NodeID, path: String, trashed: String)]] = []
         var moves = 0
         for step in 0..<60 {
             switch Int.random(in: 0..<10, using: &generator) {
             case 0..<4:
-                guard let id = tree.allIDs.dropFirst().randomElement(using: &generator) else { break }
-                let (path, trashed) = (tree.path(of: id), trash.absolute("\(step)"))
-                try #require(rename(path, trashed) == 0)
-                tree.removeExistingItem(id)
-                removed.append((id, path, trashed))
-                moves += 1
+                let chosen = tree.allIDs.dropFirst().shuffled(using: &generator).prefix(Int.random(in: 1...3, using: &generator))
+                let items = ItemGroup(Array(chosen), in: tree).items.enumerated().map { number, id in
+                    (id: id, path: tree.path(of: id), trashed: trash.absolute("\(step) \(number)"))
+                }
+                for item in items { try #require(rename(item.path, item.trashed) == 0) }
+                #expect(tree.remove(items.map(\.id)) == items.map(\.id))
+                removed.append(items)
+                moves += items.count
             case 4..<8:
                 guard let last = removed.popLast() else { break }
-                try #require(rename(last.trashed, last.path) == 0)
-                tree.restore(last.id)
+                for item in last { try #require(rename(item.trashed, item.path) == 0) }
+                tree.restore(last.map(\.id))
             default:
                 // Something changes in a folder, and only that one is scanned again.
                 let folders = tree.allIDs.dropFirst().filter { tree[$0].isDirectory }

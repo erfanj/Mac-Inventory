@@ -1,23 +1,34 @@
 extension FileTree {
-    /// Takes an item out of the tree and subtracts its size from every folder around it. Returns whether that's possible.
+    /// Takes items out of the tree and subtracts their size from every folder around them. Returns those for which that
+    /// was possible. None of them may be inside another.
     ///
     /// Files that also have a name somewhere else stay on the disk, and count there from now on.
-    public mutating func remove(_ id: NodeID) -> Bool {
-        let node = nodes[id.index]
-        guard id != .root, node.flags.isDisjoint(with: [.removed, .synthetic]) else { return false }
-        adjustAncestors(of: id, allocated: -node.allocated, logical: -node.logical, files: -Int64(node.fileCount))
-        nodes[id.index].flags.insert(.removed)
-        recount(linkedFiles(in: id).filter { $0.value.size != nil })
-        return true
+    public mutating func remove(_ ids: [NodeID]) -> [NodeID] {
+        var removed: [NodeID] = []
+        var linked: [UInt64: LinkedFile] = [:]
+        for id in ids {
+            let node = nodes[id.index]
+            guard id != .root, node.flags.isDisjoint(with: [.removed, .synthetic]) else { continue }
+            adjustAncestors(of: id, allocated: -node.allocated, logical: -node.logical, files: -Int64(node.fileCount))
+            nodes[id.index].flags.insert(.removed)
+            linked.merge(linkedFiles(in: id).filter { $0.value.size != nil }) { first, _ in first }
+            removed.append(id)
+        }
+        recount(linked)
+        return removed
     }
 
-    /// Puts a removed item back.
-    public mutating func restore(_ id: NodeID) {
-        let node = nodes[id.index]
-        guard node.flags.contains(.removed) else { return }
-        nodes[id.index].flags.remove(.removed)
-        adjustAncestors(of: id, allocated: node.allocated, logical: node.logical, files: Int64(node.fileCount))
-        recount(linkedFiles(in: id))
+    /// Puts removed items back.
+    public mutating func restore(_ ids: [NodeID]) {
+        var linked: [UInt64: LinkedFile] = [:]
+        for id in ids {
+            let node = nodes[id.index]
+            guard node.flags.contains(.removed) else { continue }
+            nodes[id.index].flags.remove(.removed)
+            adjustAncestors(of: id, allocated: node.allocated, logical: node.logical, files: Int64(node.fileCount))
+            linked.merge(linkedFiles(in: id)) { first, second in first.size == nil ? second : first }
+        }
+        recount(linked)
     }
 
     /// Replaces the contents of a folder with those from a newer scan of the same folder.

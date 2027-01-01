@@ -15,7 +15,7 @@ final class TreemapNSView: NSView {
         var revision: Int
         var isPreview: Bool
         var root: NodeID
-        var selection: NodeID?
+        var selection: [NodeID]
         var options: ViewOptions
         var highlight: Highlight?
         var matches: SearchMatches?
@@ -41,8 +41,8 @@ final class TreemapNSView: NSView {
     /// Holds everything that's drawn on top of the tiles. In here, y goes down.
     private let board = CALayer()
     private let labels = TreemapLabels()
-    private let selectionMarker = TreemapMarker(style: .selection)
-    private let hoverMarker = TreemapMarker(style: .hover)
+    private let selectionMarker = SelectionMarker()
+    private let hoverMarker = HoverMarker()
 
     private var content: Content?
     private var picture: TreemapRenderer.Picture?
@@ -109,7 +109,7 @@ final class TreemapNSView: NSView {
             update(over: 0.2)
         } else if content.selection != previous.selection {
             withoutImplicitAnimations {
-                chooseSelectedTile()
+                chooseSelectedTiles()
                 placeOverlay()
             }
         }
@@ -199,7 +199,7 @@ final class TreemapNSView: NSView {
             labels.update(
                 from: old.layout, to: new.layout, transition: transition, emphasis: new.emphasis, content: content,
                 isDark: isDark, scale: scale)
-            chooseSelectedTile()
+            chooseSelectedTiles()
             hoverMarker.hide()
             placeOverlay()
         }
@@ -301,14 +301,19 @@ final class TreemapNSView: NSView {
         return (CGRect(rect, scale: scale), CGFloat(cells[position].cornerRadius) / scale)
     }
 
-    private func chooseSelectedTile() {
-        guard
-            let content, let selection = content.selection, selection != content.root, let transition,
-            let cell = picture?.layout.cell(showing: selection, in: content.tree), cell > 0,
-            let (rect, radius) = frame(ofCell: cell)
-        else { return selectionMarker.hide() }
-        let start = transition.tiles[transition.staying.lowerBound + cell].from
-        selectionMarker.show(from: animation == nil ? rect : CGRect(start, scale: scale), to: rect, radius: radius)
+    private func chooseSelectedTiles() {
+        guard let content, let transition, let layout = picture?.layout else { return selectionMarker.show([]) }
+        let cells = layout.cells(showing: content.selection, in: content.tree)
+        // Without a limit, selecting everything in a huge folder would slow down every frame.
+        let largest = cells.count <= 2000 ? cells : Array(
+            cells.sorted { layout.cells[$0].rect.area > layout.cells[$1].rect.area }.prefix(2000))
+        selectionMarker.show(
+            largest.compactMap { cell in
+                guard cell > 0, let (rect, radius) = frame(ofCell: cell) else { return nil }
+                let start = transition.tiles[transition.staying.lowerBound + cell].from
+                return SelectionMarker.Tile(
+                    from: animation == nil ? rect : CGRect(start, scale: scale), to: rect, radius: radius)
+            })
     }
 
     /// The identifiers on screen are only valid for the tree they came from.
@@ -342,8 +347,7 @@ final class TreemapNSView: NSView {
                 let bytes = content.tree[cell.node].size(content.options.metric)
                 browser.hover.item = .init(node: cell.node, smallItems: nil, bytes: bytes)
             }
-            hoverMarker.show(from: rect, to: rect, radius: radius)
-            hoverMarker.place(at: 1)
+            hoverMarker.show(rect, radius: radius)
         }
     }
 
@@ -361,17 +365,19 @@ final class TreemapNSView: NSView {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         guard let cell = cell(at: event), let node = picture?.layout.cells[cell].node else { return }
-        switch event.clickCount {
-        case 1: browser.select(cell == 0 ? nil : node)
-        case 2: zoomIn(at: cell)
-        default: break
+        if !event.modifierFlags.isForOneItem {
+            if cell > 0 { browser.toggleSelection(of: node) }
+        } else if event.clickCount == 1 {
+            browser.select(cell == 0 ? nil : node)
+        } else if event.clickCount == 2 {
+            zoomIn(at: cell)
         }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let cell = cell(at: event), cell > 0, let node = picture?.layout.cells[cell].node else { return nil }
-        browser.select(node)
-        return NSHostingMenu(rootView: ItemMenu(browser: browser, id: node))
+        if !browser.selectedItems.contains(node) { browser.select(node) }
+        return NSHostingMenu(rootView: ItemMenu(browser: browser, items: browser.selectedItems))
     }
 
     override func magnify(with event: NSEvent) {
@@ -408,7 +414,7 @@ final class TreemapNSView: NSView {
 
     override func keyDown(with event: NSEvent) {
         if event.charactersIgnoringModifiers == " " {
-            if let selection = browser.selection { browser.perform(.quickLook, on: selection) }
+            browser.perform(.quickLook, on: browser.selectedItems)
         } else {
             interpretKeyEvents([event])
         }
@@ -428,6 +434,10 @@ final class TreemapNSView: NSView {
     override func moveRight(_ sender: Any?) { moveSelection(dx: 1, dy: 0) }
     override func moveUp(_ sender: Any?) { moveSelection(dx: 0, dy: -1) }
     override func moveDown(_ sender: Any?) { moveSelection(dx: 0, dy: 1) }
+    override func moveLeftAndModifySelection(_ sender: Any?) { moveSelection(dx: -1, dy: 0, isExtending: true) }
+    override func moveRightAndModifySelection(_ sender: Any?) { moveSelection(dx: 1, dy: 0, isExtending: true) }
+    override func moveUpAndModifySelection(_ sender: Any?) { moveSelection(dx: 0, dy: -1, isExtending: true) }
+    override func moveDownAndModifySelection(_ sender: Any?) { moveSelection(dx: 0, dy: 1, isExtending: true) }
     override func insertNewline(_ sender: Any?) { browser.zoomIn() }
     override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
     override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
@@ -444,10 +454,10 @@ final class TreemapNSView: NSView {
         }
     }
 
-    /// Selects the tile next to the selected one.
-    private func moveSelection(dx: Float, dy: Float) {
+    /// Selects the tile next to the one that was selected last, alone or together with the others.
+    private func moveSelection(dx: Float, dy: Float, isExtending: Bool = false) {
         guard isUpToDate, let content, let layout = picture?.layout else { return }
-        let current = content.selection.flatMap { layout.cell(showing: $0, in: content.tree) } ?? 0
+        let current = browser.selection.flatMap { layout.cell(showing: $0, in: content.tree) } ?? 0
         guard current > 0 else {
             if let first = layout.cells.first(where: { $0.role == .item }) { browser.select(first.node) }
             return
@@ -457,7 +467,11 @@ final class TreemapNSView: NSView {
         var x = dx == 0 ? (rect.minX + rect.maxX) / 2 : dx < 0 ? rect.minX - 1 : rect.maxX + 1
         var y = dy == 0 ? (rect.minY + rect.maxY) / 2 : dy < 0 ? rect.minY - 1 : rect.maxY + 1
         while let next = layout.cell(atX: x, y: y) {
-            if layout.cells[next].role == .item { return browser.select(layout.cells[next].node) }
+            if layout.cells[next].role == .item {
+                let node = layout.cells[next].node
+                let others = isExtending ? browser.selectedItems.filter { $0 != node } : []
+                return browser.select(others + [node])
+            }
             x += dx * 2
             y += dy * 2
         }

@@ -15,6 +15,14 @@ final class Measurement {
         case bytes(Int64)
     }
 
+    /// What to measure. When this changes, it's time to measure again.
+    struct Subject: Equatable {
+        let items: [NodeID]
+        /// Of the tree.
+        let revision: Int
+        let isWanted: Bool
+    }
+
     private(set) var result = Result.unknown
     @ObservationIgnored private var items: [NodeID] = []
     @ObservationIgnored private weak var space: ReclaimableSpace?

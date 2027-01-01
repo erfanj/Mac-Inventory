@@ -117,15 +117,15 @@ import Glibc
         try folder.makeFile("a/b/c/file.txt", bytes: 10)
         let tree = try scan()
         let file = try tree.id("a/b/c/file.txt")
-        #expect(tree.unchangedFolder(around: file) == (try tree.id("a/b/c")))
+        #expect(tree.unchangedFolder(around: [file]) == (try tree.id("a/b/c")))
         try #require(rename(folder.absolute("a/b"), folder.absolute("a/moved")) == 0)
-        #expect(tree.unchangedFolder(around: file) == (try tree.id("a")))
+        #expect(tree.unchangedFolder(around: [file]) == (try tree.id("a")))
         try folder.makeFile("a/b/c/file.txt", bytes: 10)
-        #expect(tree.unchangedFolder(around: file) == (try tree.id("a")))
+        #expect(tree.unchangedFolder(around: [file]) == (try tree.id("a")))
         try #require(rename(folder.absolute("a"), folder.absolute("moved")) == 0)
-        #expect(tree.unchangedFolder(around: file) == .root)
+        #expect(tree.unchangedFolder(around: [file]) == .root)
         try FileManager.default.removeItem(atPath: folder.path)
-        #expect(tree.unchangedFolder(around: file) == .root)
+        #expect(tree.unchangedFolder(around: [file]) == .root)
     }
 
     /// The folder itself was replaced, and then scanned again. Now it's the same as in the last scan.

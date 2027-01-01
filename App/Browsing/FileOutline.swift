@@ -13,7 +13,7 @@ struct FileOutline: View {
                 browser: browser,
                 content: Content(
                     tree: tree, revision: browser.revision, scanRevision: browser.scanRevision,
-                    isPreview: browser.isPreview, displayed: browser.displayed, selection: browser.selection,
+                    isPreview: browser.isPreview, displayed: browser.displayed, selection: browser.selectedItems,
                     options: browser.options),
                 isHidden: browser.isSearching)
         } else {
@@ -27,7 +27,7 @@ struct FileOutline: View {
         var scanRevision: Int
         var isPreview: Bool
         var displayed: NodeID
-        var selection: NodeID?
+        var selection: [NodeID]
         var options: ViewOptions
 
         func sortedChildren(of folder: NodeID) -> [NodeID] {
@@ -86,6 +86,8 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
     private var content: FileOutline.Content?
     private var root = Item(.root)
     private var items: [NodeID: Item] = [:]
+    /// What's inside a closed package isn't listed. If it's selected, the row of the package is, and stands for it.
+    private var standIns: [NodeID: [NodeID]] = [:]
     private var isUpdating = false
 
     init(browser: Browser) {
@@ -95,6 +97,7 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         column.resizingMask = .autoresizingMask
         outline.addTableColumn(column)
         outline.outlineTableColumn = column
+        outline.allowsMultipleSelection = true
         outline.headerView = nil
         outline.style = .sourceList
         outline.backgroundColor = .clear
@@ -103,14 +106,11 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         outline.dataSource = self
         outline.delegate = self
         outline.target = self
+        outline.action = #selector(selectClickedItem)
         outline.doubleAction = #selector(openClickedItem)
         outline.setAccessibilityIdentifier("files")
-        outline.menuForRow = { [unowned self] row in
-            item(atRow: row).map { NSHostingMenu(rootView: ItemMenu(browser: browser, id: $0.id)) }
-        }
-        outline.pressSpace = { [unowned self] in
-            if let selection = item(atRow: outline.selectedRow) { browser.perform(.quickLook, on: selection.id) }
-        }
+        outline.menuForRow = { [unowned self] row in menu(forRow: row) }
+        outline.pressSpace = { [unowned self] in browser.perform(.quickLook, on: browser.selectedItems) }
     }
 
     private func item(atRow row: Int) -> Item? { row < 0 ? nil : outline.item(atRow: row) as? Item }
@@ -169,14 +169,24 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         }
     }
 
-    private func reveal(_ id: NodeID?) {
-        guard let id, id != .root, let tree = content?.tree else { return outline.deselectAll(nil) }
-        if let parent = tree.parent(of: id) { open(parent) }
-        // What's inside a closed package isn't listed. The package is, so select that instead.
-        let rows = (tree.ancestors(of: id) + [id]).dropFirst().compactMap(item(for:)).map { outline.row(forItem: $0) }
-        guard let row = rows.last(where: { $0 >= 0 }) else { return outline.deselectAll(nil) }
-        if outline.selectedRow != row { outline.selectRowIndexes([row], byExtendingSelection: false) }
-        outline.scrollRowToVisible(row)
+    /// Selects the rows of some items, and makes sure that the last one can be seen.
+    private func reveal(_ ids: [NodeID]) {
+        guard let tree = content?.tree else { return }
+        standIns = [:]
+        var listed: [Item] = []
+        for id in ids where id != .root {
+            if let parent = tree.parent(of: id) { open(parent) }
+            let path = (tree.ancestors(of: id) + [id]).dropFirst().compactMap(item(for:))
+            guard let item = path.last(where: { outline.row(forItem: $0) >= 0 }) else { continue }
+            listed.append(item)
+            if item.id != id { standIns[item.id, default: []].append(id) }
+        }
+        // Rows move while folders are being opened, so this has to wait until all of them are.
+        let rows = listed.map { outline.row(forItem: $0) }
+        if outline.selectedRowIndexes != IndexSet(rows) {
+            outline.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+        }
+        if let last = rows.last { outline.scrollRowToVisible(last) }
     }
 
     // MARK: Items
@@ -237,13 +247,41 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !isUpdating, content?.scanRevision == browser.scanRevision else { return }
-        browser.select(item(atRow: outline.selectedRow)?.id)
+        let before = Set(browser.selectedItems)
+        let ids = outline.selectedRowIndexes.compactMap { item(atRow: $0)?.id }.flatMap { id in
+            let inside = standIns[id, default: []].filter(before.contains)
+            return inside.isEmpty ? [id] : inside
+        }
+        browser.select(Set(ids), inOrderOf: ids)
+        // The right rows are selected already.
+        content?.selection = browser.selectedItems
+    }
+
+    /// A click on a row that stands for something inside means the row itself. For the outline view, nothing changes then.
+    @objc private func selectClickedItem() {
+        guard let id = item(atRow: outline.clickedRow)?.id, standIns[id] != nil else { return }
+        if NSEvent.modifierFlags.isForOneItem { browser.select(id) }
     }
 
     @objc private func openClickedItem() {
         guard let id = item(atRow: outline.clickedRow)?.id else { return }
-        browser.perform(browser.isAvailable(.zoomIn, for: id) ? .zoomIn : .quickLook, on: id)
+        browser.perform(browser.isAvailable(.zoomIn, for: [id]) ? .zoomIn : .quickLook, on: [id])
     }
+
+    /// The menu is for all selected items if the row is one of them, and only for the row otherwise.
+    private func menu(forRow row: Int) -> NSMenu? {
+        guard let id = item(atRow: row)?.id else { return nil }
+        if !browser.selectedItems.contains(id) {
+            browser.select(id)
+            outline.selectRowIndexes([row], byExtendingSelection: false)
+        }
+        return NSHostingMenu(rootView: ItemMenu(browser: browser, items: browser.selectedItems))
+    }
+}
+
+extension NSEvent.ModifierFlags {
+    /// Whether a click selects only what was clicked, and not one more.
+    var isForOneItem: Bool { isDisjoint(with: [.command, .shift]) }
 }
 
 private final class OutlineView: NSOutlineView {
@@ -252,9 +290,7 @@ private final class OutlineView: NSOutlineView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let row = row(at: convert(event.locationInWindow, from: nil))
-        guard row >= 0 else { return nil }
-        selectRowIndexes([row], byExtendingSelection: false)
-        return menuForRow?(row)
+        return row < 0 ? nil : menuForRow?(row)
     }
 
     override func keyDown(with event: NSEvent) {

@@ -74,7 +74,13 @@ struct AppCommands: Commands {
             item(.copyPath, "c", [.command, .option])
             item(.rescan, "r", [.command, .option])
             Divider()
+            item(isAvailable(.uncollect) ? .uncollect : .collect, "d")
             item(.moveToTrash, .delete)
+            Divider()
+            Button("Move Collected to Trash…") {
+                if let browser { browser.perform(.moveToTrash, on: browser.collected.items) }
+            }
+            .disabled(browser.map { !$0.isAvailable(.moveToTrash, for: $0.collected.items) } ?? true)
         }
     }
 
@@ -85,8 +91,8 @@ struct AppCommands: Commands {
             // While someone types, Command-Delete is about the text and not about files.
             if action == .moveToTrash, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
                 editor.deleteToBeginningOfLine(nil)
-            } else if let browser, let id = browser.selection {
-                browser.perform(action, on: id)
+            } else if let browser {
+                browser.perform(action, on: browser.selectedItems)
             }
         }
         .keyboardShortcut(key, modifiers: modifiers)
@@ -94,8 +100,7 @@ struct AppCommands: Commands {
     }
 
     private func isAvailable(_ action: ItemAction) -> Bool {
-        guard let browser, let id = browser.selection else { return false }
-        return browser.isAvailable(action, for: id)
+        browser.map { $0.isAvailable(action, for: $0.selectedItems) } ?? false
     }
 }
 

@@ -25,7 +25,7 @@ struct MainWindow: View {
             .onChange(of: undoManager, initial: true) { browser.undoManager = undoManager }
             .onDisappear { browser.close() }
             .focusedSceneValue(browser)
-            .quickLookPreview($browser.previewURL)
+            .quickLookPreview($browser.previewURL, in: browser.previewURLs)
             .modifier(TrashDialog(browser: browser))
             .alert(browser.problem?.title ?? "", isPresented: hasProblem, presenting: browser.problem) { problem in
                 if let folder = problem.outdatedFolder {

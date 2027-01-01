@@ -98,11 +98,9 @@ struct BrowserView: View {
     }
 
     private func itemButton(_ action: ItemAction) -> some View {
-        Button(action.title, systemImage: action.symbol) {
-            if let selection = browser.selection { browser.perform(action, on: selection) }
-        }
-        .disabled(browser.selection.map { !browser.isAvailable(action, for: $0) } ?? true)
-        .help(action.title)
+        Button(action.title, systemImage: action.symbol) { browser.perform(action, on: browser.selectedItems) }
+            .disabled(!browser.isAvailable(action, for: browser.selectedItems))
+            .help(action.title)
     }
 }
 
