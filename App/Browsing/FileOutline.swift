@@ -152,25 +152,22 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
                 }
             }
         } else {
-            let openFolders = old.map(pathsOfOpenFolders) ?? []
+            let folders = old.map { new.tree.counterparts(of: openFolders(in: $0), from: $0.tree) } ?? []
             content = new
             root = Item(.root)
             items = [:]
             outline.reloadData()
-            for path in openFolders {
-                if let id = new.tree.node(atPath: path) { open(id) }
-            }
+            for folder in folders { if let folder { open(folder) } }
             needsReveal = true
         }
         if needsReveal { reveal(new.selection) }
     }
 
     /// Outermost folders come first.
-    private func pathsOfOpenFolders(in content: FileOutline.Content) -> [String] {
+    private func openFolders(in content: FileOutline.Content) -> [NodeID] {
         guard !content.isPreview else { return [] }
         return (0..<outline.numberOfRows).compactMap { row in
-            guard let item = item(atRow: row), outline.isItemExpanded(item) else { return nil }
-            return content.tree.path(of: item.id)
+            item(atRow: row).flatMap { outline.isItemExpanded($0) ? $0.id : nil }
         }
     }
 
