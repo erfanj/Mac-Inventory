@@ -62,6 +62,10 @@ used are descriptions, screenshots and the way the original behaves.
 - [An article about APFS](https://dev.to/alicodesdev/what-deleting-a-file-really-frees-on-a-mac-apfs-clones-hard-links-and-icloud-placeholders-41gb)
   explains why deleting a clone may free next to nothing, how to ask for the part that would be freed, and that merely
   looking into an iCloud folder can download it.
+- How much of a file's size it has to itself (`ATTR_CMNEXT_PRIVATESIZE`) can also be read for a whole folder at once with
+  `getattrlistbulk`, and the answers are the same. But it isn't faster: on GitHub's Macs with macOS 15 and 26, 50,000
+  files in `/Applications` took 5.4 to 10.8 s that way, and 4.5 to 6.6 s one by one. Finding the answer is what takes the
+  time, not looking up the path.
 
 ## Treemaps
 

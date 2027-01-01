@@ -126,60 +126,6 @@ public final class ReclaimableSpace: Sendable {
         return allocated
         #endif
     }
-
-    #if canImport(Darwin)
-    /// The same for all files of a folder at once, by their number. That saves the system from looking up each path.
-    /// Returns nil if the disk can't do that.
-    static func privateSizes(inFolderAtPath path: UnsafePointer<CChar>) -> [UInt64: Int64]? {
-        // If the folder has moved to the cloud since the scan, listing it would bring it back.
-        let (kind, scope) = (IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
-        let policy = getiopolicy_np(kind, scope)
-        _ = setiopolicy_np(kind, scope, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
-        defer { _ = setiopolicy_np(kind, scope, policy) }
-
-        let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
-        guard descriptor >= 0 else { return nil }
-        defer { close(descriptor) }
-        var request = attrlist()
-        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-        request.commonattr =
-            attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_ERROR) | attrgroup_t(ATTR_CMN_NAME)
-            | attrgroup_t(ATTR_CMN_FILEID)
-        request.forkattr = attrgroup_t(ATTR_CMNEXT_PRIVATESIZE)
-        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 16)
-        defer { buffer.deallocate() }
-
-        var sizes: [UInt64: Int64] = [:]
-        while true {
-            let count = getattrlistbulk(
-                descriptor, &request, buffer.baseAddress!, buffer.count, UInt64(FSOPT_ATTR_CMN_EXTENDED))
-            if count == 0 { return sizes }
-            if count < 0 {
-                if errno == EINTR { continue }
-                return nil
-            }
-            var record = UnsafeRawPointer(buffer.baseAddress!)
-            for _ in 0..<count {
-                let length = Int(record.loadUnaligned(as: UInt32.self))
-                defer { record += length }
-                var cursor = record + MemoryLayout<UInt32>.size
-                func next<T: BitwiseCopyable>(_ type: T.Type) -> T {
-                    defer { cursor += MemoryLayout<T>.size }
-                    return cursor.loadUnaligned(as: type)
-                }
-                let returned = next(attribute_set_t.self)
-                if returned.commonattr & attrgroup_t(ATTR_CMN_ERROR) != 0, next(UInt32.self) != 0 { continue }
-                if returned.commonattr & attrgroup_t(ATTR_CMN_NAME) != 0 { _ = next(attrreference_t.self) }
-                guard
-                    returned.commonattr & attrgroup_t(ATTR_CMN_FILEID) != 0,
-                    returned.forkattr & attrgroup_t(ATTR_CMNEXT_PRIVATESIZE) != 0
-                else { continue }
-                let fileID = next(UInt64.self)
-                sizes[fileID] = Int64(next(off_t.self))
-            }
-        }
-    }
-    #endif
 }
 
 /// What the disk has said about the files of a scan. There can be millions, so most of them only take one byte.
