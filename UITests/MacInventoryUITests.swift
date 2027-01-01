@@ -155,6 +155,13 @@ final class MacInventoryUITests: XCTestCase {
         let credits = NSPredicate(format: "value CONTAINS %@", "The Basics Well Made Series")
         XCTAssertTrue(app.textViews.matching(credits).firstMatch.exists)
         keepScreenshot(of: app, "about")
+
+        // There's always an item for help. Without the other one, it's the one that says that there isn't any.
+        app.menuBars.menuBarItems["Help"].click()
+        XCTAssertTrue(app.menuBars.menuItems["Mac Inventory Help"].isHittable)
+        XCTAssertTrue(app.menuBars.menuItems["Report a Problem…"].isEnabled)
+        keepScreenshot(of: app, "help")
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     @MainActor

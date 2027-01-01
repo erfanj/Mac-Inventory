@@ -105,6 +105,21 @@ struct AppCommands: Commands {
             }
             .disabled(browser.map { !$0.isAvailable(.moveToTrash, for: $0.collected.items) } ?? true)
         }
+
+        // The usual item would only say that there's no help.
+        CommandGroup(replacing: .help) {
+            link("Mac Inventory Help", "questionmark.circle", "#readme")
+                .keyboardShortcut("?")
+            // Shows first what others have reported. Writing something there takes an account.
+            link("Report a Problem…", "exclamationmark.bubble", "/issues")
+        }
+    }
+
+    /// Opens a page about this app in the browser.
+    private func link(_ title: String, _ symbol: String, _ page: String) -> some View {
+        Button(title, systemImage: symbol) {
+            if let url = URL(string: "https://github.com/erfanj/Mac-Inventory" + page) { NSWorkspace.shared.open(url) }
+        }
     }
 
     private func item(
