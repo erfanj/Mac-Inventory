@@ -31,6 +31,8 @@ extension FileSharing {
     ///   - copies: The number of exact copies. Nil if this version of macOS doesn't count them.
     init(names: Int = 1, allocated: Int64, exclusive: Int64, flags: UInt64, copies: Int?, copyID: UInt64) {
         let (mayShare, sharesAll) = (flags & 0x1 != 0, flags & 0x40 != 0)
+        // A damaged disk can say anything.
+        let exclusive = min(max(exclusive, 0), allocated)
         self.names = names
         if copies == 0 {
             // macOS compresses many apps, and the disk keeps what's left of their files in another place than usual. But
@@ -40,13 +42,13 @@ extension FileSharing {
         } else if !mayShare {
             // What isn't exclusive then is in a snapshot.
             own = allocated
-            held = max(allocated - exclusive, 0)
+            held = allocated - exclusive
         } else if let copies, copies > 1 {
             (own, self.copies, self.copyID) = (0, copies, copyID)
         } else {
             // This was copied once, and then one of the two was changed or deleted. The rest can be in the other one or in a
             // snapshot, and there's no way to tell.
-            own = min(exclusive, allocated)
+            own = exclusive
         }
     }
 

@@ -84,7 +84,7 @@ public final class ReclaimableSpace: Sendable {
 
         if copies.contains(where: { !$0.value.isComplete }) {
             // Some of the others may be in the Trash already.
-            for (index, answer) in answers.unusual where answer.copies > 1 && tree.isInTrash(index) {
+            for (index, answer) in answers.unusual where answer.copies > 1 && tree.wasMovedToTrash(index) {
                 copies[answer.copyID]?.add(answer, size: tree.nodes[index].allocated)
             }
         }
@@ -210,7 +210,7 @@ extension FileTree {
     }
 
     /// Whether an item was moved to the Trash since the scan, alone or with a folder around it.
-    fileprivate func isInTrash(_ index: Int) -> Bool {
+    fileprivate func wasMovedToTrash(_ index: Int) -> Bool {
         var (index, isRemoved) = (index, false)
         while index != NodeID.root.index {
             let parent = Int(nodes[index].parent)

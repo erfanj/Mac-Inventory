@@ -116,6 +116,14 @@ import Glibc
         #expect(file(1_003_520, exclusive: 3_520, flags: 2, copies: 1) == FileSharing(own: 1_003_520, held: 1_000_000))
         #expect(file(1_003_520, exclusive: 0, flags: 67, copies: 2) == clone)
         #expect(file(1_003_520, exclusive: 0, flags: 3, copies: 1) == FileSharing(own: 0), "Or is it in a changed copy?")
+
+        // A damaged disk can say anything.
+        for exclusive in [Int64.min, -1, 4097, .max] {
+            for (flags, copies) in [(UInt64(0), 1), (3, 1), (2, 0), (.max, 5)] {
+                let answer = file(4096, exclusive: exclusive, flags: flags, copies: copies)
+                #expect(0...4096 ~= answer.own && 0...4096 ~= answer.held, "\(exclusive) \(flags) \(copies)")
+            }
+        }
     }
 
     @Test func copiesFreeTheirSpaceTogether() throws {
