@@ -148,7 +148,7 @@ private struct HiddenSpaceSections: View {
                 }
         } footer: {
             if purgeable > 0 {
-                explanation(
+                Explanation(
                     "macOS frees purgeable space by itself when it’s needed. It’s in snapshots, in caches, and in files "
                         + "that are in iCloud as well.")
             }
@@ -162,20 +162,13 @@ private struct HiddenSpaceSections: View {
                     Button("Open Time Machine Settings…", action: SystemPlace.timeMachineSettings.open)
                 }
             } footer: {
-                explanation(
+                Explanation(
                     "They show how the disk was at some time, and keep what was changed or deleted since then. "
                         + (areFromTimeMachine
                             ? "macOS deletes them after a day, or when it needs the space."
                             : "Disk Utility can list and delete them."))
             }
         }
-    }
-
-    private func explanation(_ text: String) -> some View {
-        Text(text)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

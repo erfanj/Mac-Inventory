@@ -50,6 +50,21 @@ struct AlignedLabelStyle: LabelStyle {
     }
 }
 
+/// Explains the section of a form above it. By itself, macOS 15 would move it to the right.
+struct Explanation: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// A title on the left and a value on the right, like in a form.
 struct SpreadLabeledContentStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {

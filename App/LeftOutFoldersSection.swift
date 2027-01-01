@@ -31,11 +31,9 @@ struct LeftOutFoldersSection: View {
         } header: {
             Text("Leave Out of Scans")
         } footer: {
-            Text(
+            Explanation(
                 "Scans list these folders, but don’t look into them. That’s useful for a mounted backup or for virtual "
-                    + "machines, for example. It applies from the next scan on."
-            )
-            .foregroundStyle(.secondary)
+                    + "machines, for example. It applies from the next scan on.")
         }
     }
 

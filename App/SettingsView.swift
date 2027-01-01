@@ -20,8 +20,7 @@ struct SettingsView: View {
                     }
                 }
             } footer: {
-                Text("Without it, macOS hides folders such as Mail and Messages, so their size is missing.")
-                    .foregroundStyle(.secondary)
+                Explanation("Without it, macOS hides folders such as Mail and Messages, so their size is missing.")
             }
         }
         .formStyle(.grouped)
