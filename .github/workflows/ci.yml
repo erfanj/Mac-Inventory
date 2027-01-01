@@ -12,6 +12,10 @@ on:
         description: Publish this version once all tests have passed
         type: boolean
         default: false
+      tests:
+        description: Only run these tests of the app, such as "testKeyboard testNarrowWindow". Nothing is published then.
+        type: string
+        default: ""
 
 concurrency:
   group: ci-${{ github.ref }}${{ inputs.publish && '-publish' || '' }}
@@ -35,7 +39,7 @@ jobs:
   engine:
     name: Test the engine (${{ matrix.system }})
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && !inputs.tests }}
     strategy:
       fail-fast: false
       matrix:
@@ -60,14 +64,33 @@ jobs:
         run: Scripts/build-app.sh
       - name: Test the app
         id: test
+        env:
+          TESTS: ${{ inputs.tests }}
         run: |
           # This Mac asks apps for less motion. The animations should be tested, too.
           defaults write com.apple.universalaccess reduceMotion -bool false
           defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          for test in $TESTS; do set -- "$@" "-only-testing:MacInventoryUITests/MacInventoryUITests/$test"; done
           xcodebuild test -quiet -project MacInventory.xcodeproj -scheme MacInventory \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
-            -resultBundlePath build/ui.xcresult
+            -resultBundlePath build/ui.xcresult "$@"
+      # Whether everything still looks right is for a person to say.
+      - name: Collect the screenshots
+        if: ${{ !cancelled() && (success() || steps.test.outcome == 'failure') }}
+        run: |
+          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/screenshots
+          cd build/screenshots
+          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' manifest.json |
+            while IFS=$'\t' read -r file name; do mv "$file" "$(echo "$name" | sed -E 's/_[0-9]+_[0-9A-F-]{36}//')"; done
+          rm manifest.json
+      - name: Keep the screenshots
+        uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && (success() || steps.test.outcome == 'failure') }}
+        with:
+          name: Screenshots
+          path: build/screenshots/*.png
+          retention-days: 7
       - name: Make the disk image
         id: image
         if: ${{ success() || steps.test.outcome == 'failure' }}
