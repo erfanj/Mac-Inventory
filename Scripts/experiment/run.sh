@@ -7,6 +7,10 @@ limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 say "Folders in the home folder"
 ls -lde ~ ~/Desktop ~/Documents ~/Downloads ~/Library ~/Movies ~/Library/Caches ~/Library/Developer /Applications /Library /Users 2>&1
 
+say "Sorting names"
+swiftc -O -swift-version 5 -o "$results/sorting" "$here/sorting.swift" 2>&1 | grep error | head
+limit 120 "$results/sorting"; rm -f "$results/sorting"
+
 say "What the Trash does"
 w="$HOME/recycle test"; mkdir -p "$w"
 mkdir -p "$w/read-only/inside" && echo 1 > "$w/read-only/inside/file" && chmod -R a-w "$w/read-only"
