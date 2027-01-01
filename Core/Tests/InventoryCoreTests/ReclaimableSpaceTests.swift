@@ -282,9 +282,10 @@ import Glibc
     @Test func compressedFilesAreTheirOwn() throws {
         // Copying it from another volume keeps it compressed. This always ends with an error, because macOS protects the
         // original and not the copy.
-        try run("/usr/bin/ditto", "/System/Library/Fonts/Menlo.ttc", folder.absolute("packed/font.ttc"))
+        try folder.makeFolder("packed")
+        let answer = try run("/usr/bin/ditto", "/System/Library/Fonts/Menlo.ttc", folder.absolute("packed/font.ttc"))
         var info = stat()
-        try #require(lstat(folder.absolute("packed/font.ttc"), &info) == 0)
+        try #require(lstat(folder.absolute("packed/font.ttc"), &info) == 0, "\(answer)")
         try #require(info.st_flags & UInt32(UF_COMPRESSED) != 0)
         let size = Int64(info.st_blocks) * 512
         #expect(size < info.st_size)

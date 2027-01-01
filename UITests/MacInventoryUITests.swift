@@ -280,8 +280,8 @@ final class MacInventoryUITests: XCTestCase {
         click(files.staticTexts["Music"], holding: .command)
         app.menuBars.firstMatch.hover()
         waitForSize("2 items, 5.7 GB", in: app)
-        let title = app.descendants(matching: .any)["selectedItems"].label
-        XCTAssertTrue(title.hasPrefix("2 items"), title)
+        let title = app.descendants(matching: .any)["selectedItems"]
+        XCTAssertTrue("\(title.label) \(title.value ?? "")".contains("2 items"), "\(title.label), \(title.value ?? "nil")")
         keepScreenshot(of: app, "several in the list")
         click(files.staticTexts["Pictures"], holding: .command)
         app.menuBars.firstMatch.hover()
@@ -356,6 +356,7 @@ final class MacInventoryUITests: XCTestCase {
         app.typeKey("z", modifierFlags: .command)
         for name in names { XCTAssertTrue(map.buttons[name].waitForExistence(timeout: 5)) }
         XCTAssertEqual(areThere(), [true, true, true])
+        app.menuBars.firstMatch.hover()
         waitForSize("3 items, 5.26 GB", in: app)
 
         app.typeKey("z", modifierFlags: [.command, .shift])
