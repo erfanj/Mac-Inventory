@@ -37,8 +37,9 @@ struct SelfTest {
 
     func run() async {
         if let file = Self.value(of: "--output") {
-            freopen(file, "w", stdout)
-            freopen(file, "a", stderr)
+            try? Data().write(to: URL(filePath: file))
+            // Like this, neither of them overwrites what the other one has written.
+            for stream in [stdout, stderr] { freopen(file, "a", stream) }
         }
         setvbuf(stdout, nil, _IOLBF, 0)
         NSApp.activate()

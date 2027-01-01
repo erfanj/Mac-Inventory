@@ -81,6 +81,8 @@ extension SelfTest {
         browser.undoManager?.undo()
         try await expect(files, "undone twice")
         browser.undoManager?.redo()
+        // Each key that someone presses is an event of its own. What happens during one event is undone together.
+        try await Task.sleep(for: .milliseconds(100))
         browser.undoManager?.redo()
         try await expect([three], "redone twice")
         browser.undoManager?.undo()

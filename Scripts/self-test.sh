@@ -29,6 +29,16 @@ try() {
     fi
 }
 
+# Takes the pictures that the app asks for, because macOS doesn't let the app record the screen.
+take_pictures() {
+    local window name
+    while sleep 0.2; do
+        sed -n 's/^picture //p' "$results/pictures.txt" 2> /dev/null | while read -r window name; do
+            [ -f "$results/pictures/$name.png" ] || screencapture -x -o -l"$window" "$results/pictures/$name.png"
+        done
+    done
+}
+
 try "lists with scroll bars" lists -AppleShowScrollBars Always
 try "lists without scroll bars" lists -AppleShowScrollBars WhenScrolling
 try "very many files" crowd
@@ -36,7 +46,11 @@ try "the Trash" trash
 try "random use" monkey
 try "random use with scroll bars" monkey -AppleShowScrollBars Always
 try "a whole disk" disk
-if [ -d "$demo" ]; then try "pictures" pictures --demo "$demo" --pictures "$results/pictures"; fi
+if [ -d "$demo" ]; then
+    take_pictures &
+    try "pictures" pictures --demo "$demo" --pictures "$results/pictures"
+    kill $!
+fi
 
 # What macOS writes down when an app crashes.
 cp ~/Library/Logs/DiagnosticReports/"Mac Inventory"*.ips "$results" 2> /dev/null

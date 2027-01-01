@@ -3,10 +3,13 @@ import AppKit
 import InventoryCore
 
 extension SelfTest {
-    /// Takes pictures of what people see, because that's different on each version of macOS. Needs the folders from
+    /// Gets pictures of what people see, because that's different on each version of macOS. Needs the folders from
     /// `Scripts/make-demo-folder.swift`:
     ///
     ///     --self-test pictures --demo "/Users/Shared/Mac Inventory Demo" --pictures ~/Desktop
+    ///
+    /// The app may not record the screen, so `Scripts/self-test.sh` takes them: it waits for lines such as "picture 42 start",
+    /// and then puts a picture of window 42 into the file "start.png".
     func takePictures() async throws {
         guard let demo = Self.value(of: "--demo"), let place = Self.value(of: "--pictures") else {
             throw Failure("Where are the files, and where should the pictures go?")
@@ -18,11 +21,10 @@ extension SelfTest {
         window.center()
         func take(_ name: String, of window: NSWindow) async throws {
             try await Task.sleep(for: .milliseconds(900))
-            let camera = Process()
-            camera.executableURL = URL(filePath: "/usr/sbin/screencapture")
-            camera.arguments = ["-x", "-o", "-l\(window.windowNumber)", pictures.appending(path: "\(name).png").filePath]
-            try camera.run()
-            try await Self.wait("a picture") { !camera.isRunning }
+            let picture = pictures.appending(path: "\(name).png").filePath
+            try? FileManager.default.removeItem(atPath: picture)
+            print("picture \(window.windowNumber) \(name)")
+            try await Self.wait("the picture “\(name)”") { FileManager.default.fileExists(atPath: picture) }
         }
 
         try await take("start", of: window)
@@ -62,7 +64,7 @@ extension SelfTest {
             let item = menu.items.firstIndex(where: { $0.keyEquivalent == "," })
         {
             menu.performActionForItem(at: item)
-            try await Task.sleep(for: .milliseconds(500))
+            try await Self.wait("the settings") { NSApp.windows.contains { $0.isVisible && $0 != window && $0.canBecomeKey } }
             if let settings = NSApp.windows.first(where: { $0.isVisible && $0 != window && $0.canBecomeKey }) {
                 try await take("settings", of: settings)
             }
