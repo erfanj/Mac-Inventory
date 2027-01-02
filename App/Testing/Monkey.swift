@@ -266,7 +266,12 @@ final class Monkey {
     // MARK: Views
 
     private var map: TreemapNSView? { Self.view(TreemapNSView.self, in: window.contentView) }
-    private var outline: NSOutlineView? { Self.view(NSOutlineView.self, in: window.contentView) }
+    private var outline: NSOutlineView? { Self.fileList(in: window) }
+
+    /// The inspector has lists, too, and macOS makes them in the same way.
+    static func fileList(in window: NSWindow) -> NSOutlineView? {
+        view(NSOutlineView.self, in: window.contentView) { $0.accessibilityIdentifier() == "files" }
+    }
 
     static func view<Wanted: NSView>(
         _ type: Wanted.Type, in view: NSView?, where isWanted: (Wanted) -> Bool = { _ in true }

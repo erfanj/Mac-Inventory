@@ -103,9 +103,7 @@ struct SelfTest {
     /// How many rows the list of files has, and how far down it was scrolled.
     var list: (rows: Int, position: CGFloat) {
         get throws {
-            guard let outline = Monkey.view(NSOutlineView.self, in: try window.contentView) else {
-                throw Failure("There’s no list.")
-            }
+            guard let outline = Monkey.fileList(in: try window) else { throw Failure("There’s no list.") }
             return (outline.numberOfRows, outline.enclosingScrollView?.contentView.bounds.minY ?? 0)
         }
     }

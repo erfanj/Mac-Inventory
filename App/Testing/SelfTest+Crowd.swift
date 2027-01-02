@@ -18,16 +18,12 @@ extension SelfTest {
             try action()
             try await Task.sleep(for: .milliseconds(1200))
         }
-        func findOutline() throws -> NSOutlineView {
-            guard let outline = Monkey.view(NSOutlineView.self, in: window.contentView) else { throw Failure("No list.") }
-            return outline
-        }
 
         try await act("scan") { browser.open(crowd) }
         try await Self.wait("the scan", for: .seconds(120)) { browser.canSave && !browser.isScanning }
         try await Task.sleep(for: .seconds(1))
         print("  \(browser.tree?.nodes.count ?? 0) items")
-        let outline = try findOutline()
+        guard let outline = Monkey.fileList(in: window) else { throw Failure("There’s no list.") }
         let earlier = folder.appending(path: "Earlier.inventory")
         let item = browser.tree?.children(of: .root).first { browser.tree?[$0].isDirectory == false }
 
