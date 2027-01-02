@@ -17,7 +17,9 @@ extension SelfTest {
         let pictures = URL(filePath: place, directoryHint: .isDirectory)
         let window = try window
         browser.options = ViewOptions()
-        window.setContentSize(NSSize(width: 1100, height: 720))
+        // Like a new window, if the screen is large enough.
+        let room = window.screen?.visibleFrame.size ?? NSSize(width: 1100, height: 720)
+        window.setContentSize(NSSize(width: min(1240, room.width), height: min(800, room.height)))
         window.center()
         func take(_ name: String, of window: NSWindow) async throws {
             try await Task.sleep(for: .milliseconds(900))

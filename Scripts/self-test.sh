@@ -74,9 +74,16 @@ for test in "$@"; do
     disk) try "a whole disk" disk ;;
     pictures)
         [ -d "$demo" ] || continue
+        # Most people have a Retina display, and GitHub's Macs don't.
+        tool="$(mktemp -d)/retina-display"
+        clang -fobjc-arc -framework Cocoa -o "$tool" "$(dirname "$0")/retina-display.m"
+        "$tool" &
+        display=$!
+        sleep 4
         take_pictures &
+        camera=$!
         try "pictures" pictures --demo "$demo" --pictures "$results/pictures"
-        kill $!
+        kill $camera $display 2> /dev/null
         ;;
     *)
         echo "There's no test called \"$test\"."
