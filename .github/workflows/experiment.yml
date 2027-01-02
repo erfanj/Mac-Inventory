@@ -6,6 +6,16 @@ on:
 permissions:
   contents: read
 jobs:
+  sizes:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash Scripts/experiment-app.sh
   app:
     runs-on: xcode-27
     timeout-minutes: 50
@@ -22,9 +32,3 @@ jobs:
           name: results
           path: results
           retention-days: 2
-  slow:
-    runs-on: xcode-27
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v7
-      - run: bash Scripts/experiment-slow.sh
