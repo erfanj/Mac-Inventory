@@ -157,6 +157,10 @@ extension SelfTest {
         try await expect([one, three], from: before, "put back in Finder")
         try await behindItsBack { try FileManager.default.removeItem(at: trash.appending(path: two)) }
         try await expect([one, three], gone: [two], from: before, "deleted in Finder")
+        // It's in the Trash already, so there's nothing to do, and nothing to explain.
+        try FileManager.default.trashItem(at: place.appending(path: three), resultingItemURL: nil)
+        try await act { try throwAway(three) }
+        try await expect([one], gone: [two], from: before, "thrown away twice")
         browser.close()
     }
 }

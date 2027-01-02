@@ -594,6 +594,12 @@ final class Browser {
         }
     }
 
+    /// Does the same, and waits until it's done.
+    func followTrash() async {
+        checkTrash()
+        while let check = trashCheck, !check.isCancelled { await check.value }
+    }
+
     /// Returns false if something else has happened in the meantime, so that this has to be done once more.
     private func lookIntoTrash(of target: Target) async -> Bool {
         let trash = await inBackground { TrashFolder(for: target.url) }

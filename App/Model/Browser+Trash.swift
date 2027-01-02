@@ -163,7 +163,8 @@ extension Browser {
 
     /// Says why items were left where they are, and offers to scan the folder around them again.
     private func explain(_ changed: [ChangedItem]) async {
-        // If they're gone from the list as well, they're in the Trash already. Someone was faster than the app.
+        // If they're in the Trash already, someone was faster than the app. Then they only have to go from the list.
+        await followTrash()
         func listed() -> [(ChangedItem, NodeID)] {
             changed.compactMap { entry in self.tree?.node(atPath: entry.item.path).map { (entry, $0) } }
         }
