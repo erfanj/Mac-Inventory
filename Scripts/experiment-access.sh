@@ -26,6 +26,11 @@ int main(int argc, const char *argv[]) {
         exit(0);
     };
     if (argc < 2) finish();
+    if (!strcmp(argv[1], "stay")) {
+        sleep(9);
+        [text appendFormat:@", 9 seconds later %d", preflight(all, NULL)];
+        finish();
+    }
     int file = open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY);
     [text appendFormat:@", opening %s", file < 0 ? strerror(errno) : "works"];
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -107,6 +112,16 @@ func name(_ element: AXUIElement) -> String {
 let switches = windows.flatMap { find($0, where: { ["AXCheckBox", "AXSwitch"].contains(text($0, "AXRole")) }) }
 if arguments[1] == "list" {
     print("  switches: " + switches.map { "\(name($0)) = \(text($0, "AXValue"))" }.joined(separator: ", "))
+} else if arguments[1] == "remove" {
+    let rows = windows.flatMap { find($0, where: { text($0, "AXRole") == "AXRow" }) }
+    let row = rows.last { !find($0, where: { text($0, "AXIdentifier") == arguments[2] + "_Toggle" }).isEmpty }
+    let button = windows.flatMap { find($0, where: { text($0, "AXDescription") == "Remove" }) }.first
+    guard let row, let button else { print("  There's no such row."); exit(0) }
+    let selected = AXUIElementSetAttributeValue(row, "AXSelected" as CFString, kCFBooleanTrue)
+    Thread.sleep(forTimeInterval: 1)
+    let result = AXUIElementPerformAction(button, "AXPress" as CFString)
+    Thread.sleep(forTimeInterval: 2.5)
+    print("  selected \(selected.rawValue), removed \(result.rawValue)")
 } else if let wanted = switches.first(where: { name($0).contains(arguments[2]) }) {
     let before = text(wanted, "AXValue")
     let result = AXUIElementPerformAction(wanted, "AXPress" as CFString)
@@ -120,11 +135,10 @@ if arguments[1] == "list" {
 E
 swiftc -swift-version 5 build/pane.swift -o build/pane || exit 1
 
-# So that nobody has to type a password for the switch. In case that isn't enough, this one is known.
+# So that nobody has to type a password for the switch.
 for right in system.preferences system.preferences.security; do
     sudo security authorizationdb write $right allow
 done
-sudo dscl . -passwd /Users/"$USER" access-test
 
 row() {
     sudo sqlite3 "$database" "select 'auth_value ' || auth_value || ', reason ' || auth_reason || ', changed ' || datetime(last_modified, 'unixepoch')
@@ -159,41 +173,49 @@ look() {
 press() {
     build/pane press "Access Test"
     picture "$1"
-    if [ -n "${2:-}" ] && ! row | grep -q "auth_value $2"; then
-        echo "  typing the password"
-        osascript -e 'tell application "System Events" to keystroke "access-test"' -e 'tell application "System Events" to key code 36'
-        sleep 3
-        picture "$1, after the password"
-    fi
 }
-
-echo; echo "== The first version, never allowed"
-install 1; run; run ask; row; look "never allowed"
-build/pane dump > "$results/pane.txt"
-echo; echo "== Switched on"
-press "switched on" 2; row; run ask
-log show --last 1m --style compact --predicate 'process == "authd" OR process == "SecurityAgent"' > "$results/authd.txt" 2>&1
-sudo sqlite3 "$database" ".mode insert access" "select * from access where client = '$id'" > /tmp/stale.sql
-restore() {
-    sudo sqlite3 "$database" "delete from access where client = '$id'"
-    sudo sqlite3 "$database" < /tmp/stale.sql
+# Puts a version on the list. macOS does that when an app tries to read something protected, but not on these Macs.
+# Usage: enter <version> <0 for off, 2 for on>
+enter() {
+    csreq -r="$(codesign -d -r- "build/$1/Access Test.app" 2> /dev/null | sed -n 's/^#* *designated => //p')" -b /tmp/new
+    sudo sqlite3 "$database" "INSERT OR REPLACE INTO access
+        (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier, flags)
+        VALUES ('kTCCServiceSystemPolicyAllFiles', '$id', 0, $2, 5, 1, X'$(xxd -p /tmp/new | tr -d '\n')', 'UNUSED', 0)"
     sudo killall tccd
     sleep 2
 }
+forget() { sudo sqlite3 "$database" "delete from access where client = '$id'"; sudo killall tccd; sleep 2; }
+
+echo; echo "== The first version, switched on"
+install 1; enter 1 0; row; look "first version"
+build/pane dump > "$results/pane.txt"
+press "switched on"; row; run
+log show --last 1m --style compact --predicate 'process == "authd" OR process == "SecurityAgent"' > "$results/authd.txt" 2>&1
+
 echo; echo "== The new version"
-install 2; run; row; run ask; row; look "new version"
+install 2; run ask; row; look "new version"
 echo; echo "== Off and on again"
-press "off" 0; row; press "on again" 2; row; run ask; look "off and on again"
-echo; echo "== Forgotten with tccutil"
-restore; run; row
-tccutil reset SystemPolicyAllFiles $id; echo "  tccutil: $?"
-row; look "forgotten"
-run ask; row; look "asked again"
-press "on after that" 2; row; run ask
+press "off"; row; press "on again"; row; run; look "off and on again"
+
+echo; echo "== Removed from the list, and on again"
+enter 1 2; look "new version again"
+build/pane remove "Access Test"; picture "removed"; row
+enter 2 0; look "on the list again"; press "on after that"; row; run
+
+echo; echo "== Forgotten with tccutil while the app is running"
+enter 1 2; run
+rm -f /tmp/access; open -n "$app" --args stay; sleep 2
+tccutil reset SystemPolicyAllFiles $id; echo "  tccutil: $?"; row
+sleep 9; echo "  $(cat /tmp/access)"
+look "forgotten"
+enter 2 0; look "on the list after that"; press "on after tccutil"; row; run
+
 echo; echo "== Forgotten by someone who can't administer this Mac"
-restore; row
+enter 1 2
 sudo sysadminctl -addUser tester -password access-test > /dev/null 2>&1
-sudo launchctl asuser "$(id -u tester)" sudo -u tester tccutil reset SystemPolicyAllFiles $id; echo "  tccutil: $?"
+as() { sudo launchctl asuser "$(id -u tester)" sudo -u tester "$@"; }
+as /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+as tccutil reset SystemPolicyAllFiles $id; echo "  tccutil: $?"
 row
 log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "AccessTest"' > "$results/tccd.txt" 2>&1
 exit 0
