@@ -268,16 +268,18 @@ if [ "$app" = samples ]; then
         hovered:$to:flick hovered:$to:fast:2 hovered:$to:jump appkit:$to:fast appkit:$to:jump
     pkill -x Sample
 else
-    echo "######## the app"
     home="/Users/Shared/Mac Inventory Demo Home"
-    open -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
-    sleep 6
     map=0.5x0.6
-    try "Mac Inventory" app filter:$map:jump:1:filter category-video:$map:jump:1:category category-video:0.5x0.02:jump:1:toolbar \
-        "click:Clean Up" "suggestion-*:$map:jump:1:suggestion" "collect-*:$map:jump:1:collect" \
-        "click:Largest" "help=/Users:$map:jump:1:row" \
-        open:Pictures "text=Photos Library.photoslibrary:$map:jump:1:name" "text=Photos Library.photoslibrary:$map:slow:2" \
-        "text=Movies:$map:jump"
+    name="text=Photos Library.photoslibrary"
+    for look in Light Dark; do
+        echo "######## the app, $look"
+        open -n -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES \
+            -AppleInterfaceStyle $look
+        sleep 6
+        try "Mac Inventory" app open:Pictures "$name:$map:slow:1:name $look" "click:$name" "$name:$map:slow:1:selected $look"
+        pkill -x "Mac Inventory"
+        sleep 2
+    done
 fi
 ls ~/Library/Logs/DiagnosticReports | grep -i "inventory\|sample" && echo "It crashed."
 exit 0
