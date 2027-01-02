@@ -6,9 +6,25 @@ on:
 permissions:
   contents: read
 jobs:
-  shares:
+  app:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
-      - run: bash Scripts/experiment-shares.sh tests
+      - run: |
+          xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG PRODUCT_BUNDLE_IDENTIFIER=io.github.erfanj.MacInventory.SelfTest
+          bash Scripts/experiment-app.sh "build/DerivedData/Build/Products/Release/Mac Inventory.app"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: results
+          retention-days: 2
+  slow:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash Scripts/experiment-slow.sh
