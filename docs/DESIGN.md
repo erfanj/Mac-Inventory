@@ -236,9 +236,9 @@ something goes there from a cloud, or from a place where apps keep their data, t
   27.0, and macOS stopped the app. `testNarrowWindow` makes sure that this doesn't come back.
 - Lists in the inspector lay out all of their rows at once (`ScrollingRows`), so they're kept short. With a lazy stack, the app
   froze on macOS 27.0 when a list became a little longer than the room for it while the pointer was over the window.
-- Explanations come from AppKit (`explained(by:)`). With SwiftUI's `help`, they stayed for ten seconds if the pointer left
-  with its very first movement, as it often does with small buttons, and covered something else (seen on macOS 15 to 27).
-  Only in the toolbar does `help` always work.
+- Explanations come from AppKit (`explained(by:)`), and so do names in full that may be cut off (`shownInFull`). With
+  SwiftUI's `help`, they stayed for ten seconds if the pointer left with its very first movement, as it often does with small
+  buttons, and covered something else (seen on macOS 15 to 27). Only in the toolbar does `help` always work.
 - Moving items to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
   settings, and ⌘Z puts them back. That's possible as soon as they're on their way: all moves wait for the one before.
 - What people have asked for happens even if they quit the app right after that, or restart the Mac. An `Errand` stands for
