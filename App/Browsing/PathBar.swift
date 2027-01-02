@@ -139,6 +139,8 @@ private struct Breadcrumbs: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Path")
         .accessibilityIdentifier("path")
+        // Without much room, most of the names are shortened.
+        .explained(by: tree.path(of: id))
     }
 
     /// If there are too many folders, those in the middle move into a menu, and the first one follows if there's hardly
@@ -161,6 +163,7 @@ private struct Breadcrumbs: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .accessibilityLabel("Folders in Between")
             }
             ForEach(path.dropFirst(start + hidden.count), id: \.self) { item in
                 separator

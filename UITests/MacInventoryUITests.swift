@@ -1027,6 +1027,11 @@ final class MacInventoryUITests: XCTestCase {
         add.allElementsBoundByIndex.first { $0.isHittable }?.click()
         let collected = app.descendants(matching: .any)["collected"]
         XCTAssertTrue(collected.staticTexts["Anna’s Wedding.mp4"].waitForExistence(timeout: 5))
+
+        // Names in the path can be shortened, so it explains itself as well.
+        app.groups["path"].hover()
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "explanation of the path")
     }
 
     @MainActor
