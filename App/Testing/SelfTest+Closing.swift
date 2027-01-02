@@ -2,71 +2,47 @@
 import AppKit
 import InventoryCore
 
-/// Temporary. Who keeps the files that were in a window after it was closed?
+/// Temporary. What keeps the memory of a large scan after it was closed?
 extension SelfTest {
     func testClosing() async throws {
-        let place = URL(filePath: "/Users/Shared/Mac Inventory Demo", directoryHint: .isDirectory)
         let results = URL(filePath: Self.value(of: "--output") ?? "").deletingLastPathComponent()
-        let ways: [(name: String, act: @MainActor (NSWindow) async throws -> Void)] = [
-            ("nothing", { _ in }),
-            ("layout", { window in
-                window.contentView?.needsLayout = true
-                window.contentView?.layoutSubtreeIfNeeded()
-            }),
-            ("display", { window in
-                window.contentView?.needsDisplay = true
-                window.displayIfNeeded()
-            }),
-            ("an event", { _ in Self.postEvent() }),
-            ("leave and come back", { _ in
-                NSApp.hide(nil)
-                try await Self.wait("the app to go away") { !NSApp.isActive }
-                try await Task.sleep(for: .seconds(1))
-                try await Self.comeBack()
-            }),
-            ("another view", { $0.contentView = NSView() }),
-        ]
-        for (number, way) in ways.enumerated() {
-            let browser = number == 0 ? self.browser : try await Self.openNewWindow()
-            browser.open(place)
-            try await Self.wait("the scan") { browser.canSave && !browser.isScanning }
-            try await Self.wait("the numbers") { browser.legend != nil && !browser.largestFiles.isEmpty }
-            browser.select(browser.tree?.children(of: .root).first)
-            try await Task.sleep(for: .seconds(2))
-            func find() throws -> (window: () -> NSWindow?, map: () -> TreemapNSView?, files: () -> AnyObject?) {
-                let window = try window
-                let map = Monkey.view(TreemapNSView.self, in: window.contentView)
-                guard let tree = browser.tree else { throw Failure("There’s nothing.") }
-                // The array's elements are in an object.
-                let files = unsafeBitCast(tree.nodes, to: AnyObject.self)
-                return ({ [weak window] in window }, { [weak map] in map }, { [weak files] in files })
-            }
-            let (closed, map, files) = try find()
-            func describe(_ situation: String) {
-                print("  \(way.name), \(situation): window \(closed() != nil), map \(map() != nil), files \(files() != nil)")
-            }
-            describe("before closing")
-            closed()?.performClose(nil)
-            try await Self.wait("the window to close") { closed()?.isVisible != true }
-            try await Task.sleep(for: .seconds(2))
-            describe("closed")
-            if let window = closed() { try await way.act(window) }
-            try await Task.sleep(for: .seconds(1))
-            describe("afterwards")
-            if number == 0, let object = files() {
-                let address = "\(Unmanaged.passUnretained(object).toOpaque())"
-                let process = Process()
-                process.executableURL = URL(filePath: "/usr/bin/sudo")
-                process.arguments = ["-n", "/usr/bin/leaks", "--trace=\(address)", "\(getpid())"]
-                let file = results.appending(path: "who keeps it.txt")
-                try Data().write(to: file)
-                process.standardOutput = try FileHandle(forWritingTo: file)
-                process.standardError = process.standardOutput
-                Watchdog.note("leaks")
-                try process.run()
-                try await Self.wait("leaks", for: .seconds(100)) { !process.isRunning }
-            }
+        func examine(_ name: String) async throws {
+            let file = results.appending(path: "\(name).txt")
+            try Data().write(to: file)
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/sudo")
+            process.arguments = ["-n", "/usr/bin/vmmap", "-summary", "\(getpid())"]
+            process.standardOutput = try FileHandle(forWritingTo: file)
+            process.standardError = process.standardOutput
+            try process.run()
+            try await Self.wait("vmmap", for: .seconds(60)) { !process.isRunning }
         }
+        func scan() async throws {
+            browser.open(URL(filePath: "/"))
+            try await Self.wait("the scan", for: .seconds(300)) { browser.canSave && !browser.isScanning }
+            try await Self.wait("the numbers", for: .seconds(60)) { browser.legend != nil && browser.suggestions != nil }
+            try await Task.sleep(for: .seconds(1))
+            print("  \(browser.tree?.nodes.count ?? 0) items: \(Self.memory)")
+        }
+        func step(_ name: String, _ action: () throws -> Void) async throws {
+            try action()
+            try await Task.sleep(for: .seconds(1))
+            print("  \(name): \(Self.memory)")
+        }
+        print("  at the start: \(Self.memory)")
+        for round in 1...2 {
+            try await scan()
+            if round == 1 { try await examine("1 with the scan") }
+            try await step("closed") { browser.close() }
+            try await step("after an event") { Self.postEvent() }
+            if round == 1 { try await examine("2 after closing it") }
+            try await step("after asking for the memory") { malloc_zone_pressure_relief(nil, 0) }
+            if round == 1 { try await examine("3 after asking for the memory") }
+        }
+        try await scan()
+        try await step("closed the window") { try window.performClose(nil) }
+        try await step("after an event") { Self.postEvent() }
+        try await step("after asking for the memory") { malloc_zone_pressure_relief(nil, 0) }
     }
 }
 #endif

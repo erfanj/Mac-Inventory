@@ -23,15 +23,15 @@ jobs:
           name: App for the experiment
           path: build/app.zip
           retention-days: 1
-  closing:
-    name: Who keeps what was in a closed window (${{ matrix.system }})
+  memory:
+    name: What keeps memory after a large scan (${{ matrix.system }})
     needs: build
     strategy:
       fail-fast: false
       matrix:
         system: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -39,24 +39,26 @@ jobs:
           name: App for the experiment
           path: build
       - run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
           ditto -x -k build/app.zip build
-          mkdir -p build/results
-          perl -e 'alarm shift; exec @ARGV' 300 open -n -W -a "$PWD/build/Mac Inventory.app" --args --self-test closing \
-            --output "$PWD/build/results/closing.txt" --limit 120 -ApplePersistenceIgnoreState YES || true
-          grep -v "^  [0-9]* ms" build/results/closing.txt
-          echo "=== leaks"
-          cut -c1-260 "build/results/who keeps it.txt" | head -400
+          mkdir -p build/results/pictures
+          (while sleep 0.2; do
+            sed -n 's/^picture //p' build/results/quitting.txt 2> /dev/null | while read -r window name; do
+              [ -f "build/results/pictures/$name.png" ] || screencapture -x -o -l"$window" "build/results/pictures/$name.png"
+            done
+          done) &
+          camera=$!
+          Scripts/self-test.sh "build/Mac Inventory.app" build/results quit || true
+          cat build/results/quitting.txt
+          kill $camera
       - if: ${{ !cancelled() }}
-        run: Scripts/self-test.sh "build/Mac Inventory.app" build/results quit
-  runner:
-    name: What may the UI tests do
-    runs-on: xcode-27
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          xcodebuild build-for-testing -quiet -project MacInventory.xcodeproj -scheme MacInventory \
-            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES
-          find build/DerivedData/Build/Products -maxdepth 2 -name "*Runner.app" -print -exec codesign -d --entitlements - {} \;
+        run: |
+          perl -e 'alarm shift; exec @ARGV' 800 open -n -W -a "$PWD/build/Mac Inventory.app" --args --self-test closing \
+            --output "$PWD/build/results/memory.txt" --limit 120 -ApplePersistenceIgnoreState YES || true
+          cat build/results/memory.txt
+          for file in build/results/[123]*.txt; do echo "=== $file"; sed -n '/Physical footprint/p;/==== Writable regions/,$p' "$file" | cut -c1-200; done
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Experiment (${{ matrix.system }})
+          path: build/results
+          retention-days: 2

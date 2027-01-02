@@ -73,7 +73,19 @@ extension SelfTest {
         var isStuck: Bool { browser.filesInProgress.last?.name == "Stuck.csv" }
         try await Self.wait("the panel") { isStuck }
         try await Task.sleep(for: .seconds(1))
+        for window in NSApp.windows {
+            let map = Monkey.view(TreemapNSView.self, in: window.contentView)
+            print("  \(type(of: window)) “\(window.title)” \(window.frame), visible: \(window.isVisible), main: \(window.canBecomeMain), map: \(map?.frame.debugDescription ?? "none")")
+        }
+        let end = ContinuousClock.now + .seconds(10)
+        while Monkey.view(TreemapNSView.self, in: try window.contentView) == nil, ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        print("  waited \(ContinuousClock.now - end + .seconds(10)) for the map")
         let window = try window
+        print("picture \(window.windowNumber) waiting")
+        fflush(stdout)
+        try await Task.sleep(for: .seconds(2))
         guard let map = Monkey.view(TreemapNSView.self, in: window.contentView) else { throw Failure("There’s no map.") }
         // “Stop” is somewhere at the bottom of the map, on the right of its middle.
         for height in stride(from: 30.0, through: 60, by: 10) {
