@@ -6,10 +6,8 @@ struct AccessGuide: View {
     let close: () -> Void
 
     static var isNeeded: Bool {
-        #if DEBUG
-        // GitHub's Macs don't have that version yet.
+        // The UI tests use this. GitHub's Macs don't have that version yet.
         if UserDefaults.standard.bool(forKey: "showsAccessGuide") { return true }
-        #endif
         if #available(macOS 27.3, *) { return true }
         return false
     }

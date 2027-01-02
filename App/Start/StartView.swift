@@ -172,15 +172,20 @@ private struct FullDiskAccessHint: View {
     let hide: () -> Void
 
     private var explanation: String {
-        var text =
-            FullDiskAccess.isAfterUpdate
-            ? "macOS forgets this with each new version. Turn on Mac Inventory in System Settings again, or add it with the "
-                + "+ button if it isn’t on the list."
-            : "macOS hides folders such as Mail and Messages from apps, and asks about many others one by one. Turn on Mac "
-                + "Inventory in System Settings, then come back."
-        // People can also allow only some of the folders then.
-        if #available(macOS 27.3, *) { text += " If your Mac asks, “Bypass System Protections” includes everything." }
-        return text + " Nothing ever leaves your Mac."
+        let isUpdate = FullDiskAccess.isAfterUpdate
+        let reason =
+            isUpdate
+            ? "macOS forgets this with each new version."
+            : "macOS hides folders such as Mail and Messages from apps, and asks about many others one by one."
+        let help =
+            if AccessGuide.isNeeded {
+                "Mac Inventory shows you the steps to allow it in System Settings."
+            } else if isUpdate {
+                "Turn on Mac Inventory in System Settings again, or add it with the + button if it isn’t on the list."
+            } else {
+                "Turn on Mac Inventory in System Settings, then come back."
+            }
+        return "\(reason) \(help) Nothing ever leaves your Mac."
     }
 
     var body: some View {

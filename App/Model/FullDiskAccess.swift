@@ -13,10 +13,8 @@ enum FullDiskAccess {
     /// There's no way to ask macOS directly. What tells is whether something can be opened that is off limits without the
     /// permission. Trying also makes macOS add the app to the list in System Settings.
     static var isGranted: Bool {
-        #if DEBUG
-        // On GitHub's Macs, every app can read this, but most people haven't allowed it yet.
+        // The UI tests use this. On GitHub's Macs every app can read everything, but most people haven't allowed it yet.
         if UserDefaults.standard.bool(forKey: "pretendsToLackAccess") { return false }
-        #endif
         let isOpen = canOpen(protectedFile)
         if isOpen == true { return true }
         // Since macOS 27, Apple wants to keep all apps away from that file. So far, the permission still opens it, but that
