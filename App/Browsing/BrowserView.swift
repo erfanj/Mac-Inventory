@@ -286,12 +286,14 @@ private struct MapAndInspector: View {
     }
 }
 
-/// Comes up from the bottom edge of the map.
+/// Comes up from the bottom edge of the map. For people who want less motion, it only fades in.
 private struct RisingPanel: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(24)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    func body(content: Content) -> some View { content.padding(24).transition(transition) }
+
+    private var transition: AnyTransition {
+        reducesMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
 }
 
