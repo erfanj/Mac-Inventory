@@ -67,7 +67,8 @@ Titles and names are ordinary layers on top of the tiles. So that text never sli
 screen at the same moment. That's why the tiles aren't drawn into a `CAMetalLayer`, but into memory that then becomes the
 contents of an ordinary layer (`TreemapBuffers`), in the Core Animation transaction that also moves the text. With the
 Metal layer, the main thread could be stuck for a second while the window server was busy, and old tiles sometimes stayed
-on screen afterwards. Nothing is drawn while nothing changes.
+on screen afterwards. Nothing is drawn while nothing changes, and after ten seconds of that, only the picture that's on
+screen stays in memory.
 
 ## Colours
 

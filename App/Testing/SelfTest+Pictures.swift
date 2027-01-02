@@ -38,6 +38,10 @@ extension SelfTest {
         try await take("ages", of: window)
         NSApp.appearance = NSAppearance(named: .darkAqua)
         try await take("ages dark", of: window)
+        // By then, the map has freed what it needs for drawing.
+        print("  memory: \(Self.memory)")
+        try await Task.sleep(for: .seconds(11))
+        print("  memory after a while: \(Self.memory)")
         browser.options.coloring = .kind
         try await take("kinds dark", of: window)
         NSApp.appearance = nil

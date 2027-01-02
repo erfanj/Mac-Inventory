@@ -52,6 +52,8 @@ final class TreemapNSView: NSView {
     private var picture: TreemapRenderer.Picture?
     private var scene: TreemapRenderer.Scene?
     private let buffers = TreemapNSView.renderer.map { TreemapBuffers(device: $0.device) }
+    /// Frees the buffers once nothing has moved for a while.
+    private var cleanup: Task<Void, Never>?
     private var transition: TreemapTransition?
     private var progress = 1.0
     /// Set during a transition. Its clock starts with the first frame.
@@ -106,6 +108,7 @@ final class TreemapNSView: NSView {
             (canvas.isHidden, overlay.isHidden) = (true, true)
             // The pictures are large, and SwiftUI can keep views around after their window was closed.
             withoutImplicitAnimations { canvas.content.contents = nil }
+            cleanup?.cancel()
             buffers?.removeAll()
             return
         }
@@ -257,6 +260,7 @@ final class TreemapNSView: NSView {
     }
 
     private func startAnimation(_ duration: CFTimeInterval) {
+        cleanup?.cancel()
         progress = 0
         animation = (nil, duration)
         startTimer()
@@ -298,6 +302,12 @@ final class TreemapNSView: NSView {
         frameCount = 0
         labels.finishTransition()
         refreshHover()
+        // On a large display, they take up hundreds of megabytes. What's on screen stays there without them.
+        cleanup?.cancel()
+        cleanup = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { self?.buffers?.removeAll() }
+        }
     }
 
     // MARK: Markers
