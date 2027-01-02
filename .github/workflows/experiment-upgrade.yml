@@ -1,4 +1,4 @@
-# Temporary. Fourth try.
+# Temporary. The test of windows has to fail without the fix.
 name: Experiment with windows
 on:
   push:
@@ -8,77 +8,54 @@ permissions:
   contents: read
 jobs:
   build:
-    name: Build the app with a log
+    name: Build the app that tests itself
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: |
-          mkdir build
-          git apply Scripts/experiment.patch
-          cp Scripts/experiment-log.swift App/WindowLog.swift
           xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
-            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG PRODUCT_BUNDLE_IDENTIFIER=io.github.erfanj.MacInventory.SelfTest
           ditto -c -k --keepParent "build/DerivedData/Build/Products/Release/Mac Inventory.app" build/app.zip
       - uses: actions/upload-artifact@v7
         with:
-          name: App for the windows
+          name: App that tests itself
           path: build/app.zip
           retention-days: 1
   windows:
-    name: Windows, fixes ${{ matrix.fixes }} (${{ matrix.system }})
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [macos-15, macos-26, xcode-27]
-        fixes: ["0 1 2 3", "4 5 6 7"]
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: App for the windows
-          path: build
-      - name: Make files that look like real ones
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
-          ditto -x -k build/app.zip build
-      - name: Start it again and again
-        run: bash Scripts/experiment-windows.sh "$PWD/build/Mac Inventory.app" ${{ matrix.fixes }}
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: Windows ${{ matrix.fixes }} (${{ matrix.system }})
-          path: build/results
-          retention-days: 2
-  hover:
-    name: Rest the pointer on controls (${{ matrix.system }})
+    name: Windows and pictures (${{ matrix.system }})
     needs: build
     strategy:
       fail-fast: false
       matrix:
         system: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: App for the windows
+          name: App that tests itself
           path: build
       - name: Make files that look like real ones
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
           ditto -x -k build/app.zip build
-      - name: Rest the pointer on controls
-        run: bash Scripts/experiment-hover.sh "$PWD/build/Mac Inventory.app"
+          mkdir build/results
+      - name: Without the fix
+        run: |
+          for step in leave return; do
+            open -n -W -a "$PWD/build/Mac Inventory.app" --args --self-test $step --output "$PWD/build/without.txt" \
+              -NSQuitAlwaysKeepsWindows YES -ApplePersistenceIgnoreState NO
+            echo "######## without the fix, $step: $(grep "^passed\|^failed" build/without.txt)"
+          done
+      - name: With the fix
+        run: Scripts/self-test.sh "build/Mac Inventory.app" build/results windows pictures
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: Hover (${{ matrix.system }})
+          name: Windows and pictures (${{ matrix.system }})
           path: build/results
           retention-days: 2
