@@ -172,10 +172,12 @@ extension SelfTest {
         return NSRect(x: room.minX + 50, y: room.minY + 30, width: 900, height: 600)
     }
 
-    /// Puts the window somewhere, opens another one, and quits.
+    /// Opens another window, puts that one somewhere, and quits. The place of the window in front is the one that counts.
     func leaveWindows() async throws {
-        try window.setFrame(place, display: true)
+        let first = try window
         try await Self.openNewWindow()
+        try await Self.wait("the new window to be in front") { NSApp.mainWindow.map { $0 != first } ?? false }
+        NSApp.mainWindow?.setFrame(place, display: true)
         try await Task.sleep(for: .seconds(1))
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
