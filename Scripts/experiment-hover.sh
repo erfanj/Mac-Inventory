@@ -9,13 +9,10 @@ mkdir -p "$results" build/Sample.app/Contents/MacOS
 cat > build/sample.swift <<'S'
 import SwiftUI
 
-/// What the area on the right does when the pointer moves over it.
-let area = UserDefaults.standard.string(forKey: "area") ?? "color"
-
 @MainActor @Observable
 final class Model {
-    var place = ""
-    var count = 0
+    var clicks: [String] = []
+    var over: [String] = []
 }
 
 @main
@@ -25,58 +22,66 @@ struct Sample: App {
         WindowGroup {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 30) {
-                    Button("Plain button", systemImage: "star") {}.buttonStyle(.plain).help("A plain button").accessibilityIdentifier("plain")
+                    control("plain").help("Explains plain")
                     Menu("Menu", systemImage: "line.3.horizontal.decrease.circle") { Button("Item") {} }
                         .menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
-                        .help("A menu with something").accessibilityIdentifier("menu")
+                        .help("Explains menu").accessibilityIdentifier("menu")
+                    control("overlay")
+                        .overlay { Explanation(text: "Explains overlay", isPassive: true).accessibilityHidden(true) }
+                        .accessibilityHint("Explains overlay")
+                    control("background")
+                        .background { Explanation(text: "Explains background", isPassive: false).accessibilityHidden(true) }
+                        .accessibilityHint("Explains background")
+                    control("hovered").modifier(Hovered(text: "Explains hovered"))
+                    OldButton().fixedSize()
                     Spacer()
                 }
                 .padding(40)
                 .frame(width: 250)
-                VStack(spacing: 0) {
-                    if area == "color" { Color.blue.opacity(0.2) } else { Area(model: model) }
-                    if area != "quiet" { PlaceText(model: model) }
+                VStack {
+                    Color.blue.opacity(0.2)
+                    Text("clicks \(model.clicks.joined(separator: " ")), over \(model.over.joined(separator: " "))")
+                        .accessibilityIdentifier("state")
                 }
             }
             .frame(width: 800, height: 500)
         }
     }
-}
 
-struct PlaceText: View {
-    let model: Model
-    var body: some View {
-        Text(model.place.isEmpty ? "Nowhere" : model.place).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+    private func control(_ name: String) -> some View {
+        Button(name, systemImage: "star") { model.clicks.append(name) }
+            .buttonStyle(.plain)
+            .onHover { if $0 { model.over.append(name) } }
+            .accessibilityIdentifier(name)
     }
 }
 
-struct Area: NSViewRepresentable {
-    let model: Model
-    func makeNSView(context: Context) -> AreaView { AreaView(model: model) }
-    func updateNSView(_ view: AreaView, context: Context) {}
+/// An explanation that AppKit shows, not SwiftUI.
+struct Explanation: NSViewRepresentable {
+    let text: String
+    let isPassive: Bool
+    func makeNSView(context: Context) -> NSView { isPassive ? PassiveView() : NSView() }
+    func updateNSView(_ view: NSView, context: Context) { view.toolTip = text }
+    final class PassiveView: NSView { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
 }
 
-final class AreaView: NSView {
-    let model: Model
-    init(model: Model) {
-        self.model = model
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.backgroundColor = .init(red: 0, green: 0.5, blue: 0, alpha: 0.2)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+/// SwiftUI's own, but only while the pointer is there.
+struct Hovered: ViewModifier {
+    let text: String
+    @State private var isOver = false
+    func body(content: Content) -> some View {
+        content.help(isOver ? text : "").onHover { isOver = $0 }.accessibilityHint(text)
     }
-    required init?(coder: NSCoder) { fatalError() }
-    override func mouseMoved(with event: NSEvent) { show("\(Int(event.locationInWindow.x / 20))") }
-    override func mouseExited(with event: NSEvent) { show("") }
-    private func show(_ place: String) {
-        guard area != "quiet", place != model.place else { return }
-        if area == "later" {
-            Task { try? await Task.sleep(for: .milliseconds(60)); model.place = place }
-        } else {
-            model.place = place
-        }
+}
+
+struct OldButton: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(title: "AppKit", target: nil, action: nil)
+        button.toolTip = "Explains AppKit"
+        button.setAccessibilityIdentifier("appkit")
+        return button
     }
+    func updateNSView(_ view: NSButton, context: Context) {}
 }
 S
 cat > build/Sample.app/Contents/Info.plist <<'S'
@@ -131,14 +136,37 @@ func send(_ point: CGPoint) {
     event?.post(tap: .cghidEventTap)
     pointer = point
 }
-/// Slowly at first, then fast, then slower and slower. Or fast right from the start.
-func glide(to point: CGPoint, isFast: Bool = false) {
+/// slow: like a careful hand. flick: like a quick hand, a quarter of a second at 120 events per second. fast: fast right
+/// from the start. jump: just one event. nudge: one small step, then a jump.
+func glide(to point: CGPoint, how: String = "slow") {
     let start = pointer
-    for step in 1...50 {
-        let time = Double(step) / 50
-        let part = isFast ? 1 - pow(1 - time, 3) : time * time * (3 - 2 * time)
+    func go(_ part: Double) {
         send(CGPoint(x: (start.x + (point.x - start.x) * part).rounded(), y: (start.y + (point.y - start.y) * part).rounded()))
-        wait(0.01)
+    }
+    switch how {
+    case "jump": go(1)
+    case "nudge":
+        send(CGPoint(x: start.x + 2, y: start.y))
+        wait(0.016)
+        go(1)
+    case "flick":
+        for step in 1...30 {
+            let time = Double(step) / 30
+            go(pow(time, 3) * (10 - 15 * time + 6 * time * time))
+            wait(1 / 120)
+        }
+    default:
+        for step in 1...50 {
+            let time = Double(step) / 50
+            go(how == "fast" ? 1 - pow(1 - time, 3) : time * time * (3 - 2 * time))
+            wait(0.01)
+        }
+    }
+}
+func click(_ point: CGPoint) {
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        wait(0.05)
     }
 }
 func photo(_ name: String) {
@@ -157,28 +185,46 @@ func point(_ name: String) -> CGPoint {
     guard numbers.count == 2 else { return CGPoint(x: 400, y: 12) }
     return CGPoint(x: (room.minX + room.width * numbers[0]).rounded(), y: (room.minY + room.height * numbers[1]).rounded())
 }
+func control(_ name: String) -> AXUIElement? {
+    find(window) { [text($0, "AXTitle"), text($0, "AXDescription"), text($0, "AXIdentifier")].contains(name) }.last
+}
+let quietPlace = CGPoint(x: room.midX, y: room.minY + 8)
 for task in CommandLine.arguments.dropFirst(3) {
-    let options = task.split(separator: ":").map(String.init)
-    let parts = options[0].split(separator: ">").map(String.init)
-    let isFast = options.contains("fast")
-    glide(to: CGPoint(x: 400, y: 12))
-    for _ in 0..<120 where explanation() != nil { wait(0.1) }
+    let parts = task.split(separator: ":").map(String.init)
+    if parts[0] == "click" {
+        for name in parts.dropFirst() {
+            guard let element = control(name) else { print("  \(name): not there"); continue }
+            glide(to: CGPoint(x: frame(of: element).midX, y: frame(of: element).midY))
+            click(pointer)
+            wait(0.2)
+            print("  \(name) explains itself to VoiceOver as “\(text(element, "AXHelp"))”")
+        }
+        let state = control("state").map { text($0, "AXValue") + text($0, "AXTitle") }
+        print("  \(state ?? "no state")")
+        continue
+    }
+    // control:where to:how:how often
+    glide(to: quietPlace)
     wait(0.3)
-    if parts[0] != "menu" { glide(to: point(parts[0])); wait(0.5) }
-    let found = find(window) { [text($0, "AXTitle"), text($0, "AXDescription"), text($0, "AXIdentifier")].contains(parts[1]) }
-    guard let element = found.last else { print("  \(task): not there"); continue }
-    let place = frame(of: element)
-    glide(to: CGPoint(x: place.midX.rounded(), y: place.midY.rounded()), isFast: isFast)
-    var start = Date()
-    while explanation() == nil, Date().timeIntervalSince(start) < 4 { wait(0.05) }
-    guard let size = explanation() else { print("  \(task): NO EXPLANATION"); continue }
-    let appeared = String(format: "%.1f", Date().timeIntervalSince(start))
-    if options.contains("photo") { photo("\(task)") } else { wait(0.4) }
-    glide(to: point(parts[2]), isFast: isFast)
-    start = Date()
-    while explanation() == size, Date().timeIntervalSince(start) < 13 { wait(0.05) }
-    let gone = Date().timeIntervalSince(start)
-    print("  \(task): appeared after \(appeared) s, " + (gone < 1.5 ? "right" : "STAYED FOR \(String(format: "%.1f", gone)) s"))
+    guard let element = control(parts[0]) else { print("  \(task): not there"); continue }
+    var results: [String] = []
+    for _ in 0..<(parts.count > 3 ? Int(parts[3])! : 1) {
+        glide(to: CGPoint(x: frame(of: element).midX.rounded(), y: frame(of: element).midY.rounded()))
+        var start = Date()
+        while explanation() == nil, Date().timeIntervalSince(start) < 4 { wait(0.05) }
+        guard let size = explanation() else { results.append("NO EXPLANATION"); continue }
+        wait(0.4)
+        glide(to: point(parts[1]), how: parts[2])
+        start = Date()
+        while explanation() == size, Date().timeIntervalSince(start) < 3 { wait(0.05) }
+        let gone = Date().timeIntervalSince(start)
+        results.append(gone < 1.5 ? "right" : gone < 3 ? "LATE" : "STAYED")
+        // A click makes all explanations go away.
+        glide(to: quietPlace)
+        if explanation() != nil { click(quietPlace); wait(0.5) }
+        wait(0.3)
+    }
+    print("  \(task): \(results.joined(separator: ", "))")
 }
 S
 swiftc -parse-as-library -target arm64-apple-macos15.0 build/sample.swift -o build/Sample.app/Contents/MacOS/Sample &
@@ -193,24 +239,22 @@ try() { # <name of the executable> <folder> <tasks>
     perl -e 'alarm shift; exec @ARGV' 200 build/hover "$(pgrep -x "$1" | head -1)" "$results/$2" "${@:3}"
 }
 if [ "$app" = samples ]; then
-    for area in color updates; do
-        echo "######## sample, area: $area"
-        open -n build/Sample.app --args -area $area -ApplePersistenceIgnoreState YES
-        sleep 3
-        try Sample "sample $area" "menu>menu>0.7x0.5" "menu>menu>0.7x0.5:fast" "0.7x0.5>menu>0.7x0.5" "0.7x0.5>menu>0.7x0.5:fast" \
-            "menu>menu>0.7x0.5:photo" "0.7x0.5>menu>0.7x0.5:fast:photo" "0.1x0.9>menu>0.1x0.9:fast:photo" "0.7x0.5>plain>0.7x0.5:fast"
-        pkill -x Sample
-        sleep 1
-    done
+    echo "######## sample"
+    open -n build/Sample.app --args -ApplePersistenceIgnoreState YES
+    sleep 3
+    to=0.7x0.5
+    try Sample sample click:plain:overlay:background:hovered plain:$to:slow plain:$to:flick:2 plain:$to:fast plain:$to:jump plain:$to:nudge \
+        menu:$to:flick menu:$to:fast overlay:$to:flick overlay:$to:fast:2 overlay:$to:jump background:$to:fast background:$to:jump \
+        hovered:$to:flick hovered:$to:fast:2 hovered:$to:jump appkit:$to:fast appkit:$to:jump
+    pkill -x Sample
 else
     echo "######## the app"
     home="/Users/Shared/Mac Inventory Demo Home"
     open -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
     sleep 6
     map=0.5x0.6
-    try "Mac Inventory" app "menu>filter>$map" "menu>filter>$map:fast" "$map>filter>$map" "$map>filter>$map:fast" \
-        "menu>filter>$map:photo" "$map>filter>$map:fast:photo" "0.1x0.8>filter>0.1x0.8:fast" "0.85x0.95>filter>0.85x0.95:fast" \
-        "$map>category-video>$map:fast" "$map>View Options>$map:fast" "$map>Scan Again>$map:fast" "$map>filter>$map:fast"
+    try "Mac Inventory" app filter:$map:flick filter:$map:fast:2 filter:0.1x0.8:fast filter:0.85x0.95:fast filter:$map:jump \
+        category-video:$map:flick category-video:$map:fast:2 "View Options:$map:flick" "View Options:$map:fast:2" "Scan Again:$map:fast"
 fi
 ls ~/Library/Logs/DiagnosticReports | grep -i "inventory\|sample" && echo "It crashed."
 exit 0
