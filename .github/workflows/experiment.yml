@@ -3,23 +3,60 @@ name: Experiment
 on:
   push:
     branches: [claude/determined-cori-zlm2jb]
-    paths: [".github/workflows/experiment.yml", "Scripts/experiment/crash.py"]
+    paths: [".github/workflows/experiment.yml"]
 permissions:
   contents: read
 jobs:
-  crash:
-    name: Why do the engine's tests crash (${{ matrix.option }})
+  build:
+    name: Build the experiment
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG PRODUCT_BUNDLE_IDENTIFIER=io.github.erfanj.MacInventory.SelfTest
+          ditto -c -k --keepParent "build/DerivedData/Build/Products/Release/Mac Inventory.app" build/app.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: App for the experiment
+          path: build/app.zip
+          retention-days: 1
+  closing:
+    name: Who keeps what was in a closed window (${{ matrix.system }})
+    needs: build
     strategy:
       fail-fast: false
       matrix:
-        option: ["--sanitize=address", "--sanitize=thread"]
-    runs-on: xcode-27
-    timeout-minutes: 20
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: swift test --package-path Core ${{ matrix.option }} 2>&1 | grep -v "^◇" | tail -100
-        continue-on-error: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: App for the experiment
+          path: build
       - run: |
-          sleep 15
-          ls -t ~/Library/Logs/DiagnosticReports | head -5
-          python3 Scripts/experiment/crash.py $(find ~/Library/Logs/DiagnosticReports -name "*.ips" -newer Core/Package.swift | head -3)
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          ditto -x -k build/app.zip build
+          mkdir -p build/results
+          perl -e 'alarm shift; exec @ARGV' 300 open -n -W -a "$PWD/build/Mac Inventory.app" --args --self-test closing \
+            --output "$PWD/build/results/closing.txt" --limit 120 -ApplePersistenceIgnoreState YES || true
+          grep -v "^  [0-9]* ms" build/results/closing.txt
+          echo "=== leaks"
+          cut -c1-260 "build/results/who keeps it.txt" | head -400
+      - if: ${{ !cancelled() }}
+        run: Scripts/self-test.sh "build/Mac Inventory.app" build/results quit
+  runner:
+    name: What may the UI tests do
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          xcodebuild build-for-testing -quiet -project MacInventory.xcodeproj -scheme MacInventory \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES
+          find build/DerivedData/Build/Products -maxdepth 2 -name "*Runner.app" -print -exec codesign -d --entitlements - {} \;
