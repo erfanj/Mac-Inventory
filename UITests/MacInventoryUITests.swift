@@ -1025,10 +1025,11 @@ final class MacInventoryUITests: XCTestCase {
         let add = app.menuItems.matching(NSPredicate(format: "title == %@", "Add to Collected"))
         XCTAssertTrue(add.firstMatch.waitForExistence(timeout: 5))
         add.allElementsBoundByIndex.first { $0.isHittable }?.click()
-        let collected = app.descendants(matching: .any)["collected"]
-        XCTAssertTrue(collected.staticTexts["Anna’s Wedding.mp4"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove “Anna’s Wedding.mp4” from Collected"].waitForExistence(timeout: 5))
 
-        // Names in the path can be shortened, so it explains itself as well.
+        // Names in the path can be shortened, so all of it is there in full as well.
+        app.groups["map"].hover()
+        XCTAssertTrue(explanation.waitForNonExistence(timeout: 3))
         app.groups["path"].hover()
         XCTAssertTrue(explanation.waitForExistence(timeout: 5))
         keepScreenshot(of: app, "explanation of the path")
