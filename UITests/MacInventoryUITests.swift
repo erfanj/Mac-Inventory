@@ -990,6 +990,8 @@ final class MacInventoryUITests: XCTestCase {
         map.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.93)).hover()
         XCTAssertTrue(path.buttons["node_modules"].waitForExistence(timeout: 3))
         keepScreenshot(of: app, "narrow with a long path")
+        // That's what VoiceOver calls the menu with the three dots.
+        XCTAssertTrue(path.descendants(matching: .any)["Folders in Between"].firstMatch.exists)
         XCTAssertEqual(map.frame, mapFrame)
         XCTAssertEqual(tabs.frame, tabsFrame)
         XCTAssertLessThanOrEqual(app.staticTexts["pathBarSize"].frame.maxX, mapFrame.maxX)
