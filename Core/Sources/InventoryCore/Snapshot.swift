@@ -9,12 +9,25 @@ import Darwin
 /// Keeping it costs next to nothing, because it shares its data with the files that are still there. But if one of them
 /// is deleted, its space only becomes free once the snapshot is gone as well.
 public struct Snapshot: Sendable, Hashable {
+    public enum Kind: Sendable {
+        /// Time Machine makes one of these every hour, on every disk that it backs up. macOS deletes them by itself: after a
+        /// day, or when it needs the space.
+        case local
+        /// One of the backups on a disk that Time Machine backs up to. It stays there for months, until that disk is full.
+        case backup
+        /// From macOS itself, or from another app that makes backups.
+        case other
+    }
+
     public let name: String
 
     public init(name: String) { self.name = name }
 
-    /// Time Machine makes one of these every hour. macOS deletes them by itself: after a day, or when it needs the space.
-    public var isFromTimeMachine: Bool { name.hasPrefix("com.apple.TimeMachine.") }
+    /// Nothing else than the name tells.
+    public var kind: Kind {
+        guard name.hasPrefix("com.apple.TimeMachine.") else { return .other }
+        return name.hasSuffix(".backup") ? .backup : .local
+    }
 
     /// The snapshots of the disk that something is on. Returns nil if there's no way to tell.
     public static func all(onDiskOf path: String) -> [Snapshot]? {

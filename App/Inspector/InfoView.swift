@@ -105,8 +105,8 @@ struct InfoView: View {
         if node.flags.contains(.synthetic) {
             return tree.kind(of: id).isFreeSpace
                 ? "Space that nothing uses."
-                : "Used space that isn’t in any file found by the scan. This includes other parts of macOS, local "
-                    + "Time Machine snapshots, purgeable files, and folders that can’t be read or are left out."
+                : "Used space that isn’t in any file found by the scan. This includes other parts of macOS, Time Machine "
+                    + "snapshots, purgeable files, and folders that can’t be read or are left out."
         }
         if node.flags.contains(.mountPoint) { return "This is another disk. It isn’t part of this scan." }
         if node.flags.contains(.leftOut) {
@@ -156,20 +156,36 @@ private struct HiddenSpaceSections: View {
             }
         }
         if !snapshots.isEmpty {
-            let areFromTimeMachine = snapshots.allSatisfy(\.isFromTimeMachine)
+            let kinds = Set(snapshots.map(\.kind))
+            let kind = kinds.count == 1 ? kinds.first! : .other
             Section {
-                LabeledContent(
-                    areFromTimeMachine ? "Time Machine snapshots" : "Snapshots", value: snapshots.count.formatted())
-                if snapshots.contains(where: \.isFromTimeMachine) {
+                LabeledContent(title(of: kind), value: snapshots.count.formatted())
+                if kinds != [.other] {
                     Button("Open Time Machine Settings…", action: SystemPlace.timeMachineSettings.open)
                 }
             } footer: {
-                Explanation(
-                    "They show how the disk was at some time, and keep what was changed or deleted since then. "
-                        + (areFromTimeMachine
-                            ? "macOS deletes them after a day, or when it needs the space."
-                            : "Disk Utility can list and delete them."))
+                Explanation(explanation(of: kind))
             }
+        }
+    }
+
+    private func title(of kind: Snapshot.Kind) -> String {
+        switch kind {
+        case .local: "Time Machine snapshots"
+        case .backup: "Time Machine backups"
+        case .other: "Snapshots"
+        }
+    }
+
+    private func explanation(of kind: Snapshot.Kind) -> String {
+        let purpose = "They show how the disk was at some time, and keep what was changed or deleted since then."
+        return switch kind {
+        // It doesn't always do that in time.
+        case .local:
+            "\(purpose) macOS deletes them after a day, or when it needs the space. Disk Utility can delete them sooner."
+        case .backup:
+            "Each of them has what was on your Mac at that time. Time Machine deletes the oldest ones when the disk is full."
+        case .other: "\(purpose) Disk Utility can list and delete them."
         }
     }
 }

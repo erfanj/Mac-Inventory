@@ -76,7 +76,9 @@ used are descriptions, screenshots and the way the original behaves.
   - Exact copies have the same `ATTR_CMNEXT_CLONEID`, so it's clear when all of them go together. But once one is changed,
     it counts as a file of its own, and nothing tells that the others still share the rest with it.
 - `fs_snapshot_list` names the snapshots of a disk, and doesn't need an administrator. It's `getattrlistbulk` with one more
-  option.
+  option. Their names tell what they're for. Time Machine's own start with `com.apple.TimeMachine.` and a date. Those with
+  `.local` at the end are gone after a day. On a disk with APFS that it backs up to, each backup is a snapshot with
+  `.backup` at the end, and stays until that disk is full.
 
 ## Treemaps
 

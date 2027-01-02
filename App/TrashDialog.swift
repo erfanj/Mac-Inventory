@@ -98,7 +98,7 @@ extension TrashCandidate {
         let (bytes, held) = (reclaimable.bytes, reclaimable.held)
         if (bytes - held).isNearlyAll(of: bytes) { return nil }
         let part = held.isNearlyAll(of: bytes) ? "it" : "\(held.asFileSize) of it"
-        return snapshots.allSatisfy(\.isFromTimeMachine)
+        return snapshots.allSatisfy { $0.kind == .local }
             ? "Local Time Machine snapshots can keep \(part) for another day, unless macOS needs the space sooner."
             : "Snapshots of the disk keep \(part) until they’re deleted as well."
     }

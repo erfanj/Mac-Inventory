@@ -247,6 +247,16 @@ import Glibc
         #expect(known < 2_999)
         #expect(slow.unknownFiles(in: [.root], of: tree) == 2_999 - known)
     }
+
+    @Test(arguments: [
+        ("com.apple.TimeMachine.2026-08-26-070849.local", Snapshot.Kind.local),
+        // That's how the first ones were called.
+        ("com.apple.TimeMachine.2018-10-17-094512", .local),
+        ("com.apple.TimeMachine.2021-06-02-152057.backup", .backup),
+        ("com.apple.os.update-0123456789ABCDEF", .other),
+        ("com.example.backup", .other),
+    ])
+    func whatSnapshotsAreFor(name: String, kind: Snapshot.Kind) { #expect(Snapshot(name: name).kind == kind) }
 }
 
 #if canImport(Darwin)
@@ -333,7 +343,7 @@ import Glibc
     @Test func theStartupDiskHasASnapshotOfMacOS() throws {
         let snapshots = try #require(Snapshot.all(onDiskOf: "/System/Library"))
         #expect(snapshots.contains { $0.name.hasPrefix("com.apple.os.update-") })
-        #expect(snapshots.allSatisfy { !$0.isFromTimeMachine })
+        #expect(snapshots.allSatisfy { $0.kind == .other })
         #expect(Snapshot.all(onDiskOf: folder.path) != nil)
         #expect(Snapshot.all(onDiskOf: "/dev") == nil, "That isn't a disk")
         #expect(Snapshot.all(onDiskOf: folder.absolute("nothing here")) == nil)
@@ -364,7 +374,7 @@ import Glibc
             let date = snapshot.name.split(separator: ".").first { $0.hasPrefix("20") }
             _ = try? run("/usr/bin/tmutil", ["deletelocalsnapshots", String(date ?? "")])
         }
-        #expect(snapshot.isFromTimeMachine)
+        #expect(snapshot.kind == .local)
 
         #expect(try measure("old") == FreedSpace(bytes: size, held: size))
         try overwrite("growing", at: 1_000_000, bytes: 500_000)
