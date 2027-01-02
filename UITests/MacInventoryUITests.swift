@@ -688,8 +688,11 @@ final class MacInventoryUITests: XCTestCase {
         chip.click()
         XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
 
+        // One comes from the inspector, and one from the menu bar.
         let note = app.descendants(matching: .any)["filterNote"]
-        app.menuBars.menuItems["Larger than 1 GB"].click()
+        let filter = app.descendants(matching: .any)["filter"].firstMatch
+        filter.click()
+        filter.menuItems["Larger than 1 GB"].click()
         XCTAssertTrue(note.staticTexts["7 files, 11.41 GB"].waitForExistence(timeout: 5))
         app.menuBars.menuItems["Not Changed in 2 Years"].click()
         XCTAssertTrue(note.staticTexts["1 file, 1.25 GB"].waitForExistence(timeout: 5))
@@ -996,6 +999,20 @@ final class MacInventoryUITests: XCTestCase {
         XCTAssertTrue(path.buttons["Developer"].exists)
         resize(window, toWidth: width)
         XCTAssertGreaterThan(window.frame.width, 900)
+    }
+
+    /// SwiftUI's own explanations stayed for ten seconds if the pointer left with its very first movement. In a test, it
+    /// always does.
+    @MainActor
+    func testExplanations() {
+        let app = launchWithDemoFolder()
+        let explanation = app.helpTags.firstMatch
+        for name in ["filter", "category-images"] {
+            app.descendants(matching: .any)[name].firstMatch.hover()
+            XCTAssertTrue(explanation.waitForExistence(timeout: 5), name)
+            app.groups["map"].hover()
+            XCTAssertTrue(explanation.waitForNonExistence(timeout: 3), name)
+        }
     }
 
     @MainActor
