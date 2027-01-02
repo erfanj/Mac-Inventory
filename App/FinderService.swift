@@ -26,7 +26,6 @@ final class FinderService: NSObject, NSApplicationDelegate {
         // Only the system says why the app should quit.
         let (event, key) = (NSAppleEventManager.shared().currentAppleEvent, AEKeyword(kAEQuitReason))
         let reason = event?.attributeDescriptor(forKeyword: key) ?? event?.paramDescriptor(forKeyword: key)
-        print("  asked to quit, reason: \(reason?.description ?? "none"), event: \(event?.description ?? "none")")
         return Quitting.shared.ask(isForSystem: reason != nil)
     }
 
