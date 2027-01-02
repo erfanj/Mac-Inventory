@@ -31,6 +31,8 @@ public struct Volume: Identifiable, Hashable, Sendable {
     public let url: URL
     public let name: String
     public let space: Space
+    /// Whether it's a folder of a server. `space` is that of the whole disk there, which can have other folders as well.
+    public let isOnServer: Bool
 
     public var id: URL { url }
     public var isStartupVolume: Bool { url.path == "/" }
@@ -52,11 +54,12 @@ public struct Volume: Identifiable, Hashable, Sendable {
             capacity: Int64(capacity), free: Int64(values.volumeAvailableCapacity ?? 0),
             available: values.volumeAvailableCapacityForImportantUsage ?? 0
         ).plausible
+        isOnServer = values.volumeIsLocal == false
     }
 
     private static let keys: [URLResourceKey] = [
         .isVolumeKey, .volumeLocalizedNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey,
-        .volumeAvailableCapacityForImportantUsageKey,
+        .volumeAvailableCapacityForImportantUsageKey, .volumeIsLocalKey,
     ]
     #else
     /// Returns nil if the location isn't the top level of a volume.
@@ -73,6 +76,7 @@ public struct Volume: Identifiable, Hashable, Sendable {
         space = Space(
             capacity: bytes(info.f_blocks), free: bytes(info.f_bfree), available: bytes(info.f_bavail)
         ).plausible
+        isOnServer = false
     }
     #endif
 }

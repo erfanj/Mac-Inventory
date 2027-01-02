@@ -11,8 +11,12 @@ final class Browser {
         var name: String
         /// How much room the disk has. Nil if it's a folder and not a whole disk.
         var space: Volume.Space?
+        /// Whether it's a folder that a server shares, which looks like a disk.
+        var isOnServer = false
         /// When it was scanned. Nil until that's done for the first time.
         var date: Date?
+
+        var isStartupDisk: Bool { url.filePath == "/" }
 
         init(url: URL) {
             self.url = url
@@ -23,6 +27,7 @@ final class Browser {
             url = volume.url
             name = volume.name
             space = volume.space
+            isOnServer = volume.isOnServer
         }
 
         init(_ scan: SavedScan) {
@@ -36,6 +41,7 @@ final class Browser {
         mutating func lookUp() {
             let volume = Volume(url: url)
             space = volume?.space
+            isOnServer = volume?.isOnServer == true
             name = volume?.name ?? FileManager.default.displayName(atPath: url.filePath)
         }
     }

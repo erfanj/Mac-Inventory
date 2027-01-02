@@ -10,6 +10,8 @@ struct InfoView: View {
     @State private var measurement = Measurement()
     /// The item that should be measured although it has a lot of files.
     @State private var wanted: NodeID?
+    /// Of the disk. Only known once someone has looked at the hidden space.
+    @State private var snapshots: [Snapshot] = []
 
     var body: some View {
         let node = tree[id]
@@ -64,9 +66,7 @@ struct InfoView: View {
                 }
             }
 
-            if node.flags.contains(.synthetic), !tree.isSaved, !tree.kind(of: id).isFreeSpace, let target = browser.target {
-                HiddenSpaceSections(target: target, revision: browser.revision)
-            }
+            if isHiddenSpace, let target = browser.target { HiddenSpaceSections(target: target, snapshots: snapshots) }
 
             if !node.flags.contains(.synthetic) {
                 Section("Where") {
@@ -94,6 +94,18 @@ struct InfoView: View {
             let items = node.flags.contains(.synthetic) || tree.isSaved ? [] : [id]
             await measurement.measure(items, in: tree, with: browser.reclaimableSpace, isWanted: wanted == id)
         }
+        // When the tree has changed, the disk may have as well.
+        .task(id: isHiddenSpace ? browser.revision : nil) {
+            guard isHiddenSpace, let target = browser.target else { return }
+            // The startup disk has one part for macOS, and another one where all files are.
+            let path = target.isStartupDisk ? "/System/Volumes/Data" : target.url.filePath
+            snapshots = await inBackground { Snapshot.all(onDiskOf: path) ?? [] }
+        }
+    }
+
+    /// Whether this is the space that isn't in any file, on a disk that can still be asked about it.
+    private var isHiddenSpace: Bool {
+        tree[id].flags.contains(.synthetic) && !tree.kind(of: id).isFreeSpace && !tree.isSaved
     }
 
     private var isWanted: Binding<Bool> {
@@ -102,12 +114,7 @@ struct InfoView: View {
 
     private func note(about node: FileTree.Node) -> String? {
         let kind = node.isDirectory ? "folder" : "file"
-        if node.flags.contains(.synthetic) {
-            return tree.kind(of: id).isFreeSpace
-                ? "Space that nothing uses."
-                : "Used space that isn’t in any file found by the scan. This includes other parts of macOS, Time Machine "
-                    + "snapshots, purgeable files, and folders that can’t be read or are left out."
-        }
+        if node.flags.contains(.synthetic) { return tree.kind(of: id).isFreeSpace ? "Space that nothing uses." : hiddenSpace }
         if node.flags.contains(.mountPoint) { return "This is another disk. It isn’t part of this scan." }
         if node.flags.contains(.leftOut) {
             return tree.isSaved ? "This folder was left out of the scan." : "Scans leave this folder out. You can change that."
@@ -129,6 +136,14 @@ struct InfoView: View {
         }
         return nil
     }
+
+    private var hiddenSpace: String {
+        let start = "Used space that isn’t in any file found by the scan. "
+        if tree.isOnServer { return start + "Most of it is probably in other folders on the server." }
+        let others = browser.target?.isStartupDisk == true
+            ? "other parts of macOS, Time Machine snapshots, purgeable files" : "other volumes on the same disk, snapshots"
+        return start + "This includes \(others), and folders that can’t be read or are left out."
+    }
 }
 
 extension FileTree {
@@ -143,26 +158,21 @@ extension FileTree {
 /// Tells more about the space that isn't in any file, and where people can do something about it.
 private struct HiddenSpaceSections: View {
     let target: Browser.Target
-    /// Of the tree. When that has changed, the disk may have as well.
-    let revision: Int
-
-    @State private var snapshots: [Snapshot] = []
+    let snapshots: [Snapshot]
 
     var body: some View {
         let purgeable = target.space.map { $0.available - $0.free } ?? 0
-        Section {
-            if purgeable > 0 { LabeledContent("Purgeable", value: purgeable.asFileSize) }
-            Button("Open Storage Settings…", action: SystemPlace.storageSettings.open)
-                .task(id: revision) {
-                    // The startup disk has one part for macOS, and another one where all files are.
-                    let path = target.url.filePath == "/" ? "/System/Volumes/Data" : target.url.filePath
-                    snapshots = await inBackground { Snapshot.all(onDiskOf: path) ?? [] }
+        if purgeable > 0 || target.isStartupDisk {
+            Section {
+                if purgeable > 0 { LabeledContent("Purgeable", value: purgeable.asFileSize) }
+                // They're about the startup disk.
+                if target.isStartupDisk { Button("Open Storage Settings…", action: SystemPlace.storageSettings.open) }
+            } footer: {
+                if purgeable > 0 {
+                    Explanation(
+                        "macOS frees purgeable space by itself when it’s needed. It’s in snapshots, in caches, and in "
+                            + "files that are in iCloud as well.")
                 }
-        } footer: {
-            if purgeable > 0 {
-                Explanation(
-                    "macOS frees purgeable space by itself when it’s needed. It’s in snapshots, in caches, and in files "
-                        + "that are in iCloud as well.")
             }
         }
         if !snapshots.isEmpty {

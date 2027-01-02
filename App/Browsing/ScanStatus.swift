@@ -37,9 +37,11 @@ struct ScanStatus: View {
         .accessibilityIdentifier("scanStatus")
     }
 
-    /// For a volume, it's known how much there is to find. For a folder, it isn't.
+    /// For a disk, it's known how much there is to find. For a folder it isn't, and for a server it can be far too much.
     private var fraction: Double? {
-        guard let space = browser.target?.space, space.capacity > space.free else { return nil }
+        guard let target = browser.target, !target.isOnServer, let space = target.space, space.capacity > space.free else {
+            return nil
+        }
         return min(Double(browser.progress.allocated) / Double(space.capacity - space.free), 1)
     }
 }
