@@ -4,8 +4,8 @@
 //
 //     swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo" [scale]
 //
-// With a scale of 1, the folder takes up about 21 GB. Next to it, there are two smaller ones: one with files that share
-// their data, and one that looks like a home folder with a lot to clean up.
+// With a scale of 1, the folder takes up about 21 GB. Next to it, there are three smaller ones: one with files that share
+// their data, one with a folder that nobody may read, and one that looks like a home folder with a lot to clean up.
 import Foundation
 
 let arguments = CommandLine.arguments
@@ -115,6 +115,14 @@ try! FileManager.default.copyItem(
     at: copies.appending(path: "Films/Premiere.mov"), to: copies.appending(path: "Backup/Premiere.mov"))
 // This starts like a saved scan, but there's nothing more.
 try! Data([0x89] + "MacInv".utf8 + [1, 200, 0, 0, 0]).write(to: copies.appending(path: "Damaged.inventory"))
+
+root = demo + " Locked"
+let locked = root + "/Letters"
+try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked)
+try? FileManager.default.removeItem(atPath: root)
+files("Letters/Letter #.pdf", 5, megabytes: 1...4, days: 10...900)
+files("Photos/IMG_#.heic", 20, megabytes: 2...5, days: 10...900)
+try! FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked)
 
 // A home folder with things in well-known places that someone can do without, and some that look similar.
 root = demo + " Home"

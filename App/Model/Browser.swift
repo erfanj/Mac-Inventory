@@ -441,12 +441,12 @@ final class Browser {
                 rescan(aroundPaths: finishedMoves == movesBefore ? [] : [Array((path + "/").utf8)])
                 checkTrash()
             } catch {
+                let problem = await Self.problem(
+                    with: error, for: folder.map { ($0 as NSString).lastPathComponent } ?? target.name)
                 guard !Task.isCancelled else { return }
                 isScanning = false
                 // If the folder was moved to the Trash in the meantime, there's nothing to say about it.
-                if folder.map({ tree?.node(atPath: $0) != nil }) ?? true {
-                    report(error, for: folder.map { ($0 as NSString).lastPathComponent } ?? target.name)
-                }
+                if folder.map({ tree?.node(atPath: $0) != nil }) ?? true { self.problem = problem }
                 if isPreview || tree == nil { close() }
                 rescan(aroundPaths: [])
                 checkTrash()
@@ -477,14 +477,29 @@ final class Browser {
         }
     }
 
-    private func report(_ error: any Error, for name: String) {
-        let reason =
-            switch error {
-            case ScanError.cannotOpen(_, let number): String(cString: strerror(number)) + "."
-            case ScanError.tooManyItems: "It contains more items than Mac Inventory can handle."
-            default: error.localizedDescription
+    /// Says why a scan failed.
+    private static func problem(with error: any Error, for name: String) async -> Problem {
+        let title = "“\(name)” couldn’t be scanned"
+        let reason: String
+        switch error {
+        case ScanError.cannotOpen(_, EPERM):
+            // That's how macOS keeps apps from what's private, such as the backups of Time Machine. It's the same for other
+            // disks and for folders like Documents, if people have said no when it asked them.
+            if await inBackground({ !FullDiskAccess.isGranted }) {
+                return Problem(
+                    title: title,
+                    message: "macOS protects it. Mac Inventory can read it if you allow Full Disk Access, and then scan "
+                        + "again.",
+                    needsFullDiskAccess: true)
             }
-        problem = Problem(title: "“\(name)” couldn’t be scanned", message: reason)
+            reason = "macOS keeps it from all other apps, even from those with Full Disk Access."
+        case ScanError.cannotOpen(_, ENOENT): reason = "It may have been moved, renamed or deleted."
+        case ScanError.cannotOpen(_, EACCES): reason = "You don’t have permission to read it."
+        case ScanError.cannotOpen(_, let number): reason = String(cString: strerror(number)) + "."
+        case ScanError.tooManyItems: reason = "It contains more items than Mac Inventory can handle."
+        default: reason = error.localizedDescription
+        }
+        return Problem(title: title, message: reason)
     }
 
     // MARK: Writing files

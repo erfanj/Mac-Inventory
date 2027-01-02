@@ -53,6 +53,8 @@ Fixed:
   that old switch when you click “Open System Settings…”, so that you can turn it on again.
 - Since macOS 27.3, it takes several steps to allow Full Disk Access. The app shows them next to System Settings. If you don't
   want to allow it, you can hide the hint on the start screen.
+- If macOS keeps a disk or folder from the app, such as the backups of Time Machine, the app says what you can do. It no
+  longer asks for Full Disk Access because of folders that only macOS itself can read.
 - The start screen no longer lists the disk image that the app comes on.
 - The Help menu no longer says that there isn't any help. It explains how the app works, and lets you report a problem.
 

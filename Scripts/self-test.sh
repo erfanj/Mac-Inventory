@@ -81,13 +81,14 @@ expect_switches() {
 }
 
 # Starts the app while macOS keeps it from some files, with the same error as without the permission, and looks at what the
-# app says. Usage: expect_access <text> [paths]
+# app says. It also scans the folder "Protected" among the results. Usage: expect_access <text> [paths]
 expect_access() {
     local text="$1" profile="(version 1) (allow default)" path
     shift
     for path in "$@"; do profile="$profile (deny file-read-data (subpath \"$path\"))"; done
     perl -e 'alarm shift; exec @ARGV' 60 \
-        sandbox-exec -p "$profile" "$app/Contents/MacOS/Mac Inventory" --self-test access > "$results/access.txt" 2>&1
+        sandbox-exec -p "$profile" "$app/Contents/MacOS/Mac Inventory" --self-test access \
+        --protected "$results/Protected" > "$results/access.txt" 2>&1
     grep -q "^  $text\.$" "$results/access.txt" && return
     echo "It should say \"$text\". It couldn't read: $*"
     cat "$results/access.txt"
@@ -127,7 +128,7 @@ for test in "$@"; do
             continue
         fi
         echo "== Full Disk Access"
-        mkdir -p ~/.Trash ~/Library/Safari
+        mkdir -p ~/.Trash ~/Library/Safari "$results/Protected"
         expect_access "Full Disk Access is on"
         expect_access "Full Disk Access is off" "$access" ~/.Trash ~/Library/Safari ~/Library/Mail
         # People can allow only some folders since macOS 27.3.
@@ -135,12 +136,19 @@ for test in "$@"; do
         # Some day, macOS may keep that file to itself, even if people have allowed everything.
         expect_access "Full Disk Access is on" "$access"
 
+        # It's the same error for the backups of Time Machine, for other disks if people have said no when macOS asked them,
+        # and for some folders of Apple's that no other app can ever read.
+        expect_access "The folder can be read"
+        expect_access "Full Disk Access would help" "$access" ~/.Trash "$results/Protected"
+        expect_access "Full Disk Access wouldn't help" "$results/Protected"
+
         # When people start the app for the first time, it has no settings yet.
         defaults delete "$identifier"
         expect_access "This is the first version"
         expect_access "This is the first version"
         touch "$app/Contents/MacOS/Mac Inventory"
         expect_access "This is an update"
+        rmdir "$results/Protected"
 
         put_old_switch
         # As long as the app doesn't know which build the switch is for, it takes it for that of an earlier version.

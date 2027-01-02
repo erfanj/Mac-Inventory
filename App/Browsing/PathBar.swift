@@ -211,6 +211,8 @@ private struct IssueList: View {
     /// Whether they're from a saved scan. Then it's too late to do something about them.
     let isOld: Bool
 
+    @State private var hasFullDiskAccess = false
+
     /// Nobody reads more than this.
     private static let limit = 500
 
@@ -221,12 +223,17 @@ private struct IssueList: View {
                 .accessibilityAddTraits(.isHeader)
             if !isOld, issues.contains(where: \.isPrivacyRestriction) {
                 HStack(alignment: .firstTextBaseline) {
+                    // On a whole disk, there are always some that only macOS itself can read.
                     Text(
-                        "macOS protects some of them. Mac Inventory can read them if you allow Full Disk Access, and then "
-                            + "scan again."
+                        hasFullDiskAccess
+                            ? "macOS keeps some of them from all other apps, even from those with Full Disk Access."
+                            : "macOS protects some of them. Mac Inventory can read them if you allow Full Disk Access, and "
+                                + "then scan again."
                     )
                     .fixedSize(horizontal: false, vertical: true)
-                    Button("Open System Settings…", action: FullDiskAccess.openSettings)
+                    if !hasFullDiskAccess {
+                        Button("Open System Settings…", action: FullDiskAccess.openSettings)
+                    }
                 }
             }
             List(issues.prefix(Self.limit), id: \.self) { issue in
@@ -250,5 +257,6 @@ private struct IssueList: View {
         }
         .padding()
         .frame(width: 520, height: 340)
+        .onAppear { hasFullDiskAccess = FullDiskAccess.isGranted }
     }
 }

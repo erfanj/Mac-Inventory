@@ -384,7 +384,8 @@ import Glibc
         (0..<getdtablesize()).filter { fcntl($0, F_GETFD) != -1 }.compactMap { descriptor in
             #if canImport(Darwin)
             var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-            return fcntl(descriptor, F_GETPATH, &path) == 0 ? String(cString: path) : nil
+            guard fcntl(descriptor, F_GETPATH, &path) == 0 else { return nil }
+            return path.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
             #else
             return try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/fd/\(descriptor)")
             #endif

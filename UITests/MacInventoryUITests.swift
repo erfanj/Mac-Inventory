@@ -802,6 +802,33 @@ final class MacInventoryUITests: XCTestCase {
     }
 
     @MainActor
+    func testUnreadableFolders() throws {
+        let folder = Self.demoFolder + " Locked"
+        let app = launch("--scan", folder)
+        let button = app.buttons["1 not readable"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        button.click()
+        let list = app.popovers.firstMatch
+        XCTAssertTrue(list.staticTexts[folder + "/Letters"].waitForExistence(timeout: 5))
+        XCTAssertTrue(list.staticTexts["Permission denied"].exists)
+        // That wouldn't help.
+        XCTAssertFalse(list.buttons["Open System Settings…"].exists)
+        keepScreenshot(of: app, "unreadable folders")
+        try lookForMistakes(in: app, "the list of unreadable folders")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(list.waitForNonExistence(timeout: 5))
+
+        let other = launch("--scan", folder + "/Letters")
+        let text = NSPredicate(format: "value == %@", "“Letters” couldn’t be scanned")
+        let message = other.staticTexts.matching(text).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        keepScreenshot(of: other, "unreadable folder")
+        other.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(other.buttons["Home Folder"].exists)
+    }
+
+    @MainActor
     func testOpeningADamagedScan() {
         let app = launch("--scan", Self.demoFolder + " Copies/Damaged.inventory")
         let text = NSPredicate(format: "value == %@", "“Damaged.inventory” couldn’t be opened")
