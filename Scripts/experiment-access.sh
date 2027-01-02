@@ -109,6 +109,30 @@ func name(_ element: AXUIElement) -> String {
     guard own.isEmpty, let parent = get(element, "AXParent") else { return own }
     return find(parent as! AXUIElement, where: { text($0, "AXRole") == "AXStaticText" }).map { text($0, "AXValue") }.joined(separator: " ")
 }
+func frame(_ element: AXUIElement) -> CGRect {
+    var point = CGPoint.zero, size = CGSize.zero
+    if let value = get(element, "AXPosition") { AXValueGetValue(value as! AXValue, .cgPoint, &point) }
+    if let value = get(element, "AXSize") { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+    return CGRect(origin: point, size: size)
+}
+if arguments[1] == "sheet" {
+    let fields = windows.flatMap { find($0, where: { text($0, "AXRole") == "AXTextField" }) }
+    for field in fields {
+        print("field", text(field, "AXSubrole"), text(field, "AXValue"), text(field, "AXDescription"), frame(field))
+    }
+    let name = fields.first { text($0, "AXSubrole") != "AXSecureTextField" && text($0, "AXSubrole") != "AXSearchField" }
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    for window in all { print(window[kCGWindowOwnerName as String] ?? "", window[kCGWindowBounds as String] ?? "") }
+    // Otherwise it's where it was in the pictures, which are as large as the screen.
+    let point = name.map { CGPoint(x: frame($0).midX, y: frame($0).midY) } ?? CGPoint(x: 512, y: 400)
+    print("click", point)
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    Thread.sleep(forTimeInterval: 0.5)
+    exit(0)
+}
 let switches = windows.flatMap { find($0, where: { ["AXCheckBox", "AXSwitch"].contains(text($0, "AXRole")) }) }
 if arguments[1] == "list" {
     print("  switches: " + switches.map { "\(name($0)) = \(text($0, "AXValue"))" }.joined(separator: ", "))
@@ -136,7 +160,9 @@ E
 swiftc -swift-version 5 build/pane.swift -o build/pane || exit 1
 
 # The switch wants the password of someone who can administer this Mac.
-sudo sysadminctl -addUser helper -password access-test -admin > /dev/null 2>&1
+sudo sysadminctl -addUser helper -password access-test -admin 2>&1 | tail -1
+sudo sysadminctl -resetPasswordFor "$USER" -newPassword access-test -adminUser helper -adminPassword access-test 2>&1 | tail -1
+for user in helper "$USER"; do dscl . -authonly $user access-test > /dev/null 2>&1 && echo "The password of $user is known."; done
 
 row() {
     sudo sqlite3 "$database" "select 'auth_value ' || auth_value || ', reason ' || auth_reason || ', changed ' || datetime(last_modified, 'unixepoch')
@@ -175,9 +201,14 @@ press() {
     build/pane "${2:-press}" "Access Test"
     picture "$1"
     [ "$(row)" = "$before" ] || return
-    osascript -e 'tell application "System Events"' -e 'keystroke tab using shift down' -e 'delay 0.3' \
-        -e 'keystroke "a" using command down' -e 'keystroke "helper"' -e 'delay 0.3' -e 'keystroke tab' -e 'delay 0.3' \
-        -e 'keystroke "access-test"' -e 'delay 0.3' -e 'key code 36' -e 'end tell'
+    # The name is that of the person who's logged in, and only a click gets there.
+    build/pane sheet >> "$results/sheet.txt" 2>&1
+    osascript -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'keystroke "helper"' \
+        -e 'delay 0.3' -e 'keystroke tab' -e 'delay 0.3' -e 'keystroke "a" using command down' \
+        -e 'keystroke "access-test"' -e 'end tell'
+    sleep 1
+    picture "$1, before the button"
+    osascript -e 'tell application "System Events" to key code 36'
     sleep 4
     picture "$1, after the password"
 }
