@@ -1,0 +1,14 @@
+# Temporary.
+name: Experiment
+on:
+  push:
+    paths: [.github/workflows/experiment.yml]
+permissions:
+  contents: read
+jobs:
+  shares:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash Scripts/experiment-shares.sh tests
