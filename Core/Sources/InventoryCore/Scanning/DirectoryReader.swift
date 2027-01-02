@@ -129,16 +129,22 @@ struct PortableDirectoryReader: DirectoryReader {
         var folder = stat()
         guard fstat(descriptor, &folder) == 0 else { return errno }
 
+        var failure: Int32 = 0
         while true {
             errno = 0
-            guard let item = readdir(stream) else { return errno }
+            guard let item = readdir(stream) else { return errno == 0 ? failure : errno }
             withUnsafePointer(to: &item.pointee.d_name) { tuple in
                 let name = UnsafeRawPointer(tuple).assumingMemoryBound(to: CChar.self)
                 let length = strlen(name)
                 if name[0] == 0x2E, length == 1 || (length == 2 && name[1] == 0x2E) { return }  // "." and ".."
 
                 var info = stat()
-                guard fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return }
+                guard fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+                    // What was deleted a moment ago isn't missing. But some folders only tell the names of what's in them,
+                    // and a server can stop answering at any time. The folder must not look empty then.
+                    if errno != ENOENT, failure == 0 { failure = errno }
+                    return
+                }
                 var attributes = EntryAttributes()
                 switch info.st_mode & S_IFMT {
                 case S_IFREG: attributes.type = .file

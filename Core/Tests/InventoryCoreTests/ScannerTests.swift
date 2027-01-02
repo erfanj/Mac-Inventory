@@ -295,6 +295,19 @@ import Glibc
         #expect(result.tree[.root].fileCount == 1)
     }
 
+    /// Such a folder tells the names of what's in it, and nothing else.
+    @Test(.enabled(if: geteuid() != 0, "An administrator can read everything"), arguments: [false, true])
+    func foldersWithNothingButNamesAreReported(isPortable: Bool) throws {
+        try folder.makeFile("names/file.txt", bytes: 10)
+        try folder.makeFile("open/file.txt", bytes: 10)
+        chmod(folder.absolute("names"), 0o444)
+        let result = try scan(portably: isPortable)
+        #expect(result.issues.map(\.path) == [folder.absolute("names")])
+        #expect(result.issues.first?.errorNumber == EACCES)
+        #expect(!result.tree.isComplete([.root]))
+        #expect(result.tree[.root].fileCount == 1)
+    }
+
     private func volume(of path: String) -> dev_t? {
         var info = stat()
         var flags = AT_SYMLINK_NOFOLLOW
