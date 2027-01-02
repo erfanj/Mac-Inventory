@@ -104,6 +104,9 @@ final class TreemapNSView: NSView {
             (picture, scene, transition) = (nil, nil, nil)
             labels.removeAll()
             (canvas.isHidden, overlay.isHidden) = (true, true)
+            // The pictures are large, and SwiftUI can keep views around after their window was closed.
+            withoutImplicitAnimations { canvas.content.contents = nil }
+            buffers?.removeAll()
             return
         }
         guard let previous, picture != nil else { return update(over: 0) }

@@ -34,6 +34,9 @@ public final class TreemapBuffers {
         return textures.last
     }
 
+    /// Frees the memory. What's on screen stays there for as long as a layer shows it.
+    public func removeAll() { textures = [] }
+
     private func makeTexture(width: Int, height: Int) -> MTLTexture? {
         let properties: [CFString: Any] = [
             kIOSurfaceWidth: width, kIOSurfaceHeight: height, kIOSurfaceBytesPerElement: 4,

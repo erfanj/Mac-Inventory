@@ -17,6 +17,8 @@ extension SelfTest {
         }
 
         var windows: [NSWindow] { NSApp.windows.filter { $0.isVisible && $0.canBecomeMain } }
+        /// The maps of all windows, without keeping them.
+        var maps: [() -> TreemapNSView?] = []
         /// What the windows show, once their scans are done.
         var titles: [String] { windows.map { $0.subtitle == "Scanning…" ? "a scan" : $0.title }.sorted() }
         func expect(_ names: some Sequence<String>, _ situation: String) async throws {
@@ -43,8 +45,16 @@ extension SelfTest {
             try await expect(["Mac Inventory"], "a new window")
         }
         func closeAll() async throws {
-            for window in windows { window.performClose(nil) }
+            for window in windows {
+                if let map = Monkey.view(TreemapNSView.self, in: window.contentView) { maps.append { [weak map] in map } }
+                window.performClose(nil)
+            }
             try await Self.wait("the windows to close") { windows.isEmpty }
+        }
+        /// Shows whether something is left of windows that were closed.
+        func describeMemory(_ situation: String) {
+            let kept = maps.count { $0() != nil }
+            print("  memory \(situation): \(Self.memory), \(kept) of \(maps.count) maps are still there")
         }
         func answer(_ title: String) async throws {
             try await Self.wait("the question") { NSApp.modalWindow != nil }
@@ -103,11 +113,19 @@ extension SelfTest {
         open(places[8..<20])
         try await answer("Open")
         try await expect(names[3..<20], "a lot of them")
-        print("  memory with \(windows.count) windows: \(Self.memory)")
+        describeMemory("with \(windows.count) windows")
         act("close all windows")
         try await closeAll()
         try await Task.sleep(for: .seconds(1))
-        print("  memory without windows: \(Self.memory)")
+        describeMemory("without windows")
+        act("open and close windows again and again")
+        for _ in 0..<4 {
+            open(places[0..<6])
+            try await expect(names[0..<6], "once more")
+            try await closeAll()
+            try await Task.sleep(for: .seconds(1))
+            describeMemory("without them")
+        }
     }
 }
 #endif
