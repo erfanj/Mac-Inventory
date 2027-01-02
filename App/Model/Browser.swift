@@ -493,7 +493,7 @@ final class Browser {
                     needsFullDiskAccess: true)
             }
             reason = "macOS keeps it from all other apps, even from those with Full Disk Access."
-        case ScanError.cannotOpen(_, ENOENT): reason = "It may have been moved, renamed or deleted."
+        case ScanError.cannotOpen(_, ENOENT): reason = "It may have been moved, renamed, deleted or ejected."
         case ScanError.cannotOpen(_, EACCES): reason = "You don’t have permission to read it."
         case ScanError.cannotOpen(_, let number): reason = String(cString: strerror(number)) + "."
         case ScanError.tooManyItems: reason = "It contains more items than Mac Inventory can handle."

@@ -197,6 +197,12 @@ public struct FileTree: Sendable {
         nodes[id.index].children.compactMap { nodes[$0].flags.contains(.removed) ? nil : NodeID($0) }
     }
 
+    /// Whether this is on a server, where nothing can be moved to the Trash.
+    public var isOnServer: Bool { !volume.isLocal }
+
+    /// Whether this is on another disk that can only be read, such as a DVD.
+    public var isOnReadOnlyDisk: Bool { volume.isReadOnly && !volume.isStartupVolume }
+
     /// Whether an item can be moved to the Trash.
     public func canMoveToTrash(_ id: NodeID) -> Bool {
         id != .root && !isSaved && volume.hasTrash

@@ -25,6 +25,7 @@ Fixed:
   in them can. The same goes for folders with another disk in them.
 - If macOS doesn't let the app move something, for example an app from the App Store, the app says so and shows it in Finder,
   which can do it with a password.
+- On servers and on disks that can only be read, nothing can go to the Trash. The Info panel now says why.
 - If you quit the app right after you've thrown something away, it finishes that first.
 - ⌘Z works as soon as something is on its way to the Trash, and if you've taken back several moves, you can do all of them
   again.

@@ -123,10 +123,20 @@ struct InfoView: View {
             return "This \(kind) has more than one name. Its space only becomes free when all of them are deleted."
         }
         if node.flags.contains(.systemProtected) { return "macOS protects this item. It can’t be deleted." }
+        if id != .root, let obstacle = tree.trashObstacle { return obstacle }
         if node.flags.contains(.essential), id != .root {
             return "Your Mac or an app needs this folder, so it has to stay. What’s inside can go."
         }
         return nil
+    }
+}
+
+extension FileTree {
+    /// Why nothing on this disk can be moved to the Trash, if that's so.
+    fileprivate var trashObstacle: String? {
+        if isSaved { return nil }
+        if isOnServer { return "Servers don’t have a Trash. In Finder, you can delete things there for good." }
+        return isOnReadOnlyDisk ? "This disk can only be read, so nothing on it can be deleted." : nil
     }
 }
 
@@ -221,11 +231,8 @@ struct GroupInfoView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("selectedItems")
-                if group.count < count {
-                    Label("Some are inside others. They only count once.", systemImage: "info.circle")
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                if group.count < count { remark("Some are inside others. They only count once.") }
+                if let obstacle = tree.trashObstacle { remark(obstacle) }
             }
 
             Section {
@@ -245,6 +252,12 @@ struct GroupInfoView: View {
             let items = tree.isSaved ? [] : group.items
             await measurement.measure(items, in: tree, with: browser.reclaimableSpace, isWanted: wanted == group)
         }
+    }
+
+    private func remark(_ text: String) -> some View {
+        Label(text, systemImage: "info.circle")
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var isWanted: Binding<Bool> {

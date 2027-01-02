@@ -81,6 +81,7 @@ import Testing
         #expect(volume.isLocal && !volume.isReadOnly && !volume.isStartupVolume)
         #expect(volume.hasLastingNumbers == !format.contains("FAT"))
         #expect(volume.identifier != nil)
+        #expect(!first.tree.isOnServer && !first.tree.isOnReadOnlyDisk)
         for id in first.ids { #expect(first.tree.canMoveToTrash(id)) }
         expect(first, .same, "after the scan")
         let things = try first.tree.id("Things")
@@ -99,6 +100,7 @@ import Testing
         try attach("one", "-readonly")
         expect(first, recognized, "on the disk that can only be read")
         let readOnly = try scanThings()
+        #expect(readOnly.tree.isOnReadOnlyDisk)
         for id in readOnly.ids { #expect(!readOnly.tree.canMoveToTrash(id)) }
         try eject()
         try attach("one")
