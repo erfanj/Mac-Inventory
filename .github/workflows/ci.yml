@@ -203,6 +203,7 @@ jobs:
   # Temporary.
   experiment:
     name: Take pictures for the README
+    if: ${{ !cancelled() && needs.self-test-app.result == 'success' }}
     needs: self-test-app
     runs-on: xcode-27
     timeout-minutes: 12
