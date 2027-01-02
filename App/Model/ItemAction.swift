@@ -85,7 +85,11 @@ extension Browser {
         case .zoomIn: display(last)
         case .quickLook:
             if previewURL == nil {
-                withFiles(of: [last]) { [self] urls in previewURL = urls.first }
+                let revision = treeRevision
+                withFiles(of: [last]) { [self] urls in
+                    // The window may show something else by now, or be closed.
+                    if revision == treeRevision { previewURL = urls.first }
+                }
             } else {
                 previewURL = nil
             }

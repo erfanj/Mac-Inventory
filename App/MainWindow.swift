@@ -59,8 +59,9 @@ struct MainWindow: View {
         if browser.target == nil { StartView(browser: browser) } else { BrowserView(browser: browser) }
     }
 
+    /// Without the window, the message has one of its own. It must not bring back a window that was closed a moment ago.
     private var hasProblem: Binding<Bool> {
-        Binding { browser.problem != nil } set: { if !$0 { browser.problem = nil } }
+        Binding { browser.problem != nil && browser.hasWindow } set: { if !$0 { browser.problem = nil } }
     }
 }
 
