@@ -2,77 +2,74 @@
 import AppKit
 import InventoryCore
 
-/// Temporary. Do windows keep their scans as tabs?
+/// Temporary. What does macOS do when someone wants to quit while the app is waiting already?
 extension SelfTest {
-    func testTabs() async throws {
-        let names = (1...4).map { "Folder \($0)" }
-        let places = names.map { folder.appending(path: $0, directoryHint: .isDirectory) }
-        for place in places {
-            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
-            try Data(repeating: 1, count: 20_000).write(to: place.appending(path: "File"))
+    func testAsking() async throws {
+        let way = Self.value(of: "--way") ?? ""
+        let start = ContinuousClock.now
+        func say(_ text: String) {
+            let time = (ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds], width: .narrow))
+            print("  \(time) in \(RunLoop.main.currentMode?.rawValue ?? "no mode"): \(text)")
         }
-        var windows: [NSWindow] { NSApp.windows.filter(\.canBecomeMain) }
-        var pictures = 0
-        func describe(_ moment: String) async throws {
-            print("  == \(moment): key \(NSApp.keyWindow?.windowNumber ?? 0), hasWindow \(browser.hasWindow), target \(browser.target?.name ?? "none")")
-            for window in windows {
-                print("    \(window.windowNumber) “\(window.title)”, visible: \(window.isVisible), on screen: \(window.occlusionState.contains(.visible)), tabs: \(window.tabbedWindows?.count ?? 0), selected: \(window.tabGroup?.selectedWindow?.windowNumber ?? 0), mode: \(window.tabbingMode.rawValue), bar: \(window.tabGroup?.isTabBarVisible ?? false), identifier: \(window.tabbingIdentifier.suffix(60))")
-            }
-            pictures += 1
-            if let window = NSApp.keyWindow { print("picture \(window.windowNumber) \(pictures)") }
-            try await Task.sleep(for: .seconds(1))
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
+            say("event “\(event.charactersIgnoringModifiers ?? "")”")
+            return event
         }
-        func selectEach() async throws {
-            for window in windows {
-                if let group = window.tabGroup, group.windows.count > 1 {
-                    group.selectedWindow = window
-                } else {
-                    window.makeKeyAndOrderFront(nil)
-                }
-                try await Task.sleep(for: .milliseconds(700))
+        for name in [
+            NSMenu.willSendActionNotification, NSMenu.didSendActionNotification, NSApplication.willTerminateNotification,
+        ] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                nonisolated(unsafe) let item = note.userInfo?["MenuItem"] as? NSMenuItem
+                MainActor.assumeIsolated { say("\(name.rawValue) \(item?.title ?? "")") }
             }
         }
-        func describeMenus() {
-            for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
-                menu.update()
-                for item in menu.items where item.title.contains("Tab") || item.title.contains("Merge") {
-                    print("    menu \(menu.title): “\(item.title)”, enabled: \(item.isEnabled), hidden: \(item.isHidden)")
-                }
-            }
+        var quitItem: NSMenuItem? {
+            NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first { $0.keyEquivalent == "q" }
         }
-        print("  preference: \(NSWindow.userTabbingPreference.rawValue), allowed: \(NSWindow.allowsAutomaticWindowTabbing)")
-        browser.open(anyOf: places)
+        func describe(_ situation: String) {
+            quitItem?.menu?.update()
+            let action = quitItem?.action.map(NSStringFromSelector) ?? "none"
+            say(
+                "\(situation): item “\(quitItem?.title ?? "none")”, enabled: \(quitItem?.isEnabled ?? false), action: \(action), "
+                    + "target: \(quitItem?.target.map { String(describing: type(of: $0)) } ?? "none"), "
+                    + "modal window: \(NSApp.modalWindow != nil), shutting down: \(Errand.isWaiting)")
+        }
+        func pressKeys() {
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: "q",
+                charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)
+            if let event { NSApp.postEvent(event, atStart: false) }
+        }
+
+        describe("before")
+        browser.write(to: folder.appending(path: "Stuck.csv")) { DispatchSemaphore(value: 0).wait() }
+        pressKeys()
         try await Task.sleep(for: .seconds(4))
-        try await describe("opened")
-        describeMenus()
-        try await selectEach()
-        try await describe("each of them selected")
-        windows.first?.mergeAllWindows(nil)
-        try await Task.sleep(for: .seconds(2))
-        try await describe("merged")
-        try await selectEach()
-        try await describe("each of them selected once more")
-        if let first = windows.first {
-            for other in windows.dropFirst() where other.tabGroup !== first.tabGroup || other.tabGroup == nil {
-                first.addTabbedWindow(other, ordered: .above)
-            }
+        describe("while it waits")
+        switch way {
+        case "keys": pressKeys()
+        case "item":
+            if let menu = quitItem?.menu, let item = quitItem { menu.performActionForItem(at: menu.index(of: item)) }
+        case "terminate": DispatchQueue.main.async { NSApp.terminate(nil) }
+        case "running": say("\(NSRunningApplication.current.terminate())")
+        case "script":
+            let command = Process()
+            command.executableURL = URL(filePath: "/usr/bin/osascript")
+            command.arguments = ["-e", "ignoring application responses", "-e",
+                "tell application id \"\(Bundle.main.bundleIdentifier ?? "")\" to quit", "-e", "end ignoring"]
+            try command.run()
+        case "reply": NSApp.reply(toApplicationShouldTerminate: true)
+        default: break
         }
-        try await Task.sleep(for: .seconds(2))
-        try await describe("added as tabs")
-        describeMenus()
-        try await selectEach()
-        try await describe("each tab selected")
-        NSApp.keyWindow?.newWindowForTab(nil)
-        try await Task.sleep(for: .seconds(2))
-        try await describe("a new tab")
-        NSApp.keyWindow?.moveTabToNewWindow(nil)
-        try await Task.sleep(for: .seconds(2))
-        try await describe("moved to a new window")
-        NSApp.hide(nil)
+        try await Task.sleep(for: .seconds(4))
+        describe("afterwards")
+        NSApp.reply(toApplicationShouldTerminate: false)
         try await Task.sleep(for: .seconds(1))
-        NSApp.unhideWithoutActivation()
+        describe("after the answer no")
+        pressKeys()
         try await Task.sleep(for: .seconds(1))
-        try await describe("hidden for a while")
+        describe("after another ⌘Q")
     }
 }
 #endif

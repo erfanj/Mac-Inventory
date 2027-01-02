@@ -27,7 +27,10 @@ final class Errand {
 
     /// Lets the app quit as soon as nothing is left to do. Someone who asks again after a few seconds doesn't want to wait
     /// any longer, for example for a server that doesn't answer.
+    static var isWaiting: Bool { quitRequest != nil }
+
     static func quit(at now: ContinuousClock.Instant = .now) -> NSApplication.TerminateReply {
+        print("  applicationShouldTerminate, \(unfinished.count) unfinished, \(quitRequest == nil ? "the first time" : "again")")
         guard !unfinished.isEmpty else { return .terminateNow }
         guard let first = quitRequest else {
             quitRequest = now

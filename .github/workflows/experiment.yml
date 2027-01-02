@@ -23,8 +23,8 @@ jobs:
           name: App for the experiment
           path: build/app.zip
           retention-days: 1
-  tabs:
-    name: Windows as tabs (${{ matrix.system }})
+  asking:
+    name: Quit twice (${{ matrix.system }})
     needs: build
     strategy:
       fail-fast: false
@@ -40,29 +40,20 @@ jobs:
           path: build
       - run: |
           ditto -x -k build/app.zip build
-          mkdir -p build/results/tabs
-          for mode in automatic always; do
-            output="$PWD/build/results/tabs/$mode.txt"
-            (while sleep 0.2; do
-              sed -n 's/^picture //p' "$output" 2> /dev/null | while read -r window name; do
-                picture="build/results/tabs/$mode $name.png"
-                [ -f "$picture" ] || screencapture -x -o -l"$window" "$picture"
-              done
-            done) &
-            camera=$!
-            arguments=()
-            [ $mode = automatic ] || arguments=(-AppleWindowTabbingMode $mode)
-            perl -e 'alarm shift; exec @ARGV' 200 open -n -W -a "$PWD/build/Mac Inventory.app" --args --self-test tabs \
-              --output "$output" -ApplePersistenceIgnoreState YES ${arguments[@]+"${arguments[@]}"} || true
-            kill $camera
-            echo "##### $mode"
-            cat "$output"
+          mkdir -p build/results/asking
+          for way in keys item terminate running script reply; do
+            output="$PWD/build/results/asking/$way.txt"
+            perl -e 'alarm shift; exec @ARGV' 60 open -n -W -a "$PWD/build/Mac Inventory.app" --args --self-test asking \
+              --way $way --output "$output" -ApplePersistenceIgnoreState YES || true
+            pkill -f "build/Mac Inventory.app/Contents/MacOS/" || true
+            echo "##### $way"
+            head -60 "$output"
           done
       - if: ${{ !cancelled() }}
-        run: Scripts/self-test.sh "build/Mac Inventory.app" build/results quit quit windows
+        run: Scripts/self-test.sh "build/Mac Inventory.app" build/results windows
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: Tabs (${{ matrix.system }})
+          name: Asking (${{ matrix.system }})
           path: build/results
           retention-days: 2
