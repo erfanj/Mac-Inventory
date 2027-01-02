@@ -1,4 +1,4 @@
-# Temporary.
+# Temporary. Second try.
 name: Experiment with windows
 on:
   push:
@@ -9,24 +9,20 @@ permissions:
   actions: read
 jobs:
   build:
-    name: Build a possible fix
+    name: Build the fix
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: |
           mkdir build
-          swiftc Scripts/experiment.swift -o build/controls
-          git apply Scripts/experiment-windows.patch
           xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES
           ditto -c -k --keepParent "build/DerivedData/Build/Products/Release/Mac Inventory.app" build/app.zip
       - uses: actions/upload-artifact@v7
         with:
           name: App for the windows
-          path: |
-            build/app.zip
-            build/controls
+          path: build/app.zip
           retention-days: 1
   windows:
     name: Where windows come back (${{ matrix.system }})
@@ -59,20 +55,38 @@ jobs:
           hdiutil detach "$PWD/build/mounted"
           ditto -x -k build/app.zip build/apps/after
       - name: Start both again and again
-        run: bash Scripts/experiment-windows.sh build/apps before after
-      - name: Rest the pointer on controls
-        if: ${{ !cancelled() }}
-        run: |
-          chmod +x build/controls
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '$PWD/build/controls', 1, 2, 3, 1, 0, 'UNUSED', 0);" || true
-          defaults write -g NSQuitAlwaysKeepsWindows -bool false
-          home="/Users/Shared/Mac Inventory Demo Home"
-          open -n -a "$PWD/build/apps/after/Mac Inventory.app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
-          sleep 8
-          perl -e 'alarm shift; exec @ARGV' 200 build/controls "$(pgrep -f 'after/Mac Inventory.app/Contents/MacOS/' | head -1)" hover build/results
+        run: bash Scripts/experiment-windows.sh build/apps
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: Windows (${{ matrix.system }})
+          path: build/results
+          retention-days: 2
+  hover:
+    name: Rest the pointer on controls (${{ matrix.system }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: App for the windows
+          path: build
+      - name: Make files that look like real ones
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          ditto -x -k build/app.zip build
+      - name: Rest the pointer on controls
+        run: bash Scripts/experiment-hover.sh "$PWD/build/Mac Inventory.app"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Hover (${{ matrix.system }})
           path: build/results
           retention-days: 2

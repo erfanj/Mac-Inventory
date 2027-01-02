@@ -1,4 +1,4 @@
-# Temporary. Second try.
+# Temporary. Third try.
 name: Experiment
 on:
   push:
@@ -15,8 +15,6 @@ jobs:
       - uses: actions/checkout@v7
       - run: |
           mkdir build
-          clang -fobjc-arc -framework Cocoa -mmacosx-version-min=15.0 -o build/retina Scripts/retina-display.m
-          git apply Scripts/experiment.patch
           xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG PRODUCT_BUNDLE_IDENTIFIER=io.github.erfanj.MacInventory.SelfTest
@@ -24,9 +22,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: App for the experiment
-          path: |
-            build/app.zip
-            build/retina
+          path: build/app.zip
           retention-days: 1
   sidebar:
     name: Look at the sidebar (${{ matrix.system }})
@@ -47,48 +43,27 @@ jobs:
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
-      - name: Look at the sidebar
+      - name: Take all pictures
         run: |
           ditto -x -k build/app.zip build
-          chmod +x build/retina
-          results="$PWD/build/results"
-          mkdir -p "$results"
-          build/retina &
-          display=$!
-          sleep 4
-          watch() {
-            while sleep 0.2; do
-              sed -n 's/^picture //p' "$results/$1.txt" 2> /dev/null | while read -r window name; do
-                [ -f "$results/$name.png" ] || screencapture -x -o -l"$window" "$results/$name.png"
-              done
-            done
-          }
-          look() {
-            watch "$1" &
-            camera=$!
-            perl -e 'alarm shift; exec @ARGV' 120 \
-              open -n -W -a "$PWD/build/Mac Inventory.app" --args --self-test sidebar \
-              --demo "/Users/Shared/Mac Inventory Demo" --pictures "$results" --title "$1" \
-              --output "$results/$1.txt" -ApplePersistenceIgnoreState YES || true
-            pkill -f "build/Mac Inventory.app/Contents/MacOS/" || true
-            kill $camera || true
-          }
-          look without
+          Scripts/self-test.sh "build/Mac Inventory.app" build/normal pictures
+      - name: Take all pictures with more contrast
+        if: ${{ !cancelled() }}
+        run: |
           defaults write com.apple.universalaccess increaseContrast -bool true
           defaults write com.apple.universalaccess reduceTransparency -bool true
           defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -int 1
           defaults write com.apple.Accessibility DarkenSystemColors -int 1
-          look with
-          kill $display || true
-          cat "$results"/*.txt
-      - name: Take all pictures with more contrast
+          Scripts/self-test.sh "build/Mac Inventory.app" build/more pictures
+      - name: Open and close windows, and quit
         if: ${{ !cancelled() }}
-        run: Scripts/self-test.sh "build/Mac Inventory.app" build/more pictures
+        run: Scripts/self-test.sh "build/Mac Inventory.app" build/windows windows quit
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: Sidebar (${{ matrix.system }})
           path: |
-            build/results
+            build/normal
             build/more
+            build/windows
           retention-days: 2

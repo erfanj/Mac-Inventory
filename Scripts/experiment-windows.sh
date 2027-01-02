@@ -73,31 +73,48 @@ forget() {
     rm -rf ~/Library/"Saved Application State/$id.savedState"
 }
 
-system_profiler SPDisplaysDataType | grep -i "resolution\|looks like"
-for name in "$@"; do
+install() {
     rm -rf "$app"
-    ditto "$apps/$name/Mac Inventory.app" "$app"
-    for keeps in false true; do
-        defaults write -g NSQuitAlwaysKeepsWindows -bool $keeps
-        echo "######## $name, macOS keeps windows: $keeps"
-        forget
-        echo "first start:              $(start)"
-        build/tool quit
-        echo "started again:            $(start)"
-        screencapture -x "$results/$name $keeps again.png"
-        build/tool place 90 80 880 560
-        echo "resized and moved:        $(build/tool windows)"
-        build/tool quit
-        echo "started again:            $(start)"
-        screencapture -x "$results/$name $keeps after resizing.png"
-        build/tool quit
-        echo "and once more:            $(start)"
-        # As if macOS had ended it for a restart.
-        build/tool kill
-        sleep 1
-        echo "after it was ended:       $(start)"
-        build/tool quit
-    done
+    ditto "$apps/$1/Mac Inventory.app" "$app"
+}
+demo="/Users/Shared/Mac Inventory Demo"
+
+system_profiler SPDisplaysDataType | grep -i "resolution\|looks like"
+for keeps in false true; do
+    defaults write -g NSQuitAlwaysKeepsWindows -bool $keeps
+    echo "######## macOS keeps windows: $keeps"
+    install before
+    forget
+    echo "the old version:          $(start)"
+    build/tool place 90 80 880 560
+    echo "resized and moved:        $(build/tool windows)"
+    build/tool quit
+    find ~/Library -name "$id*.savedState" -maxdepth 7 2> /dev/null
+    install after
+    echo "the new version:          $(start)"
+    build/tool quit
+    forget
+    echo "without its settings:     $(start)"
+    build/tool quit
+    echo "started again:            $(start)"
+    build/tool place 90 80 880 560
+    echo "resized and moved:        $(build/tool windows)"
+    build/tool quit
+    echo "started again:            $(start)"
+    build/tool kill
+    sleep 1
+    echo "after it was ended:       $(start)"
+    build/tool quit
+    echo "two folders:              $(start "$demo" "$demo Home")"
+    screencapture -x "$results/$keeps two folders.png"
+    build/tool quit
+    echo "one window after two:     $(start)"
+    build/tool quit
+    echo "two folders again:        $(start "$demo" "$demo Home")"
+    build/tool quit
+    echo "one folder after two:     $(start "$demo")"
+    screencapture -x "$results/$keeps one folder.png"
+    build/tool quit
 done
 ls ~/Library/Logs/DiagnosticReports | grep -i inventory && echo "It crashed."
 exit 0
