@@ -101,6 +101,12 @@ final class TreemapNSView: NSView {
     func show(_ content: Content?) {
         let previous = self.content
         self.content = content
+        defer {
+            // Others see that the scan is done, or that the map goes into a folder.
+            if let content, !content.isPreview, previous?.isPreview != false || previous?.root != content.root {
+                announce("\(accessibilityLabel() ?? ""), \(amount(of: content.root, in: content))")
+            }
+        }
         guard let content else {
             stopAnimation()
             (picture, scene, transition) = (nil, nil, nil)
@@ -198,7 +204,11 @@ final class TreemapNSView: NSView {
         scene = renderer.makeScene(transition, from: old, to: new, dark: isDark)
         picture = new
         self.transition = transition
-        accessibleTiles = nil
+        if accessibleTiles != nil {
+            accessibleTiles = nil
+            // VoiceOver keeps the old ones until it gets to know that there are others.
+            NSAccessibility.post(element: self, notification: .layoutChanged)
+        }
         if duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             startAnimation(duration)
         } else {
@@ -477,9 +487,13 @@ final class TreemapNSView: NSView {
     /// Selects the tile next to the one that was selected last, alone or together with the others.
     private func moveSelection(dx: Float, dy: Float, isExtending: Bool = false) {
         guard isUpToDate, let content, let layout = picture?.layout else { return }
+        func select(_ node: NodeID, with others: [NodeID] = []) {
+            browser.select(others.filter { $0 != node } + [node])
+            announce("\(content.tree.name(of: node)), \(amount(of: node, in: content))")
+        }
         let current = browser.selection.flatMap { layout.cell(showing: $0, in: content.tree) } ?? 0
         guard current > 0 else {
-            if let first = layout.cells.first(where: { $0.role == .item }) { browser.select(first.node) }
+            if let first = layout.cells.first(where: { $0.role == .item }) { select(first.node) }
             return
         }
         let rect = layout.cells[current].rect
@@ -488,9 +502,7 @@ final class TreemapNSView: NSView {
         var y = dy == 0 ? (rect.minY + rect.maxY) / 2 : dy < 0 ? rect.minY - 1 : rect.maxY + 1
         while let next = layout.cell(atX: x, y: y) {
             if layout.cells[next].role == .item {
-                let node = layout.cells[next].node
-                let others = isExtending ? browser.selectedItems.filter { $0 != node } : []
-                return browser.select(others + [node])
+                return select(layout.cells[next].node, with: isExtending ? browser.selectedItems : [])
             }
             x += dx * 2
             y += dy * 2
@@ -503,6 +515,18 @@ final class TreemapNSView: NSView {
         content.map { "Map of \($0.tree.name(of: $0.root))" } ?? "Map"
     }
 
+    private func amount(of node: NodeID, in content: Content) -> String {
+        content.coloring.amount(of: node, in: content.tree, metric: content.options.metric)
+    }
+
+    /// Lets VoiceOver say what everyone else can see.
+    private func announce(_ text: String) {
+        guard let window, window.isKeyWindow else { return }
+        NSAccessibility.post(
+            element: window, notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
     /// The largest things on the map, as elements that can be read out and selected.
     override func accessibilityChildren() -> [Any]? {
         guard let content, !content.isPreview, let cells = picture?.layout.cells else { return [] }
@@ -512,14 +536,15 @@ final class TreemapNSView: NSView {
         let tiles = largest.sorted().map { index in
             let cell = cells[index]
             let tile = AccessibleTile { [weak self] in
+                self?.content?.selection.contains(cell.node) == true
+            } press: { [weak self] in
                 guard let self, self.isUpToDate else { return }
                 self.browser.select(cell.node)
             }
             tile.setAccessibilityParent(self)
             tile.setAccessibilityRole(.button)
             tile.setAccessibilityLabel(content.tree.name(of: cell.node))
-            tile.setAccessibilityValue(
-                content.coloring.amount(of: cell.node, in: content.tree, metric: content.options.metric))
+            tile.setAccessibilityValue(amount(of: cell.node, in: content))
             // The part of a folder that belongs to itself is its title.
             var rect = cell.rect
             if cell.titleHeight > 0 { rect.maxY = rect.minY + cell.titleHeight }
@@ -552,11 +577,17 @@ private final class LayerView: NSView {
 }
 
 private final class AccessibleTile: NSAccessibilityElement {
+    private let isSelected: @MainActor () -> Bool
     private let press: @MainActor () -> Void
 
-    init(press: @escaping @MainActor () -> Void) {
-        self.press = press
+    init(isSelected: @escaping @MainActor () -> Bool, press: @escaping @MainActor () -> Void) {
+        (self.isSelected, self.press) = (isSelected, press)
         super.init()
+    }
+
+    override func isAccessibilitySelected() -> Bool {
+        let isSelected = isSelected
+        return MainActor.assumeIsolated { isSelected() }
     }
 
     override func accessibilityPerformPress() -> Bool {
