@@ -95,6 +95,55 @@ func openMenus() {
     }
 }
 
+/// Rests the pointer on buttons, and looks whether an explanation appears.
+func hover(_ names: [String], into folder: String) {
+    func windows() -> [String] {
+        let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return all.filter { $0[kCGWindowOwnerPID as String] as? Int32 == process }.map { info in
+            let bounds = info[kCGWindowBounds as String] as? [String: Double] ?? [:]
+            return "layer \(info[kCGWindowLayer as String] ?? "?") \(Int(bounds["Width"] ?? 0))x\(Int(bounds["Height"] ?? 0))"
+        }
+    }
+    func move(to point: CGPoint) {
+        CGWarpMouseCursorPosition(point)
+        for step in [-2.0, -1, 0] {
+            CGEvent(
+                mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: point.x + step, y: point.y),
+                mouseButton: .left)?.post(tap: .cghidEventTap)
+            wait(0.05)
+        }
+    }
+    guard let window = window() else { return }
+    for name in names {
+        move(to: CGPoint(x: 500, y: 600))
+        wait(1)
+        let before = windows()
+        let buttons = find(window) { [text($0, "AXTitle"), text($0, "AXDescription")].contains(name) }
+        guard let button = buttons.last, let place = get(button, "AXPosition"), let extent = get(button, "AXSize") else {
+            print("\(name): not there")
+            continue
+        }
+        var (point, size) = (CGPoint.zero, CGSize.zero)
+        AXValueGetValue(place as! AXValue, .cgPoint, &point)
+        AXValueGetValue(extent as! AXValue, .cgSize, &size)
+        move(to: CGPoint(x: point.x + size.width / 2, y: point.y + size.height / 2))
+        wait(2.6)
+        print("\(name) at \(point), \(size): before \(before), after \(windows())")
+        let camera = Process()
+        camera.executableURL = URL(filePath: "/usr/sbin/screencapture")
+        camera.arguments = ["-x", "\(folder)/hover \(name.replacingOccurrences(of: "/", with: "-")).png"]
+        try? camera.run()
+        camera.waitUntilExit()
+    }
+}
+
+if CommandLine.arguments.count > 3, CommandLine.arguments[2] == "hover" {
+    hover(
+        ["Disks & Folders", "Back", "Zoom Out", "Show in Finder", "View Options", "Scan Again", "Inspector", "Filter"],
+        into: CommandLine.arguments[3])
+    exit(0)
+}
+
 show("the first window")
 openMenus()
 guard CommandLine.arguments.count > 2 else { exit(0) }
