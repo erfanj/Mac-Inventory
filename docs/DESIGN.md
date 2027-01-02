@@ -70,6 +70,9 @@ Metal layer, the main thread could be stuck for a second while the window server
 on screen afterwards. Nothing is drawn while nothing changes, and after ten seconds of that, only the picture that's on
 screen stays in memory.
 
+For VoiceOver, all of that is one picture. So the map describes its largest tiles as buttons, and says by itself where the
+arrow keys go, when a scan is done, and which folder it shows then.
+
 ## Colours
 
 Each kind of file has a fixed colour that doesn't depend on how much of it there is. Any two tiles can be neighbours, so
@@ -256,7 +259,8 @@ something goes there from a cloud, or from a place where apps keep their data, t
   threads that get in each other's way. On Linux, the thread sanitizer doesn't understand Swift's `Mutex` and warns about
   code that holds one.
 - UI tests click through the app like a person would, in the newest version of macOS. Xcode doesn't let them change any files
-  by themselves, only with the app.
+  by themselves, only with the app. One of them lets Xcode look for accessibility mistakes on every screen, such as buttons
+  without a name.
 - Debug versions of the app can use themselves (`App/Testing`). `Scripts/self-test.sh` lets them do that on each version of
   macOS: go from one list to another, do everything at random for a while, scan the whole disk, throw things away with and
   without the app, open several folders at once, work with a folder that has 50,000 files, and quit in the middle of
