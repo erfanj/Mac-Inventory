@@ -140,7 +140,7 @@ private struct Breadcrumbs: View {
         .accessibilityLabel("Path")
         .accessibilityIdentifier("path")
         // Without much room, most of the names are shortened.
-        .explained(by: tree.path(of: id))
+        .shownInFull(tree.path(of: id))
     }
 
     /// If there are too many folders, those in the middle move into a menu, and the first one follows if there's hardly
@@ -237,6 +237,7 @@ private struct IssueList: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
+                        .shownInFull(issue.path)
                 }
                 .font(.callout)
             }

@@ -27,10 +27,10 @@ extension View {
     ///
     /// SwiftUI has `help` for that. But if the pointer leaves with its very first movement, as it often does with small
     /// buttons, that explanation stays for ten seconds and covers something else. In the toolbar, it's all right.
-    func explained(by text: String) -> some View {
-        overlay { HelpTag(text: text).accessibilityHidden(true) }
-            .accessibilityHint(text)
-    }
+    func explained(by text: String) -> some View { shownInFull(text).accessibilityHint(text) }
+
+    /// Shows text that may be cut off in full when the pointer rests on it. VoiceOver reads all of it anyway.
+    func shownInFull(_ text: String) -> some View { overlay { HelpTag(text: text).accessibilityHidden(true) } }
 }
 
 private struct HelpTag: NSViewRepresentable {

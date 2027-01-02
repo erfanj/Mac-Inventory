@@ -96,6 +96,7 @@ struct StartView: View {
                 }
                 .buttonStyle(.plain)
                 .hoverBackground()
+                .shownInFull(place.url.filePath)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

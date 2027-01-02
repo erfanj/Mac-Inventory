@@ -120,9 +120,9 @@ private struct SuggestionRow: View {
                     browser.reveal(ids)
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack {
+                        HStack(alignment: .firstTextBaseline) {
                             Text(kind.title)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 4)
                             Text(suggestion.bytes.asFileSize)
                                 .monospacedDigit()

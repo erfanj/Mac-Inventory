@@ -198,6 +198,7 @@ private struct TimeNote: View {
             HStack(spacing: 12) {
                 Label(title(date), systemImage: "clock.arrow.circlepath")
                     .lineLimit(1)
+                    .shownInFull(title(date))
                 Spacer(minLength: 0)
                 buttons
                     .controlSize(.small)
