@@ -43,8 +43,8 @@ struct SelfTest {
         return arguments[position + 1]
     }
 
-    /// Where the tests put their files.
-    let folder = URL.temporaryDirectory.appending(
+    /// Where the tests put their files. With `--folder`, that can be on another disk or on a server.
+    let folder = (Self.value(of: "--folder").map { URL(filePath: $0) } ?? .temporaryDirectory).appending(
         path: "Mac Inventory Self-Test \(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
 
     func run() async {
