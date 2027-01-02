@@ -223,6 +223,17 @@ jobs:
           path: build/pictures
           retention-days: 3
 
+  # Temporary.
+  speed:
+    name: Compare the speed with version 1.0.1
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: Scripts/experiment/speed.sh
+
   # The website always offers the newest version, so it doesn't have to be changed for this.
   publish:
     name: Publish
