@@ -5,7 +5,7 @@ import SwiftUI
 struct StartView: View {
     let browser: Browser
 
-    @State private var volumes = Inquiry { (place: URL) in Volume(url: place) }
+    @State private var volumes = Inquiry { (place: URL) in place.isInstaller ? nil : Volume(url: place) }
     @State private var recentPlaces = Inquiry { (path: String) in RecentPlaces.Item(path: path) }
     @State private var hasFullDiskAccess = true
     @AppStorage("hidesAccessHint") private var hidesAccessHint = false
@@ -205,6 +205,15 @@ private struct FullDiskAccessHint: View {
         }
         .padding(16)
         .background(.orange.opacity(0.1), in: .rect(cornerRadius: 18))
+    }
+}
+
+extension URL {
+    /// Whether it's the disk image that the app comes on. It's still open when people start the app for the first time, and
+    /// nobody wants to know what takes up space there.
+    fileprivate var isInstaller: Bool {
+        guard (try? resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true else { return false }
+        return Bundle(url: appending(path: "Mac Inventory.app"))?.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 }
 

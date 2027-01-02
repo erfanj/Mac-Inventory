@@ -94,6 +94,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build the app
         run: Scripts/build-app.sh
+      - name: Make the disk image
+        id: image
+        run: Scripts/make-disk-image.sh
       - name: Test the app
         id: test
         env:
@@ -103,6 +106,8 @@ jobs:
           defaults write com.apple.universalaccess reduceMotion -bool false
           defaults write com.apple.Accessibility ReduceMotionEnabled -int 0
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          # That's how it is when people start the app for the first time.
+          hdiutil attach -quiet -noautoopen build/Mac-Inventory.dmg
           for test in $TESTS; do set -- "$@" "-only-testing:MacInventoryUITests/MacInventoryUITests/$test"; done
           xcodebuild test -quiet -project MacInventory.xcodeproj -scheme MacInventory \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
@@ -129,10 +134,6 @@ jobs:
           name: Screenshots
           path: build/screenshots/*.png
           retention-days: 7
-      - name: Make the disk image
-        id: image
-        if: ${{ success() || steps.test.outcome == 'failure' }}
-        run: Scripts/make-disk-image.sh
       - name: Keep the disk image
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
