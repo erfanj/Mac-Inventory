@@ -44,7 +44,7 @@ struct MainWindow: View {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(problem.filesForFinder) }
                     Button("OK", role: .cancel) {}
                 } else if problem.needsFullDiskAccess {
-                    Button("Open Settings…", action: FullDiskAccess.openSettings)
+                    Button("Open System Settings…", action: FullDiskAccess.openSettings)
                     Button("OK", role: .cancel) {}
                 } else {
                     Button("OK") {}

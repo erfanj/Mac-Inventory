@@ -30,6 +30,15 @@ extension SelfTest {
         }
 
         try await take("start", of: window)
+        // That's what nearly everyone sees first.
+        UserDefaults.standard.register(defaults: ["pretendsToLackAccess": true])
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        try await take("start without access", of: window)
+        let size = window.frame.size
+        window.setContentSize(NSSize(width: 860, height: 540))
+        try await take("start small", of: window)
+        window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
+        window.center()
         Inspector.show(.legend)
         browser.open(URL(filePath: demo))
         try await Self.wait("the scan") { browser.canSave && !browser.isScanning && browser.legend != nil }

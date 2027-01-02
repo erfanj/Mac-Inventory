@@ -223,7 +223,7 @@ private struct IssueList: View {
                             + "scan again."
                     )
                     .fixedSize(horizontal: false, vertical: true)
-                    Button("Open Settings…", action: FullDiskAccess.openSettings)
+                    Button("Open System Settings…", action: FullDiskAccess.openSettings)
                 }
             }
             List(issues.prefix(Self.limit), id: \.self) { issue in

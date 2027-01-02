@@ -180,7 +180,7 @@ private struct FullDiskAccessHint: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            Button("Open Settings…", action: FullDiskAccess.openSettings)
+            Button("Open System Settings…", action: FullDiskAccess.openSettings)
         }
         .padding(16)
         .background(.orange.opacity(0.1), in: .rect(cornerRadius: 18))
