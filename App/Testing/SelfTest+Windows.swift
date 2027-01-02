@@ -38,10 +38,7 @@ extension SelfTest {
                 Array(places), withApplicationAt: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
         }
         func openNewWindow() async throws {
-            for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
-                let item = menu.items.firstIndex { $0.keyEquivalent == "n" }
-                if let item { menu.performActionForItem(at: item) }
-            }
+            Self.openNewWindow()
             try await expect(["Mac Inventory"], "a new window")
         }
         func closeAll() async throws {
@@ -55,17 +52,6 @@ extension SelfTest {
         func describeMemory(_ situation: String) {
             let kept = maps.count { $0() != nil }
             print("  memory \(situation): \(Self.memory), \(kept) of \(maps.count) maps are still there")
-        }
-        func answer(_ title: String) async throws {
-            try await Self.wait("the question") { NSApp.modalWindow != nil }
-            try await Task.sleep(for: .milliseconds(500))
-            let question = NSApp.modalWindow?.contentView
-            guard let button = Monkey.view(NSButton.self, in: question, where: { $0.title == title }) else {
-                throw Failure("There’s no button “\(title)”.")
-            }
-            button.performClick(nil)
-            Self.postEvent()
-            try await Self.wait("the question to go away") { NSApp.modalWindow == nil }
         }
 
         let opened = Self.value(of: "--opened")?.split(separator: ",").map(String.init) ?? []
@@ -108,10 +94,10 @@ extension SelfTest {
 
         act("open too many folders")
         open(places[7..<20])
-        try await answer("Cancel")
+        try await Self.answer("Cancel")
         try await expect(names[3..<8], "too many")
         open(places[8..<20])
-        try await answer("Open")
+        try await Self.answer("Open")
         try await expect(names[3..<20], "a lot of them")
         describeMemory("with \(windows.count) windows")
         act("close all windows")

@@ -303,14 +303,14 @@ private struct MapPane: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    if let name = browser.fileInProgress {
-                        WritingStatus(browser: browser, name: name).modifier(RisingPanel())
+                    if let file = browser.filesInProgress.last {
+                        WritingStatus(browser: browser, file: file).modifier(RisingPanel())
                     } else if browser.showsProgress {
                         ScanStatus(browser: browser).modifier(RisingPanel())
                     }
                 }
                 .animation(.smooth, value: browser.showsProgress)
-                .animation(.smooth, value: browser.fileInProgress)
+                .animation(.smooth, value: browser.filesInProgress.isEmpty)
             PathBar(browser: browser)
         }
         // The gaps between the largest folders have this colour. This way there's no visible edge around the map.

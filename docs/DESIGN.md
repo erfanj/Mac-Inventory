@@ -228,6 +228,9 @@ something goes there from a cloud, or from a place where apps keep their data, t
   froze on macOS 27.0 when a list became a little longer than the room for it while the pointer was over the window.
 - Moving items to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
   settings, and ⌘Z puts them back. That's possible as soon as they're on their way: all moves wait for the one before.
+- What people have asked for happens even if they quit the app right after that. An `Errand` stands for a file that's being
+  written, or for items on their way to the Trash, and the app only quits once none is left. If something goes wrong, it
+  stays and says so. If someone has closed the window in the meantime, the message gets a window of its own.
 - People also use Finder. `TrashChanges` finds out what they've thrown away, put back or deleted there. Files keep their
   numbers when they're moved, so a look into the Trash tells which items of a scan are in there now. The app does that after
   each scan and each move, and when someone comes back to the window, but only goes on if the date of the Trash has changed.

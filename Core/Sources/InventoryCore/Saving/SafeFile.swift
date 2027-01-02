@@ -29,6 +29,8 @@ enum SafeFile {
             try body(file)
             // Some servers only tell now that there wasn't enough room.
             try file.close()
+            // Until now, someone can still change their mind.
+            try Task.checkCancellation()
         } catch {
             try? file.close()
             throw error

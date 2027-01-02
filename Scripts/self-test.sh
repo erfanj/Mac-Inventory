@@ -2,8 +2,8 @@
 # Lets the app use itself in several ways. It's only right if it always answers, and if it shows what's really there.
 # Usage: self-test.sh <app> <folder for the results> [tests]
 #
-# Without any names, this runs all tests: lists crowd trash windows monkey disk pictures. If a test only fails sometimes, name
-# it as many times as it should run.
+# Without any names, this runs all tests: lists crowd trash windows quit monkey disk pictures. If a test only fails
+# sometimes, name it as many times as it should run.
 #
 # Only debug versions of the app can do this. It should have another bundle identifier than the real one. Otherwise, it
 # also changes its settings.
@@ -13,7 +13,7 @@ app="$(cd "$1" && pwd)"
 mkdir -p "$2/pictures"
 results="$(cd "$2" && pwd)"
 shift 2
-[ $# -gt 0 ] || set -- lists crowd trash windows monkey disk pictures
+[ $# -gt 0 ] || set -- lists crowd trash windows quit monkey disk pictures
 demo="/Users/Shared/Mac Inventory Demo"
 failures=0
 # What the app is opened with.
@@ -67,6 +67,7 @@ for test in "$@"; do
         rmdir "${places[@]}"
         places=()
         ;;
+    quit) try "quitting" quit ;;
     monkey)
         try "random use" monkey
         try "random use with scroll bars" monkey -AppleShowScrollBars Always

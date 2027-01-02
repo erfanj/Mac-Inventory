@@ -25,6 +25,7 @@ Fixed:
   in them can. The same goes for folders with another disk in them.
 - If macOS doesn't let the app move something, for example an app from the App Store, the app says so and shows it in Finder,
   which can do it with a password.
+- If you quit the app right after you've thrown something away, it finishes that first.
 - ⌘Z works as soon as something is on its way to the Trash, and if you've taken back several moves, you can do all of them
   again.
 - In a narrow window, the map no longer moves when the path below it gets longer, and no folder stays highlighted after the

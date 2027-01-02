@@ -229,12 +229,13 @@ extension Browser {
 
     /// Moves things to the Trash and back one after another, in the order in which the person wants it.
     private func inOrder(_ move: @escaping @MainActor () async -> Void) {
-        let previous = lastMove
+        let (previous, errand) = (lastMove, Errand("Moving files"))
         lastMove = Task {
             await previous?.value
             await move()
             finishedMoves += 1
             checkTrash(isChanged: true)
+            errand.end(hasFailed: problem != nil)
         }
     }
 

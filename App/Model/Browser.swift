@@ -162,8 +162,8 @@ final class Browser {
     /// The moment from which the age of files is seen. Otherwise nothing in an old scan would be new.
     private var scanTime: UInt32 { (target?.date ?? .now).treeSeconds }
 
-    /// The name of a file that's being written, if that takes a while.
-    private(set) var fileInProgress: String?
+    /// Files that are being written, if that takes a while. The last one was started last.
+    private(set) var filesInProgress: [UnfinishedFile] = []
 
     // What the window's sheets and panels show.
     var previewURL: URL?
@@ -175,7 +175,11 @@ final class Browser {
         return urls.contains(previewURL) ? urls : [previewURL]
     }
     var trashCandidate: TrashCandidate?
-    var problem: Problem?
+    /// What went wrong. People should know about it even if they have closed the window in the meantime.
+    var problem: Problem? {
+        didSet { if !hasWindow { problem?.show() } }
+    }
+    @ObservationIgnored var hasWindow = true
 
     @ObservationIgnored weak var undoManager: UndoManager?
     /// Knows how much space deleting an item would free, as far as that was needed since the scan.
@@ -195,7 +199,6 @@ final class Browser {
     @ObservationIgnored private var needsTrashCheck = false
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
-    @ObservationIgnored private var writeTask: Task<Void, Never>?
     @ObservationIgnored private var progressTask: Task<Void, Never>?
     @ObservationIgnored private var comparisonTask: Task<Void, Never>?
     @ObservationIgnored private var filterTask: Task<Void, Never>?
@@ -483,29 +486,33 @@ final class Browser {
 
     /// Runs some work that makes a file, and tells people if it takes a while or doesn't succeed.
     func write(to url: URL, _ work: @escaping @Sendable () throws -> Void) {
-        stopWriting()
-        let name = url.lastPathComponent
-        writeTask = Task {
+        let file = UnfinishedFile(name: url.lastPathComponent)
+        file.task = Task {
             // Ends together with the work.
-            async let _ = announce(name)
+            async let _ = announce(file)
             let result = await inBackground { Result(catching: work) }
             guard !Task.isCancelled else { return }
-            fileInProgress = nil
-            if case .failure(let error) = result {
-                problem = Problem(title: "“\(name)” couldn’t be saved", message: error.localizedDescription)
+            filesInProgress.removeAll { $0 === file }
+            switch result {
+            case .success: file.errand.end()
+            case .failure(let error):
+                problem = Problem(title: "“\(file.name)” couldn’t be saved", message: error.localizedDescription)
+                file.errand.end(hasFailed: true)
             }
         }
     }
 
-    private func announce(_ name: String) async {
+    private func announce(_ file: UnfinishedFile) async {
         try? await Task.sleep(for: .milliseconds(500))
-        if !Task.isCancelled { fileInProgress = name }
+        if !Task.isCancelled { filesInProgress.append(file) }
     }
 
     /// Nothing is left of a file that isn't complete.
-    func stopWriting() {
-        writeTask?.cancel()
-        fileInProgress = nil
+    func stopWriting(_ file: UnfinishedFile) {
+        file.task?.cancel()
+        filesInProgress.removeAll { $0 === file }
+        // Even if the disk doesn't answer any more, nothing keeps the app from quitting now.
+        file.errand.end()
     }
 
     // MARK: The tree

@@ -391,12 +391,15 @@ import Glibc
         // Someone stops it. The file that was there before is still the same.
         try folder.makeFile("old.csv", bytes: 3)
         let path = folder.absolute("old.csv")
-        let task = Task.detached {
-            while !Task.isCancelled { await Task.yield() }
-            try ScanExport.write(scan, as: .csv, to: URL(fileURLWithPath: path))
+        for isExport in [true, false] {
+            let task = Task.detached {
+                while !Task.isCancelled { await Task.yield() }
+                let url = URL(fileURLWithPath: path)
+                if isExport { try ScanExport.write(scan, as: .csv, to: url) } else { try scan.write(to: url) }
+            }
+            task.cancel()
+            await #expect(throws: CancellationError.self) { try await task.value }
         }
-        task.cancel()
-        await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["old.csv"])
         #expect(try Data(contentsOf: URL(fileURLWithPath: path)).count == 3)
         // A link still leads to the same place.

@@ -47,16 +47,16 @@ struct ScanStatus: View {
 /// Shows that a file is being written.
 struct WritingStatus: View {
     let browser: Browser
-    let name: String
+    let file: UnfinishedFile
 
     var body: some View {
         HStack(spacing: 14) {
             ProgressView()
                 .controlSize(.small)
-            Text("Saving “\(name)”…")
+            Text("Saving “\(file.name)”…")
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Button("Stop", action: browser.stopWriting)
+            Button("Stop") { browser.stopWriting(file) }
         }
         .frame(maxWidth: 400)
         .fixedSize(horizontal: true, vertical: false)

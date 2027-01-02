@@ -12,8 +12,8 @@ import Synchronization
 ///
 ///     open -n -W "Mac Inventory.app" --args --self-test lists --output ~/Desktop/lists.txt
 ///
-/// The tests are `lists`, `crowd`, `trash`, `windows`, `monkey`, `disk`, `pictures` and `start`. `Scripts/self-test.sh` runs
-/// most of them.
+/// The tests are `lists`, `crowd`, `trash`, `windows`, `quit`, `monkey`, `disk`, `pictures` and `start`.
+/// `Scripts/self-test.sh` runs most of them.
 @MainActor
 struct SelfTest {
     let browser: Browser
@@ -61,6 +61,7 @@ struct SelfTest {
             case "crowd": try await testCrowd()
             case "trash": try await testTrash()
             case "windows": try await testWindows()
+            case "quit": try await testQuitting()
             case "monkey": try await testEverything()
             case "disk": try await testWholeDisk()
             case "pictures": try await takePictures()
@@ -74,7 +75,7 @@ struct SelfTest {
         }
     }
 
-    nonisolated private static func end(_ status: Int32, _ message: String) -> Never {
+    nonisolated static func end(_ status: Int32, _ message: String) -> Never {
         print("  The longest pauses:")
         for (activity, seconds) in Watchdog.longestPauses.prefix(12) {
             print("  \(Int(seconds * 1000)) ms: \(activity)")
@@ -143,6 +144,25 @@ struct SelfTest {
         command.arguments = ["-a", Bundle.main.bundlePath]
         try command.run()
         try await wait("the app to come back") { NSApp.isActive }
+    }
+
+    static func openNewWindow() {
+        for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+            let item = menu.items.firstIndex { $0.keyEquivalent == "n" }
+            if let item { menu.performActionForItem(at: item) }
+        }
+    }
+
+    /// Answers a question that has a window of its own.
+    static func answer(_ title: String) async throws {
+        try await wait("the question") { NSApp.modalWindow != nil }
+        try await Task.sleep(for: .milliseconds(500))
+        guard let button = Monkey.view(NSButton.self, in: NSApp.modalWindow?.contentView, where: { $0.title == title }) else {
+            throw Failure("There’s no button “\(title)”.")
+        }
+        button.performClick(nil)
+        postEvent()
+        try await wait("the question to go away") { NSApp.modalWindow == nil }
     }
 
     /// Some things only go on when there's an event.

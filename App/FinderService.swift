@@ -22,6 +22,8 @@ final class FinderService: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) { NSApp.servicesProvider = self }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { Errand.quit() }
+
     @objc private func openPlaces(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let list = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) else { return }
         let items = list.numberOfItems == 0 ? [list] : (1...list.numberOfItems).compactMap(list.atIndex)

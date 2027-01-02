@@ -28,7 +28,10 @@ struct MainWindow: View {
                 if let place = LaunchArguments.takePlace() { browser.open(anyOf: [place]) }
             }
             .onChange(of: undoManager, initial: true) { browser.undoManager = undoManager }
-            .onDisappear { browser.close() }
+            .onDisappear {
+                browser.close()
+                browser.hasWindow = false
+            }
             .focusedSceneValue(browser)
             .quickLookPreview($browser.previewURL, in: browser.previewURLs)
             .modifier(TrashDialog(browser: browser))
@@ -57,6 +60,21 @@ struct MainWindow: View {
 
     private var hasProblem: Binding<Bool> {
         Binding { browser.problem != nil } set: { if !$0 { browser.problem = nil } }
+    }
+}
+
+extension Browser.Problem {
+    /// Shows it in a window of its own.
+    func show() {
+        // In a task, this would hold up all others until someone has answered it.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                let alert = NSAlert()
+                alert.messageText = title
+                alert.informativeText = message
+                alert.runModal()
+            }
+        }
     }
 }
 

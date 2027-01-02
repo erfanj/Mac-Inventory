@@ -7,6 +7,16 @@ extension UTType {
     static let savedScan = UTType(filenameExtension: SavedScan.fileExtension) ?? .data
 }
 
+/// A file that's being written.
+@MainActor
+final class UnfinishedFile {
+    let name: String
+    let errand = Errand("Writing a file")
+    var task: Task<Void, Never>?
+
+    init(name: String) { self.name = name }
+}
+
 /// Keeping scans for later, opening them again, and exporting them for other programs.
 extension Browser {
     /// Whether there's a complete scan.
