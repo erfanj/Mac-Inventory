@@ -13,6 +13,8 @@ final class TreemapNSView: NSView {
     struct Content {
         var tree: FileTree
         var revision: Int
+        /// When all of it was scanned. Nil until that's done for the first time.
+        var date: Date?
         var isPreview: Bool
         var root: NodeID
         var selection: [NodeID]
@@ -103,7 +105,7 @@ final class TreemapNSView: NSView {
         self.content = content
         defer {
             // Others see that the scan is done, or that the map goes into a folder.
-            if let content, !content.isPreview, previous?.isPreview != false || previous?.root != content.root {
+            if let content, !content.isPreview, previous?.date != content.date || previous?.root != content.root {
                 announce("\(accessibilityLabel() ?? ""), \(amount(of: content.root, in: content))")
             }
         }
