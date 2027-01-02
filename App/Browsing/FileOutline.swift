@@ -407,6 +407,8 @@ private final class FileCell: NSTableCellView {
         for view in [icon, name, size, bar] { addSubview(view) }
         imageView = icon
         textField = name
+        // VoiceOver would only say that there's an image.
+        icon.setAccessibilityElement(false)
     }
 
     @available(*, unavailable)
