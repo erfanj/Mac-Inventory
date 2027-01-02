@@ -176,7 +176,7 @@ private struct KindRows: View {
                     .truncationMode(.middle)
                 if !usage.kind.fileExtension.isEmpty {
                     Text(".\(usage.kind.fileExtension)")
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
