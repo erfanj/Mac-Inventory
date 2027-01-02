@@ -47,14 +47,8 @@ import Testing
     private func hdiutil(_ arguments: [String]) throws -> String {
         let start = ContinuousClock.now
         while true {
-            let (process, pipe) = (Process(), Pipe())
-            process.executableURL = URL(filePath: "/usr/bin/hdiutil")
-            process.arguments = arguments
-            (process.standardOutput, process.standardError) = (pipe, pipe)
-            try process.run()
-            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            process.waitUntilExit()
-            if process.terminationStatus == 0 { return output }
+            let (output, status) = try run("/usr/bin/hdiutil", arguments)
+            if status == 0 { return output }
             guard start.duration(to: .now) < .seconds(120) else {
                 throw DiskError(description: "hdiutil \(arguments.joined(separator: " ")): \(output)")
             }

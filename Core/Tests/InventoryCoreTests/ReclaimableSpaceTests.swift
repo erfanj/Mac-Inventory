@@ -280,21 +280,6 @@ import Glibc
         try file.close()
     }
 
-    /// Returns what the program said, and how it ended.
-    @discardableResult
-    private func run(_ program: String, _ arguments: String...) throws -> (output: String, status: Int32) {
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(filePath: program)
-        process.arguments = arguments
-        process.standardOutput = output
-        process.standardError = output
-        try process.run()
-        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
-        return (text, process.terminationStatus)
-    }
-
     @Test func copiesShareTheirData() throws {
         try folder.makeFile("original", bytes: 3_000_000)
         try folder.makeFile("separate", bytes: 1_000_000)
@@ -332,7 +317,7 @@ import Glibc
         try folder.makeFolder("packed")
         let copy = folder.absolute("packed/font.ttc")
         let script = "ditto /System/Library/Fonts/Menlo.ttc '\(copy)' && chown \(getuid()) '\(copy)'"
-        let answer = try run("/usr/bin/sudo", "-n", "/bin/sh", "-c", script)
+        let answer = try run("/usr/bin/sudo", ["-n", "/bin/sh", "-c", script])
         var info = stat()
         try #require(lstat(copy, &info) == 0, "\(answer)")
         try #require(info.st_flags & UInt32(UF_COMPRESSED) != 0)
@@ -362,13 +347,22 @@ import Glibc
         sync()
 
         let before = Set(try #require(Snapshot.all(onDiskOf: folder.path)))
-        let answer = try run("/usr/bin/tmutil", "localsnapshot")
-        let new = Set(try #require(Snapshot.all(onDiskOf: folder.path))).subtracting(before)
-        try #require(new.count == 1, "\(answer)")
+        var new: Set<Snapshot> = []
+        let start = ContinuousClock.now
+        while new.isEmpty {
+            let answer = try run("/usr/bin/tmutil", ["localsnapshot"])
+            new = Set(try #require(Snapshot.all(onDiskOf: folder.path))).subtracting(before)
+            // macOS can be too busy for that.
+            if new.isEmpty {
+                try #require(start.duration(to: .now) < .seconds(60), "\(answer)")
+                sleep(2)
+            }
+        }
+        try #require(new.count == 1)
         let snapshot = try #require(new.first)
         defer {
             let date = snapshot.name.split(separator: ".").first { $0.hasPrefix("20") }
-            _ = try? run("/usr/bin/tmutil", "deletelocalsnapshots", String(date ?? ""))
+            _ = try? run("/usr/bin/tmutil", ["deletelocalsnapshots", String(date ?? "")])
         }
         #expect(snapshot.isFromTimeMachine)
 

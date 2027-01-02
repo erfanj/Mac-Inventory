@@ -133,6 +133,23 @@ struct ReferenceWalk {
     }
 }
 
+#if canImport(Darwin)
+/// Runs a program and waits for it. Returns what it said, and how it ended.
+@discardableResult
+func run(_ program: String, _ arguments: [String]) throws -> (output: String, status: Int32) {
+    let (process, output) = (Process(), Pipe())
+    process.executableURL = URL(filePath: program)
+    process.arguments = arguments
+    // What looks for mistakes in these tests would also get into other programs.
+    process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("DYLD_") }
+    (process.standardOutput, process.standardError) = (output, output)
+    try process.run()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    return (text, process.terminationStatus)
+}
+#endif
+
 /// Runs something in a thread that only has so many bytes for calls inside calls. Without optimising, calls need a lot more
 /// than in the app, so then there's enough for everything.
 func withStack<Result: Sendable>(of size: Int, _ work: @escaping @Sendable () throws -> Result) throws -> Result {
