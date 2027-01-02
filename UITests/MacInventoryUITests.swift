@@ -169,18 +169,42 @@ final class MacInventoryUITests: XCTestCase {
     @MainActor
     func testAccessibility() throws {
         var issues: [String] = []
+        func note(_ text: String) {
+            let line = "AUDIT \(Date.now.formatted(date: .omitted, time: .standard)) \(text)\n"
+            FileHandle.standardError.write(Data(line.utf8))
+            issues.append(text)
+        }
+        let types: [(String, XCUIAccessibilityAuditType)] = [
+            ("description", .sufficientElementDescription), ("action", .action), ("parent and child", .parentChild),
+            ("hit region", .hitRegion), ("contrast", .contrast), ("detection", .elementDetection),
+            (
+                "anything else",
+                .all.subtracting([
+                    .sufficientElementDescription, .action, .parentChild, .hitRegion, .contrast, .elementDetection,
+                ])
+            ),
+        ]
         func audit(_ app: XCUIApplication, _ place: String) throws {
-            let start = Date.now
-            try app.performAccessibilityAudit { issue in
-                let element = issue.element.map {
-                    "\($0.elementType.rawValue) “\($0.label)” “\($0.identifier)” “\($0.value ?? "")” \($0.frame)"
+            for (name, type) in types {
+                let start = Date.now
+                var count = 0
+                do {
+                    try app.performAccessibilityAudit(for: type) { issue in
+                        count += 1
+                        guard count <= 30 else { return true }
+                        let element = (try? issue.element?.snapshot()).map {
+                            "\($0.elementType.rawValue) “\($0.label)” “\($0.identifier)” “\($0.value ?? "")” \($0.frame)"
+                        }
+                        note(
+                            "  \(place): [\(name)] \(issue.compactDescription) | \(issue.detailedDescription) | "
+                                + (element ?? "no element"))
+                        return true
+                    }
+                } catch {
+                    note("\(place), \(name): \(error)")
                 }
-                issues.append(
-                    "\(place): [\(issue.auditType.rawValue)] \(issue.compactDescription) | \(issue.detailedDescription) | "
-                        + (element ?? "no element"))
-                return true
+                note("\(place), \(name): \(count), took \(Date.now.timeIntervalSince(start).formatted()) s")
             }
-            issues.append("\(place): took \(Date.now.timeIntervalSince(start)) s")
         }
 
         let start = launch()
