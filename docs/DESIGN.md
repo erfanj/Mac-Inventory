@@ -70,8 +70,8 @@ Metal layer, the main thread could be stuck for a second while the window server
 on screen afterwards. Nothing is drawn while nothing changes, and after ten seconds of that, only the picture that's on
 screen stays in memory.
 
-For VoiceOver, all of that is one picture. So the map describes its largest tiles as buttons, and says by itself where the
-arrow keys go, when a scan is done, and which folder it shows then.
+For VoiceOver, all of that is one picture. So the map describes its largest tiles as buttons with the same menu that a
+right-click opens, and says by itself where the arrow keys go, when a scan is done, and which folder it shows then.
 
 ## Colours
 

@@ -167,6 +167,7 @@ private struct FullDiskAccessHint: View {
             Image(systemName: "lock.shield")
                 .font(.title)
                 .foregroundStyle(.orange)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Allow Full Disk Access for complete results")
                     .font(.headline)

@@ -33,6 +33,7 @@ extension SelfTest {
         let earlier = folder.appending(path: "Earlier.inventory")
         try await scan(scanned, writing: earlier)
         let window = try window
+        try await openMenuOnMap()
         print("seed \(seed)")
 
         var random = RandomNumbers(state: seed)
@@ -81,6 +82,37 @@ extension SelfTest {
         }
         print("  \(steps) steps")
         Watchdog.note("the end")
+    }
+
+    /// VoiceOver does this without the pointer.
+    private func openMenuOnMap() async throws {
+        Watchdog.note("open a menu on the map")
+        guard let map = Monkey.view(TreemapNSView.self, in: try window.contentView) else {
+            throw Failure("There’s no map.")
+        }
+        var tile: NSAccessibilityElement? {
+            map.accessibilityChildren()?.lazy.compactMap { $0 as? NSAccessibilityElement }
+                .first { $0.accessibilityLabel() == "Film.mov" }
+        }
+        try await Self.wait("a tile on the map") { tile != nil }
+        var commands: [String]?
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
+        ) { note in
+            nonisolated(unsafe) let menu = note.object as? NSMenu
+            MainActor.assumeIsolated {
+                commands = menu?.items.map(\.title)
+                menu?.cancelTracking()
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        guard tile?.accessibilityPerformShowMenu() == true else { throw Failure("The tile doesn’t have a menu.") }
+        try await Self.wait("its menu") { commands != nil }
+        guard let commands, commands.contains(ItemAction.showInFinder.title), browser.selectedItems.count == 1 else {
+            throw Failure("The menu has \(commands ?? []), for \(browser.selectedItems.count) items.")
+        }
+        browser.select(nil)
+        print("  open a menu on the map: right")
     }
 
     /// Scans a folder with something for each list, and writes a file with what was there before.

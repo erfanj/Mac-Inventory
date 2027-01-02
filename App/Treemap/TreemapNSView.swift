@@ -408,6 +408,11 @@ final class TreemapNSView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let cell = cell(at: event), cell > 0, let node = picture?.layout.cells[cell].node else { return nil }
+        return menu(for: node)
+    }
+
+    /// The menu is for all selected items if this is one of them, and only for this one otherwise.
+    private func menu(for node: NodeID) -> NSMenu {
         if !browser.selectedItems.contains(node) { browser.select(node) }
         return NSHostingMenu(rootView: ItemMenu(browser: browser, items: browser.selectedItems))
     }
@@ -537,20 +542,22 @@ final class TreemapNSView: NSView {
         let largest = candidates.sorted { cells[$0].rect.area > cells[$1].rect.area }.prefix(100)
         let tiles = largest.sorted().map { index in
             let cell = cells[index]
+            // The part of a folder that belongs to itself is its title.
+            var rect = cell.rect
+            if cell.titleHeight > 0 { rect.maxY = rect.minY + cell.titleHeight }
+            let frame = CGRect(rect, scale: scale)
             let tile = AccessibleTile { [weak self] in
                 self?.content?.selection.contains(cell.node) == true
             } press: { [weak self] in
                 guard let self, self.isUpToDate else { return }
                 self.browser.select(cell.node)
+            } showMenu: { [weak self] in
+                self?.showMenu(for: cell.node, at: CGPoint(x: frame.midX, y: frame.midY))
             }
             tile.setAccessibilityParent(self)
             tile.setAccessibilityRole(.button)
             tile.setAccessibilityLabel(content.tree.name(of: cell.node))
             tile.setAccessibilityValue(amount(of: cell.node, in: content))
-            // The part of a folder that belongs to itself is its title.
-            var rect = cell.rect
-            if cell.titleHeight > 0 { rect.maxY = rect.minY + cell.titleHeight }
-            let frame = CGRect(rect, scale: scale)
             // Accessibility counts from the bottom.
             tile.setAccessibilityFrameInParentSpace(
                 CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height))
@@ -558,6 +565,16 @@ final class TreemapNSView: NSView {
         }
         accessibleTiles = tiles
         return tiles
+    }
+
+    /// Opens the menu of a tile for someone who doesn't use the pointer.
+    private func showMenu(for node: NodeID, at point: CGPoint) {
+        guard isUpToDate else { return }
+        let menu = menu(for: node)
+        // VoiceOver gets its answer before that, and not only when the menu is closed again.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated { _ = menu.popUp(positioning: nil, at: point, in: self) }
+        }
     }
 }
 
@@ -581,9 +598,13 @@ private final class LayerView: NSView {
 private final class AccessibleTile: NSAccessibilityElement {
     private let isSelected: @MainActor () -> Bool
     private let press: @MainActor () -> Void
+    private let showMenu: @MainActor () -> Void
 
-    init(isSelected: @escaping @MainActor () -> Bool, press: @escaping @MainActor () -> Void) {
-        (self.isSelected, self.press) = (isSelected, press)
+    init(
+        isSelected: @escaping @MainActor () -> Bool, press: @escaping @MainActor () -> Void,
+        showMenu: @escaping @MainActor () -> Void
+    ) {
+        (self.isSelected, self.press, self.showMenu) = (isSelected, press, showMenu)
         super.init()
     }
 
@@ -595,6 +616,12 @@ private final class AccessibleTile: NSAccessibilityElement {
     override func accessibilityPerformPress() -> Bool {
         let press = press
         MainActor.assumeIsolated { press() }
+        return true
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        let showMenu = showMenu
+        MainActor.assumeIsolated { showMenu() }
         return true
     }
 }
