@@ -46,6 +46,7 @@ extension SelfTest {
         try await take("kinds dark", of: window)
         NSApp.appearance = nil
         Inspector.show(.largest)
+        try await waitForIcons(of: Array(browser.largestFiles.prefix(15)))
         try await take("largest", of: window)
         Inspector.show(.info)
         try await take("info", of: window)
@@ -75,6 +76,19 @@ extension SelfTest {
                 try await take("settings", of: settings)
             }
         }
+    }
+
+    /// The first time that an icon is needed, macOS has to draw it. That takes a while on GitHub's Macs.
+    private func waitForIcons(of items: [NodeID]) async throws {
+        guard let tree = browser.tree else { throw Failure("There’s no scan.") }
+        let window = try window
+        let isDark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let look = FileIcons.Look(size: 24, scale: window.backingScaleFactor, isDark: isDark)
+        let start = ContinuousClock.now
+        try await Self.wait("the icons") {
+            items.allSatisfy { FileIcons.best(of: FileIcons.sources(for: $0, in: tree), look: look).missing.isEmpty }
+        }
+        print("  The icons were there after \(ContinuousClock.now - start).")
     }
 }
 #endif
