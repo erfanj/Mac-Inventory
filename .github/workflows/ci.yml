@@ -200,6 +200,28 @@ jobs:
           name: Self-test (${{ matrix.system }})
           path: build/results
 
+  # Temporary.
+  experiment:
+    name: Take pictures for the README
+    needs: self-test-app
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: App that tests itself
+          path: build
+      - run: |
+          ditto -x -k build/app.zip build
+          Scripts/experiment/readme-pictures.sh "build/Mac Inventory.app" build/pictures
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: README pictures
+          path: build/pictures
+          retention-days: 3
+
   # The website always offers the newest version, so it doesn't have to be changed for this.
   publish:
     name: Publish
