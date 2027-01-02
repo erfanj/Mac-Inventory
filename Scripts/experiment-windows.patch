@@ -1,0 +1,17 @@
+diff --git a/App/MacInventoryApp.swift b/App/MacInventoryApp.swift
+index 89bffe1..18ff42e 100644
+--- a/App/MacInventoryApp.swift
++++ b/App/MacInventoryApp.swift
+@@ -8,7 +8,11 @@ struct MacInventoryApp: App {
+         WindowGroup {
+             MainWindow()
+         }
+-        .defaultSize(width: 1240, height: 800)
++        // Not with defaultSize: after a restart, a window would stick out on both sides of a small screen.
++        .defaultWindowPlacement { _, context in
++            let room = context.defaultDisplay.visibleRect.size
++            return WindowPlacement(width: min(1240, room.width), height: min(800, room.height))
++        }
+         .commands { AppCommands() }
+ 
+         Settings { SettingsView() }

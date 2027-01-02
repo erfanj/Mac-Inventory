@@ -1,5 +1,5 @@
 # Temporary.
-name: Experiment with an upgrade
+name: Experiment with windows
 on:
   push:
     branches: [claude/determined-cori-zlm2jb]
@@ -8,8 +8,29 @@ permissions:
   contents: read
   actions: read
 jobs:
-  upgrade:
-    name: Replace 1.0.1 by the new version (${{ matrix.system }})
+  build:
+    name: Build a possible fix
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir build
+          swiftc Scripts/experiment.swift -o build/controls
+          git apply Scripts/experiment-windows.patch
+          xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES
+          ditto -c -k --keepParent "build/DerivedData/Build/Products/Release/Mac Inventory.app" build/app.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: App for the windows
+          path: |
+            build/app.zip
+            build/controls
+          retention-days: 1
+  windows:
+    name: Where windows come back (${{ matrix.system }})
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -18,6 +39,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: App for the windows
+          path: build
       - name: Make files that look like real ones
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -26,23 +51,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p build/old build/new build/artifact
-          curl -fsSL -o build/old.dmg https://github.com/erfanj/Mac-Inventory/releases/download/v1.0.1/Mac-Inventory.dmg
+          mkdir -p build/apps/before build/apps/after build/artifact
           gh api repos/erfanj/Mac-Inventory/actions/artifacts/18436314067/zip > build/artifact.zip
           ditto -x -k build/artifact.zip build/artifact
-          find build/artifact
-          get() {
-            hdiutil attach -nobrowse -readonly -mountpoint "$PWD/build/mounted" "$1"
-            ditto "build/mounted/Mac Inventory.app" "build/$2/Mac Inventory.app"
-            hdiutil detach "$PWD/build/mounted"
-          }
-          get build/old.dmg old
-          get "$(find build/artifact -name '*.dmg' | head -1)" new
-      - name: Replace one by the other
-        run: bash Scripts/experiment-upgrade.sh
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/build/mounted" "$(find build/artifact -name '*.dmg' | head -1)"
+          ditto "build/mounted/Mac Inventory.app" "build/apps/before/Mac Inventory.app"
+          hdiutil detach "$PWD/build/mounted"
+          ditto -x -k build/app.zip build/apps/after
+      - name: Start both again and again
+        run: bash Scripts/experiment-windows.sh build/apps before after
+      - name: Rest the pointer on controls
+        if: ${{ !cancelled() }}
+        run: |
+          chmod +x build/controls
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '$PWD/build/controls', 1, 2, 3, 1, 0, 'UNUSED', 0);" || true
+          defaults write -g NSQuitAlwaysKeepsWindows -bool false
+          home="/Users/Shared/Mac Inventory Demo Home"
+          open -n -a "$PWD/build/apps/after/Mac Inventory.app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
+          sleep 8
+          perl -e 'alarm shift; exec @ARGV' 200 build/controls "$(pgrep -f 'after/Mac Inventory.app/Contents/MacOS/' | head -1)" hover build/results
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: Upgrade (${{ matrix.system }})
+          name: Windows (${{ matrix.system }})
           path: build/results
           retention-days: 2
