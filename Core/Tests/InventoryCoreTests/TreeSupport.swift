@@ -46,7 +46,10 @@ extension FileTree {
             return nodes.count - 1
         }
 
-        func fill(_ index: Int, with items: [Item]) {
+        // The folders that are still empty. If this used calls inside calls instead, there wouldn't be room for a few hundred
+        // folders inside each other: on a Mac, the threads that run the tests only have 512 KB for that.
+        var folders = [(append(root.split(separator: "/").last.map(String.init) ?? "/", parent: 0), items)]
+        while let (index, items) = folders.popLast() {
             nodes[index].flags.insert(.directory)
             let isPackage = registry.makeKinds()[Int(nodes[index].kind)].isPackage
             if isPackage { nodes[index].flags.insert(.package) } else { nodes[index].kind = BuiltInKind.folder.rawValue }
@@ -54,7 +57,7 @@ extension FileTree {
             let children = sorted.map { append($0.name, parent: index) }
             nodes[index].firstChild = UInt32(children.first ?? 0)
             nodes[index].childCount = UInt32(children.count)
-            for (child, item) in zip(children, sorted) {
+            for (child, item) in zip(children, sorted).reversed() {
                 switch item {
                 case .file(_, let size, let logical, let modified):
                     nodes[child].allocated = size
@@ -62,18 +65,23 @@ extension FileTree {
                     nodes[child].fileCount = 1
                     nodes[child].modified = modified
                 case .folder(_, let items):
-                    fill(child, with: items)
+                    folders.append((child, items))
                 }
-                nodes[index].allocated += nodes[child].allocated
-                nodes[index].logical += nodes[child].logical
-                nodes[index].fileCount += nodes[child].fileCount
-                nodes[index].modified = max(nodes[index].modified, nodes[child].modified)
             }
-            if let first = children.first, !isPackage { nodes[index].tint = nodes[first].tint }
         }
-
-        _ = append(root.split(separator: "/").last.map(String.init) ?? "/", parent: 0)
-        fill(0, with: items)
+        // What's inside a folder comes after it.
+        for index in nodes.indices.reversed() {
+            let node = nodes[index]
+            if node.childCount > 0, !node.flags.contains(.package) {
+                nodes[index].tint = nodes[Int(node.firstChild)].tint
+            }
+            guard index > 0 else { break }
+            let parent = Int(node.parent)
+            nodes[parent].allocated += node.allocated
+            nodes[parent].logical += node.logical
+            nodes[parent].fileCount += node.fileCount
+            nodes[parent].modified = max(nodes[parent].modified, node.modified)
+        }
         self.init(nodes: nodes, names: names, kinds: registry.makeKinds(), rootPath: root)
     }
 

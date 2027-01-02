@@ -221,7 +221,8 @@ private struct Builder {
     let root: Int
     var cells: ContiguousArray<TreemapCell> = []
 
-    /// A chain of folders deeper than this can't have visible differences.
+    /// A chain of folders deeper than this can't have visible differences. It also limits how many calls there are inside each
+    /// other.
     private static let maximumDepth = 200
 
     init(nodes: UnsafeBufferPointer<FileTree.Node>, options: TreemapLayout.Options, root: Int) {

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 #if canImport(Darwin)
@@ -130,4 +131,20 @@ struct ReferenceWalk {
             logical += size.logical
         }
     }
+}
+
+/// Runs something in a thread that only has so many bytes for calls inside calls. Without optimising, calls need a lot more
+/// than in the app, so then there's enough for everything.
+func withStack<Result: Sendable>(of size: Int, _ work: @escaping @Sendable () throws -> Result) throws -> Result {
+    let result = Mutex<Swift.Result<Result, any Error>?>(nil)
+    let isDone = DispatchSemaphore(value: 0)
+    let thread = Thread {
+        let outcome = Swift.Result(catching: work)
+        result.withLock { $0 = outcome }
+        isDone.signal()
+    }
+    thread.stackSize = _isDebugAssertConfiguration() ? 8 << 20 : size
+    thread.start()
+    isDone.wait()
+    return try result.withLock { $0! }.get()
 }

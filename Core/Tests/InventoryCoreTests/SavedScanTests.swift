@@ -1,6 +1,4 @@
-import Dispatch
 import Foundation
-import Synchronization
 import Testing
 
 @testable import InventoryCore
@@ -264,24 +262,12 @@ import Glibc
         }
         #expect(throws: SavedScanError.damaged) { try reopened(tree(depth: 5_000)) }
 
-        // The threads that do this work in the app only have 512 KB for calls inside calls. Half of that should do, unless
-        // the compiler doesn't optimise anything.
-        let problem = Mutex<(any Error)?>(nil)
-        let isDone = DispatchSemaphore(value: 0)
-        let thread = Thread {
-            do {
-                let scan = SavedScan(tree: try reopened(tree(depth: 4_000)), details: details)
-                #expect(scan.tree.nodes.count == 4_002)
-                try useEverything(on: scan)
-            } catch {
-                problem.withLock { $0 = error }
-            }
-            isDone.signal()
+        // The threads that do this work in the app only have 512 KB for calls inside calls. Half of that should do.
+        try withStack(of: 256 << 10) {
+            let scan = SavedScan(tree: try reopened(tree(depth: 4_000)), details: details)
+            #expect(scan.tree.nodes.count == 4_002)
+            try useEverything(on: scan)
         }
-        thread.stackSize = _isDebugAssertConfiguration() ? 8 << 20 : 256 << 10
-        thread.start()
-        isDone.wait()
-        if let error = problem.withLock({ $0 }) { throw error }
     }
 
     // MARK: Exporting

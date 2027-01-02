@@ -167,12 +167,15 @@ import Testing
         #expect(TreemapLayout(tree: empty, root: .root, width: 0, height: 100).cell(atX: 0, y: 0) == nil)
     }
 
-    @Test func veryDeepFolders() {
+    @Test func veryDeepFolders() throws {
         var item = Item.file("bottom", 1_000)
-        // More than the map ever shows. With a lot more, building this would need more stack than a Mac's threads have.
+        // More than the map ever shows.
         for level in 0..<250 { item = .folder("\(level)", [item]) }
-        let tree = FileTree([item])
-        let layout = TreemapLayout(tree: tree, root: .root, width: 500, height: 500, options: options(gap: 2, title: 20))
+        let (tree, options) = (FileTree([item]), options(gap: 2, title: 20))
+        // Each folder is a call inside another one. In the app, there's a lot more room for that on the main thread.
+        let layout = try withStack(of: 512 << 10) {
+            TreemapLayout(tree: tree, root: .root, width: 500, height: 500, options: options)
+        }
         check(layout)
         #expect(layout.cell(atX: 250, y: 250) == layout.cells.count - 1)
     }
