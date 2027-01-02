@@ -18,6 +18,8 @@ struct FilterMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Filter by size or date")
+        // Otherwise it could be called like its symbol, see the toolbar.
+        .accessibilityLabel("Filter")
         .accessibilityIdentifier("filter")
     }
 }

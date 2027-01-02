@@ -157,13 +157,13 @@ private struct KindRows: View {
                 browser: browser, highlight: .category(usage.category), amount: usage.bytes.asFileSize,
                 files: usage.files, share: share
             )
+            .help("Highlight on the map")
             .accessibilityIdentifier("category-\(usage.category)")
         }
         .padding(.vertical, 7)
         .padding(.leading, 2)
         .padding(.trailing, 8)
         .hoverBackground(isOn: browser.highlight == .category(usage.category))
-        .help("Highlight on the map")
     }
 
     private func kind(_ usage: KindUsage) -> some View {
@@ -246,6 +246,7 @@ private struct ChangeRows: View {
         if !summary.items.isEmpty {
             Text("Largest Changes")
                 .font(.headline)
+                .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .padding(.top, 14)

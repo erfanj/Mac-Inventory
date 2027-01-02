@@ -137,6 +137,7 @@ private struct Breadcrumbs: View {
                 .clipped()
         }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel("Path")
         .accessibilityIdentifier("path")
     }
 
@@ -214,6 +215,7 @@ private struct IssueList: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("These folders couldn’t be read, so their size is missing.")
                 .font(.headline)
+                .accessibilityAddTraits(.isHeader)
             if !isOld, issues.contains(where: \.isPrivacyRestriction) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(

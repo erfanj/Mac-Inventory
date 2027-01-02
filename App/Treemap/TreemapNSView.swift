@@ -549,10 +549,11 @@ final class TreemapNSView: NSView {
             let tile = AccessibleTile { [weak self] in
                 self?.content?.selection.contains(cell.node) == true
             } press: { [weak self] in
-                guard let self, self.isUpToDate else { return }
+                guard let self, self.isUpToDate else { return false }
                 self.browser.select(cell.node)
+                return true
             } showMenu: { [weak self] in
-                self?.showMenu(for: cell.node, at: CGPoint(x: frame.midX, y: frame.midY))
+                self?.showMenu(for: cell.node, at: CGPoint(x: frame.midX, y: frame.midY)) == true
             }
             tile.setAccessibilityParent(self)
             tile.setAccessibilityRole(.button)
@@ -567,8 +568,9 @@ final class TreemapNSView: NSView {
         return tiles
     }
 
-    /// Opens the menu of a tile for someone who doesn't use the pointer.
-    private func showMenu(for node: NodeID, at point: CGPoint) {
+    /// Opens the menu of a tile for someone who doesn't use the pointer. Says whether that works.
+    private func showMenu(for node: NodeID, at point: CGPoint) -> Bool {
+        guard isUpToDate else { return false }
         // VoiceOver gets its answer before that, and not only when the menu is closed again.
         RunLoop.main.perform {
             MainActor.assumeIsolated {
@@ -576,6 +578,7 @@ final class TreemapNSView: NSView {
                 _ = self.menu(for: node).popUp(positioning: nil, at: point, in: self)
             }
         }
+        return true
     }
 }
 
@@ -596,14 +599,15 @@ private final class LayerView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// What VoiceOver gets to see of a tile. What people can do with it says whether it worked.
 private final class AccessibleTile: NSAccessibilityElement {
     private let isSelected: @MainActor () -> Bool
-    private let press: @MainActor () -> Void
-    private let showMenu: @MainActor () -> Void
+    private let press: @MainActor () -> Bool
+    private let showMenu: @MainActor () -> Bool
 
     init(
-        isSelected: @escaping @MainActor () -> Bool, press: @escaping @MainActor () -> Void,
-        showMenu: @escaping @MainActor () -> Void
+        isSelected: @escaping @MainActor () -> Bool, press: @escaping @MainActor () -> Bool,
+        showMenu: @escaping @MainActor () -> Bool
     ) {
         (self.isSelected, self.press, self.showMenu) = (isSelected, press, showMenu)
         super.init()
@@ -616,14 +620,12 @@ private final class AccessibleTile: NSAccessibilityElement {
 
     override func accessibilityPerformPress() -> Bool {
         let press = press
-        MainActor.assumeIsolated { press() }
-        return true
+        return MainActor.assumeIsolated { press() }
     }
 
     override func accessibilityPerformShowMenu() -> Bool {
         let showMenu = showMenu
-        MainActor.assumeIsolated { showMenu() }
-        return true
+        return MainActor.assumeIsolated { showMenu() }
     }
 }
 

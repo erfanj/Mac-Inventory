@@ -94,7 +94,6 @@ extension SelfTest {
             map.accessibilityChildren()?.lazy.compactMap { $0 as? NSAccessibilityElement }
                 .first { $0.accessibilityLabel() == "Film.mov" }
         }
-        try await Self.wait("a tile on the map") { tile != nil }
         var commands: [String]?
         let observer = NotificationCenter.default.addObserver(
             forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
@@ -106,7 +105,8 @@ extension SelfTest {
             }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
-        guard tile?.accessibilityPerformShowMenu() == true else { throw Failure("The tile doesn’t have a menu.") }
+        // The map takes a moment to show what was found.
+        try await Self.wait("a tile with a menu") { tile?.accessibilityPerformShowMenu() == true }
         try await Self.wait("its menu") { commands != nil }
         guard let commands, commands.contains(ItemAction.showInFinder.title), browser.selectedItems.count == 1 else {
             throw Failure("The menu has \(commands ?? []), for \(browser.selectedItems.count) items.")

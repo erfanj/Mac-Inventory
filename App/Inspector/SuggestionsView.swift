@@ -52,6 +52,7 @@ struct SuggestionsView: View {
         if !others.isEmpty {
             Text("Worth a Look")
                 .font(.headline)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, 8)
                 .padding(.top, comeBack.isEmpty ? 0 : 14)
                 .padding(.bottom, 4)
@@ -183,11 +184,13 @@ private struct SuggestionRow: View {
                     if ids.allSatisfy(browser.isCollected) {
                         Button("Collected", systemImage: "checkmark") { browser.removeFromCollected(ids) }
                             .help("Take these out of the collected items again")
+                            .accessibilityLabel("Remove \(suggestion.kind.title) from Collected")
                             .accessibilityIdentifier("collect-\(suggestion.kind.rawValue)")
                     } else {
                         Button("Collect", systemImage: "tray.and.arrow.down") { browser.collect(ids) }
                             .disabled(!browser.isAvailable(.collect, for: ids))
                             .help("Put these aside, to move them to the Trash together")
+                            .accessibilityLabel("Collect \(suggestion.kind.title)")
                             .accessibilityIdentifier("collect-\(suggestion.kind.rawValue)")
                     }
                 }

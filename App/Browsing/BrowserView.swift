@@ -63,15 +63,19 @@ struct BrowserView: View {
         ToolbarItemGroup(placement: .navigation) {
             Button("Back", systemImage: "chevron.backward", action: browser.goBack)
                 .disabled(!browser.canGoBack)
+                .help("Show the previous folder")
             Button("Forward", systemImage: "chevron.forward", action: browser.goForward)
                 .disabled(!browser.canGoForward)
+                .help("Show the next folder")
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
             Button("Zoom Out", systemImage: "minus.magnifyingglass", action: browser.zoomOut)
                 .disabled(!browser.canZoomOut)
+                .help("Zoom out to the folder around this one")
             Button("Zoom In", systemImage: "plus.magnifyingglass", action: browser.zoomIn)
                 .disabled(browser.zoomInTarget == nil)
+                .help("Zoom in on what’s selected")
         }
         gap(.primaryAction)
         ToolbarItemGroup(placement: .primaryAction) {
@@ -82,8 +86,12 @@ struct BrowserView: View {
         gap(.primaryAction)
         ToolbarItemGroup(placement: .primaryAction) {
             Menu("View Options", systemImage: "slider.horizontal.3") { ViewOptionsMenu(browser: browser) }
+                .help("Change what the map and the list show")
+                // Before macOS 27, VoiceOver would call it “Edit”, like the symbol.
+                .accessibilityLabel("View Options")
             Button("Scan Again", systemImage: "arrow.clockwise") { browser.rescan() }
                 .disabled(!browser.canRescan)
+                .help("See what’s there now")
         }
         gap(.primaryAction)
         ToolbarItem(placement: .primaryAction) {

@@ -21,6 +21,7 @@ struct CollectedView: View {
             HStack(spacing: 6) {
                 Label("Collected", systemImage: "tray.full")
                     .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 Text("\(group.count.asItemCount), \(group.size(browser.options.metric).asFileSize)")
                     .monospacedDigit()

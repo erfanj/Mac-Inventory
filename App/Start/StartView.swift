@@ -19,6 +19,7 @@ struct StartView: View {
                         .accessibilityHidden(true)
                     Text("What’s taking up space?")
                         .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
                     Text("Choose a disk or folder to see everything on it at a glance.")
                         .font(.title3)
                         .foregroundStyle(.secondary)
@@ -74,6 +75,7 @@ struct StartView: View {
             Text("Recent")
                 .font(.headline)
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.leading, 10)
             ForEach(recentPlaces.answers) { place in
                 Button {
