@@ -185,8 +185,14 @@ func point(_ name: String) -> CGPoint {
     guard numbers.count == 2 else { return CGPoint(x: 400, y: 12) }
     return CGPoint(x: (room.minX + room.width * numbers[0]).rounded(), y: (room.minY + room.height * numbers[1]).rounded())
 }
+/// Finds a control by its name or identifier, by the beginning of its identifier ("collect-*"), or by that of its
+/// explanation ("help=/Users").
 func control(_ name: String) -> AXUIElement? {
-    find(window) { [text($0, "AXTitle"), text($0, "AXDescription"), text($0, "AXIdentifier")].contains(name) }.last
+    find(window) { element in
+        let names = [text(element, "AXTitle"), text(element, "AXDescription"), text(element, "AXIdentifier")]
+        if name.hasPrefix("help=") { return text(element, "AXHelp").hasPrefix(name.dropFirst(5)) }
+        return name.hasSuffix("*") ? names[2].hasPrefix(name.dropLast()) : names.contains(name)
+    }.last
 }
 let quietPlace = CGPoint(x: room.midX, y: room.minY + 8)
 for task in CommandLine.arguments.dropFirst(3) {
@@ -236,7 +242,7 @@ done
 
 try() { # <name of the executable> <folder> <tasks>
     mkdir -p "$results/$2"
-    perl -e 'alarm shift; exec @ARGV' 200 build/hover "$(pgrep -x "$1" | head -1)" "$results/$2" "${@:3}"
+    perl -e 'alarm shift; exec @ARGV' 280 build/hover "$(pgrep -x "$1" | head -1)" "$results/$2" "${@:3}"
 }
 if [ "$app" = samples ]; then
     echo "######## sample"
@@ -253,8 +259,10 @@ else
     open -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
     sleep 6
     map=0.5x0.6
-    try "Mac Inventory" app filter:$map:flick filter:$map:fast:2 filter:0.1x0.8:fast filter:0.85x0.95:fast filter:$map:jump \
-        category-video:$map:flick category-video:$map:fast:2 "View Options:$map:flick" "View Options:$map:fast:2" "Scan Again:$map:fast"
+    try "Mac Inventory" app filter:$map:slow filter:$map:jump:3 filter:$map:fast:2 category-video:$map:jump:2 \
+        "View Options:$map:jump" "Scan Again:$map:jump" "click:Largest" "help=/Users:$map:jump:3" "help=/Users:0.85x0.95:slow" \
+        "click:Clean Up" "suggestion-*:$map:jump:2" "collect-*:$map:jump:3" "click:collect-*:Kinds:category-video" \
+        "help=Stop:$map:jump:3"
 fi
 ls ~/Library/Logs/DiagnosticReports | grep -i "inventory\|sample" && echo "It crashed."
 exit 0
