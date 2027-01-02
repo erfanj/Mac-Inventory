@@ -37,6 +37,7 @@ Fixed:
 - The app no longer needs more memory each time you scan the same folder again.
 - A folder that couldn't be scanned no longer appears under Recent.
 - If you open several folders at once, each of them gets a window of its own. Before, the app only took the first one.
+- After a restart of your Mac, the window is as large as you left it, and no longer sticks out of a small screen.
 - The app no longer freezes when you open thousands of folders in the list at once, with the Option key, or scan again while
   they're open.
 - With VoiceOver, you hear where the arrow keys take you on the map and when a scan is done, and you can open the menu of

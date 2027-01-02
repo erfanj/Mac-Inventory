@@ -33,7 +33,7 @@ try() {
     # Opened like this, its window is the active one. If even its own watchdog doesn't notice that it hangs, this ends it.
     perl -e 'alarm shift; exec @ARGV' 900 \
         open -n -W -a "$app" ${places[@]+"${places[@]}"} \
-        --args --self-test "$@" --seconds 40 --output "$output" -ApplePersistenceIgnoreState YES
+        --args --self-test "$@" --seconds 40 --output "$output"
     pkill -f "$app/Contents/MacOS/"
     grep -E '^(passed|failed|seed|round|  [^ ])' "$output" | tail -60
     if ! grep -q '^passed$' "$output"; then
@@ -68,6 +68,9 @@ for test in "$@"; do
         rmdir "${places[@]}"
         places=()
         try "several folders in tabs" windows -AppleWindowTabbingMode always
+        # Like this, macOS keeps windows when an app quits, as it does when the Mac restarts.
+        try "leaving the window" leave -NSQuitAlwaysKeepsWindows YES
+        try "finding the window again" return -NSQuitAlwaysKeepsWindows YES
         ;;
     quit)
         try "quitting" quit

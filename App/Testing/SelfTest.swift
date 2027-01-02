@@ -12,8 +12,8 @@ import Synchronization
 ///
 ///     open -n -W "Mac Inventory.app" --args --self-test lists --output ~/Desktop/lists.txt
 ///
-/// The tests are `lists`, `crowd`, `trash`, `windows`, `quit`, `monkey`, `disk`, `pictures` and `start`.
-/// `Scripts/self-test.sh` runs most of them.
+/// The tests are `lists`, `crowd`, `trash`, `windows`, `leave`, `return`, `quit`, `monkey`, `disk`, `pictures` and
+/// `start`. `Scripts/self-test.sh` runs most of them.
 @MainActor
 struct SelfTest {
     let browser: Browser
@@ -65,6 +65,8 @@ struct SelfTest {
             case "crowd": try await testCrowd()
             case "trash": try await testTrash()
             case "windows": try await testWindows()
+            case "leave": try await leaveWindows()
+            case "return": try await returnToWindow()
             case "quit": try await testQuitting()
             case "monkey": try await testEverything()
             case "disk": try await testWholeDisk()

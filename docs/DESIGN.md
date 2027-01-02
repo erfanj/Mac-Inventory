@@ -229,6 +229,9 @@ something goes there from a cloud, or from a place where apps keep their data, t
   Finder itself, and lets SwiftUI find a window for one after the other: one that's still free, or a new one. Each has to
   wait until the one before it has arrived. Otherwise, a window that's just being made would get both, and only show the
   last one.
+- After a restart, macOS brings the windows of apps back. With SwiftUI, they got the size of new windows (seen on macOS 15
+  to 27), stuck out of small screens, and after that, the app didn't remember their size any more. They would be empty
+  anyway, so the app starts with one window instead, in the place and the size of the last one.
 - The inspector is an ordinary column. With SwiftUI's own `inspector`, layout in a narrow window never ended on macOS
   27.0, and macOS stopped the app. `testNarrowWindow` makes sure that this doesn't come back.
 - Lists in the inspector lay out all of their rows at once (`ScrollingRows`), so they're kept short. With a lazy stack, the app

@@ -18,8 +18,8 @@ final class MacInventoryUITests: XCTestCase {
     @MainActor
     private func launch(_ arguments: String..., leavesNothingOut: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
-        // Starts with the standard view options and one new window, whatever the last test has left behind.
-        app.launchArguments = arguments + ["-viewOptions", "standard", "-ApplePersistenceIgnoreState", "YES"]
+        // Starts with the standard view options, whatever the last test has left behind.
+        app.launchArguments = arguments + ["-viewOptions", "standard"]
         if leavesNothingOut { app.launchArguments += ["-leftOutFolders", "()"] }
         app.launch()
         return app

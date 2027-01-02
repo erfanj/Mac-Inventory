@@ -165,5 +165,35 @@ extension SelfTest {
             describeMemory("without them")
         }
     }
+
+    /// The place where `leaveWindows` leaves the window, and where `returnToWindow` has to find it.
+    private var place: NSRect {
+        let room = NSScreen.screens.first?.visibleFrame ?? .zero
+        return NSRect(x: room.minX + 50, y: room.minY + 30, width: 900, height: 600)
+    }
+
+    /// Puts the window somewhere, opens another one, and quits.
+    func leaveWindows() async throws {
+        try window.setFrame(place, display: true)
+        try await Self.openNewWindow()
+        try await Task.sleep(for: .seconds(1))
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { [folder] _ in
+            // The app doesn't end here, because macOS still writes down which windows there are.
+            try? FileManager.default.removeItem(at: folder)
+            print("passed")
+        }
+        NSApp.terminate(nil)
+        try await Task.sleep(for: .seconds(10))
+        throw Failure("The app doesn’t quit.")
+    }
+
+    /// The next time that someone opens the app, there should be one window, as large as they left it.
+    func returnToWindow() async throws {
+        try await Task.sleep(for: .seconds(1))
+        let frames = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.map(\.frame)
+        guard frames == [place] else { throw Failure("The windows are at \(frames), and not at \(place).") }
+    }
 }
 #endif
