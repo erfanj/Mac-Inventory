@@ -1,0 +1,199 @@
+#!/bin/bash
+# Temporary: what happens to Full Disk Access when a new version of an app replaces an old one. Only for GitHub's Macs.
+set -u
+id=io.github.erfanj.AccessTest
+app="/Applications/Access Test.app"
+database="/Library/Application Support/com.apple.TCC/TCC.db"
+results="$PWD/build/results"
+mkdir -p "$results"
+sw_vers; csrutil status
+
+cat > build/app.m <<'E'
+#import <AppKit/AppKit.h>
+#import <dlfcn.h>
+#import <fcntl.h>
+
+// Writes down whether macOS lets this app see everything: 0 is allowed, 1 is denied, 2 is not decided.
+int main(int argc, const char *argv[]) {
+    void *library = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_NOW);
+    int (*preflight)(CFStringRef, CFDictionaryRef) = dlsym(library, "TCCAccessPreflight");
+    void (*request)(CFStringRef, CFDictionaryRef, void (^)(unsigned char)) = dlsym(library, "TCCAccessRequest");
+    CFStringRef all = CFSTR("kTCCServiceSystemPolicyAllFiles");
+    NSMutableString *text = [NSMutableString stringWithFormat:@"version %d: %d", VERSION, preflight(all, NULL)];
+    void (^finish)(void) = ^{
+        [text appendString:@"\n"];
+        [text writeToFile:@"/tmp/access" atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        exit(0);
+    };
+    if (argc < 2) finish();
+    int file = open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY);
+    [text appendFormat:@", opening %s", file < 0 ? strerror(errno) : "works"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        request(all, NULL, ^(unsigned char granted) {
+            [text appendFormat:@", asking %d, then %d", granted, preflight(all, NULL)];
+            finish();
+        });
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [text appendString:@", no answer"];
+        finish();
+    });
+    [[NSApplication sharedApplication] run];
+}
+E
+for version in 1 2; do
+    bundle="build/$version/Access Test.app/Contents"
+    mkdir -p "$bundle/MacOS"
+    clang -fobjc-arc -framework AppKit -DVERSION=$version build/app.m -o "$bundle/MacOS/Access Test" || exit 1
+    cat > "$bundle/Info.plist" <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>$id</string>
+<key>CFBundleName</key><string>Access Test</string>
+<key>CFBundleExecutable</key><string>Access Test</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+</dict></plist>
+P
+    codesign --force --sign - "build/$version/Access Test.app"
+    codesign -d -r- "build/$version/Access Test.app" 2>&1 | grep designated
+done
+
+cat > build/pane.swift <<'E'
+import AppKit
+import ApplicationServices
+
+func get(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    var value: AnyObject?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+func text(_ element: AXUIElement, _ name: String) -> String {
+    guard let value = get(element, name) else { return "" }
+    return String("\(value)".replacingOccurrences(of: "\n", with: " ").prefix(120))
+}
+func children(_ element: AXUIElement) -> [AXUIElement] { get(element, "AXChildren") as? [AXUIElement] ?? [] }
+func find(_ element: AXUIElement, _ depth: Int = 0, where isWanted: (AXUIElement) -> Bool) -> [AXUIElement] {
+    if depth > 30 { return [] }
+    return (isWanted(element) ? [element] : []) + children(element).flatMap { find($0, depth + 1, where: isWanted) }
+}
+func dump(_ element: AXUIElement, _ depth: Int = 0) {
+    if depth > 30 { return }
+    print(
+        String(repeating: " ", count: depth) + text(element, "AXRole"), text(element, "AXSubrole"), text(element, "AXTitle"),
+        text(element, "AXDescription"), text(element, "AXValue"), text(element, "AXIdentifier"), separator: "|")
+    for child in children(element) { dump(child, depth + 1) }
+}
+
+let arguments = CommandLine.arguments
+guard let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first else {
+    print("System Settings isn't open, trusted \(AXIsProcessTrusted())")
+    exit(1)
+}
+let app = AXUIElementCreateApplication(settings.processIdentifier)
+AXUIElementSetMessagingTimeout(app, 5)
+let windows = get(app, "AXWindows") as? [AXUIElement] ?? []
+if arguments[1] == "dump" {
+    print("trusted \(AXIsProcessTrusted()), \(windows.count) windows")
+    for window in windows { dump(window) }
+    exit(0)
+}
+/// What's written next to a switch.
+func name(_ element: AXUIElement) -> String {
+    let own = text(element, "AXTitle") + text(element, "AXDescription")
+    guard own.isEmpty, let parent = get(element, "AXParent") else { return own }
+    return find(parent as! AXUIElement, where: { text($0, "AXRole") == "AXStaticText" }).map { text($0, "AXValue") }.joined(separator: " ")
+}
+let switches = windows.flatMap { find($0, where: { ["AXCheckBox", "AXSwitch"].contains(text($0, "AXRole")) }) }
+if arguments[1] == "list" {
+    print("  switches: " + switches.map { "\(name($0)) = \(text($0, "AXValue"))" }.joined(separator: ", "))
+} else if let wanted = switches.first(where: { name($0).contains(arguments[2]) }) {
+    let before = text(wanted, "AXValue")
+    let result = AXUIElementPerformAction(wanted, "AXPress" as CFString)
+    Thread.sleep(forTimeInterval: 2.5)
+    print("  pressed \(name(wanted)): \(result.rawValue), \(before) -> \(text(wanted, "AXValue"))")
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    print("  windows: " + Set(all.compactMap { $0[kCGWindowOwnerName as String] as? String }).sorted().joined(separator: ", "))
+} else {
+    print("  There's no switch for \(arguments[2]).")
+}
+E
+swiftc -swift-version 5 build/pane.swift -o build/pane || exit 1
+
+# So that nobody has to type a password for the switch. In case that isn't enough, this one is known.
+for right in system.preferences system.preferences.security; do
+    sudo security authorizationdb write $right allow
+done
+sudo dscl . -passwd /Users/"$USER" access-test
+
+row() {
+    sudo sqlite3 "$database" "select 'auth_value ' || auth_value || ', reason ' || auth_reason || ', changed ' || datetime(last_modified, 'unixepoch')
+        from access where service = 'kTCCServiceSystemPolicyAllFiles' and client = '$id'" | sed 's/^/  row: /'
+    sudo sqlite3 "$database" "select hex(csreq) from access where service = 'kTCCServiceSystemPolicyAllFiles'
+        and client = '$id'" | xxd -r -p > /tmp/requirement
+    if [ -s /tmp/requirement ]; then echo "  requirement: $(csreq -r /tmp/requirement -t)"; else echo "  no requirement"; fi
+}
+install() {
+    rm -rf "$app"
+    ditto "build/$1/Access Test.app" "$app"
+    echo "  installed version $1"
+}
+run() {
+    rm -f /tmp/access
+    open -W -n "$app" ${1:+--args $1}
+    echo "  $(cat /tmp/access)"
+}
+number=0
+picture() {
+    number=$((number + 1))
+    screencapture -x "$results/$number $1.png"
+}
+look() {
+    osascript -e 'quit app "System Settings"' > /dev/null 2>&1
+    sleep 2
+    open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+    sleep 6
+    build/pane list
+    picture "$1"
+}
+press() {
+    build/pane press "Access Test"
+    picture "$1"
+    if [ -n "${2:-}" ] && ! row | grep -q "auth_value $2"; then
+        echo "  typing the password"
+        osascript -e 'tell application "System Events" to keystroke "access-test"' -e 'tell application "System Events" to key code 36'
+        sleep 3
+        picture "$1, after the password"
+    fi
+}
+
+echo; echo "== The first version, never allowed"
+install 1; run; run ask; row; look "never allowed"
+build/pane dump > "$results/pane.txt"
+echo; echo "== Switched on"
+press "switched on" 2; row; run ask
+log show --last 1m --style compact --predicate 'process == "authd" OR process == "SecurityAgent"' > "$results/authd.txt" 2>&1
+sudo sqlite3 "$database" ".mode insert access" "select * from access where client = '$id'" > /tmp/stale.sql
+restore() {
+    sudo sqlite3 "$database" "delete from access where client = '$id'"
+    sudo sqlite3 "$database" < /tmp/stale.sql
+    sudo killall tccd
+    sleep 2
+}
+echo; echo "== The new version"
+install 2; run; row; run ask; row; look "new version"
+echo; echo "== Off and on again"
+press "off" 0; row; press "on again" 2; row; run ask; look "off and on again"
+echo; echo "== Forgotten with tccutil"
+restore; run; row
+tccutil reset SystemPolicyAllFiles $id; echo "  tccutil: $?"
+row; look "forgotten"
+run ask; row; look "asked again"
+press "on after that" 2; row; run ask
+echo; echo "== Forgotten by someone who can't administer this Mac"
+restore; row
+sudo sysadminctl -addUser tester -password access-test > /dev/null 2>&1
+sudo launchctl asuser "$(id -u tester)" sudo -u tester tccutil reset SystemPolicyAllFiles $id; echo "  tccutil: $?"
+row
+log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "AccessTest"' > "$results/tccd.txt" 2>&1
+exit 0
