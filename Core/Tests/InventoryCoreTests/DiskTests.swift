@@ -1,6 +1,7 @@
 #if canImport(Darwin)
 import Darwin
 import Foundation
+import Synchronization
 import Testing
 
 @testable import InventoryCore
@@ -145,6 +146,39 @@ import Testing
         #expect(Volume(url: URL(filePath: folder.absolute("disk")))?.name == "UNTITLED")
         try eject()
         #expect(!isListed())
+    }
+
+    /// Some people pull the cable in the middle of a scan.
+    @Test func disksThatVanish() throws {
+        try makeImage("one", format: "APFS")
+        try attach("one")
+        for number in 0..<1000 { try folder.makeFile("disk/\(number % 10)/\(number)/file", bytes: 1) }
+        // The disk itself, and everything on it. macOS can add a few files of its own.
+        let (path, complete) = (folder.absolute("disk"), 1 + 10 + 1000 + 1000)
+        #expect(try DiskScanner(path: path).runBlocking().tree.nodes.count >= complete)
+        for round in 1...5 {
+            if device == nil { try attach("one") }
+            // One scan after another, so that the disk certainly vanishes during one of them.
+            let isDone = DispatchSemaphore(value: 0)
+            let last = Mutex<Result<ScanResult, any Error>?>(nil)
+            Thread.detachNewThread {
+                var result: Result<ScanResult, any Error>
+                repeat {
+                    result = Result { try DiskScanner(path: path).runBlocking() }
+                } while (try? result.get().tree.nodes.count) ?? 0 >= complete
+                last.withLock { $0 = result }
+                isDone.signal()
+            }
+            usleep(50_000)
+            try hdiutil("detach", "-force", try #require(device))
+            device = nil
+            try #require(isDone.wait(timeout: .now() + 60) == .success, "The scan never ends, in round \(round)")
+            // It ends with an error, or with what it has found and why that isn't everything. If the last scan started after
+            // that, it has only found the empty folder that the disk was in.
+            guard case .success(let scan)? = last.withLock({ $0 }) else { continue }
+            #expect(scan.tree.nodes.count < complete)
+            #expect(!scan.issues.isEmpty || scan.tree.nodes.count == 1)
+        }
     }
 
     /// Whoever throws away a folder doesn't mean the disk that has been mounted in it since.
