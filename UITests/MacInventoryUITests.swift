@@ -35,10 +35,11 @@ final class MacInventoryUITests: XCTestCase {
         return app
     }
 
+    /// Without an app, it's a picture of the whole screen.
     @MainActor
-    private func keepScreenshot(of app: XCUIApplication, _ name: String) {
+    private func keepScreenshot(of app: XCUIApplication? = nil, _ name: String) {
         Thread.sleep(forTimeInterval: 0.7)  // Lets animations finish.
-        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        let attachment = XCTAttachment(screenshot: app?.windows.firstMatch.screenshot() ?? XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -142,6 +143,8 @@ final class MacInventoryUITests: XCTestCase {
         let disk = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Scan ")).firstMatch
         XCTAssertTrue(disk.waitForExistence(timeout: 5))
         keepScreenshot(of: app, "start")
+        // The workflow has opened the disk image that the app comes on, as people do before they start it for the first time.
+        XCTAssertFalse(app.buttons["Scan Mac Inventory"].exists)
 
         // macOS forgets Full Disk Access with an update, and the app says so.
         let updated = launch(
@@ -150,6 +153,19 @@ final class MacInventoryUITests: XCTestCase {
         let explanation = NSPredicate(format: "value CONTAINS %@", "macOS forgets this")
         XCTAssertTrue(updated.staticTexts.matching(explanation).firstMatch.exists)
         keepScreenshot(of: updated, "start after an update")
+
+        // Since macOS 27.3, that takes several steps. The app shows them for as long as System Settings is open.
+        let guided = launch("-pretendsToLackAccess", "YES", "-hidesAccessHint", "NO", "-showsAccessGuide", "YES")
+        let guide = guided.descendants(matching: .any)["Allow Full Disk Access"].firstMatch
+        XCTAssertTrue(guided.buttons["Open System Settings…"].waitForExistence(timeout: 10))
+        XCTAssertFalse(guide.exists)
+        guided.buttons["Open System Settings…"].click()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.systempreferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20))
+        XCTAssertTrue(guide.waitForExistence(timeout: 10))
+        keepScreenshot("guide to Full Disk Access")
+        settings.terminate()
+        XCTAssertTrue(guide.waitForNonExistence(timeout: 10))
 
         // Some people don't want to allow it. Where this test ran before, the hint is hidden already.
         let other = launch("-pretendsToLackAccess", "YES")

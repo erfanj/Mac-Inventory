@@ -80,9 +80,16 @@ macOS doesn't let apps look into some folders, such as Mail's or those of other 
 it couldn't read. The Trash is one of the places that macOS protects, so ⌘Z may also need this permission to take something
 out of it again.
 
-Since macOS 27.3, your Mac may ask whether the app may see everything or only some of these folders. To include everything,
-choose **Bypass System Protections**. If you choose only some, the app tells you which others it couldn't read. Nothing ever
-leaves your Mac.
+Since macOS 27.3, that takes a few steps. The app shows them to you next to System Settings:
+
+1. Under **Privacy & Security**, click **Full Disk Access**.
+2. Turn on **Mac Inventory**. If it isn't on the list, click **+** and choose it.
+3. Click **Bypass System Protections**, and then **OK** next to each warning. The warnings say what apps could do with this.
+   With Mac Inventory, nothing ever leaves your Mac.
+4. Click **Turn On Full Disk Access**, and enter your password.
+5. If your Mac quits Mac Inventory, open it again.
+
+If you'd rather choose only some folders, scan your home folder first. The app then lists those that it couldn't read.
 
 Apple doesn't know the app yet, so macOS takes each new version for another app and forgets this permission. After an
 update, allow it again with the button **Open System Settings…** in the app. That button also clears the old switch, which

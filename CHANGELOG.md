@@ -49,8 +49,9 @@ Fixed:
   full, and so does the path below the map. Explanations no longer stay there after the pointer has left.
 - macOS forgets Full Disk Access when you update the app, but leaves the switch in System Settings on. The app now clears
   that old switch when you click “Open System Settings…”, so that you can turn it on again.
-- You can hide the hint about Full Disk Access. It also says what to choose when macOS 27.3 asks whether the app may see
-  everything or only some folders.
+- Since macOS 27.3, it takes several steps to allow Full Disk Access. The app shows them next to System Settings. If you don't
+  want to allow it, you can hide the hint on the start screen.
+- The start screen no longer lists the disk image that the app comes on.
 - The Help menu no longer says that there isn't any help. It explains how the app works, and lets you report a problem.
 
 ## 1.0.1

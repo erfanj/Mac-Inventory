@@ -80,16 +80,16 @@ expect_switches() {
     failures=$((failures + 1))
 }
 
-# Starts the app while macOS keeps it from some files, with the same error as without the permission.
-# Usage: expect_access <on or off> [paths]
+# Starts the app while macOS keeps it from some files, with the same error as without the permission, and looks at what the
+# app says. Usage: expect_access <text> [paths]
 expect_access() {
-    local wanted="$1" profile="(version 1) (allow default)" path
+    local text="$1" profile="(version 1) (allow default)" path
     shift
     for path in "$@"; do profile="$profile (deny file-read-data (subpath \"$path\"))"; done
     perl -e 'alarm shift; exec @ARGV' 60 \
         sandbox-exec -p "$profile" "$app/Contents/MacOS/Mac Inventory" --self-test access > "$results/access.txt" 2>&1
-    grep -q "^  Full Disk Access is $wanted\.$" "$results/access.txt" && return
-    echo "It should believe that Full Disk Access is $wanted without: $*"
+    grep -q "^  $text\.$" "$results/access.txt" && return
+    echo "It should say \"$text\". It couldn't read: $*"
     cat "$results/access.txt"
     failures=$((failures + 1))
 }
@@ -128,12 +128,19 @@ for test in "$@"; do
         fi
         echo "== Full Disk Access"
         mkdir -p ~/.Trash ~/Library/Safari
-        expect_access on
-        expect_access off "$access" ~/.Trash ~/Library/Safari ~/Library/Mail
+        expect_access "Full Disk Access is on"
+        expect_access "Full Disk Access is off" "$access" ~/.Trash ~/Library/Safari ~/Library/Mail
         # People can allow only some folders since macOS 27.3.
-        expect_access off "$access" ~/.Trash
+        expect_access "Full Disk Access is off" "$access" ~/.Trash
         # Some day, macOS may keep that file to itself, even if people have allowed everything.
-        expect_access on "$access"
+        expect_access "Full Disk Access is on" "$access"
+
+        # When people start the app for the first time, it has no settings yet.
+        defaults delete "$identifier"
+        expect_access "This is the first version"
+        expect_access "This is the first version"
+        touch "$app/Contents/MacOS/Mac Inventory"
+        expect_access "This is an update"
 
         put_old_switch
         # As long as the app doesn't know which build the switch is for, it takes it for that of an earlier version.

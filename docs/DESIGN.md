@@ -266,6 +266,11 @@ something goes there from a cloud, or from a place where apps keep their data, t
 - An app can't ask macOS whether it has Full Disk Access. So `FullDiskAccess` tries to open something that's off limits
   without it. So far, `TCC.db` is enough, where macOS keeps these permissions. Apple says that apps can't get at it any more
   since macOS 27, but with the permission, they still can. In case that changes, the app then tries some folders as well.
+- Since macOS 27.3, no link leads to the list of apps with Full Disk Access any more, apps don't get on that list by
+  trying, and people have to confirm several warnings. `AccessGuide` shows the steps in a small window, which stays in front
+  of System Settings and disappears with it. They come from
+  [Apple's own page](https://support.apple.com/en-us/149699) and from what others have seen. GitHub's Macs don't have that
+  version yet, so the tests ask for the guide with an option, and nobody has followed it on macOS 27.3 so far.
 - As long as Apple doesn't know the app, macOS recognizes it by a hash of its code. So after an update, Full Disk Access is
   gone. But the switch in System Settings stays on, and turning it off and on again doesn't help (tried on macOS 15 to 27).
   So when people want to open System Settings after an update, `FullDiskAccess` first makes macOS forget the old switch, with

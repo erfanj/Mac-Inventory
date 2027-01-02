@@ -42,8 +42,10 @@ enum FullDiskAccess {
         buildOnList = build
         Task {
             if isFirstTime { await inBackground { startAnew() } }
+            // Since macOS 27.3, no link leads to the list any more. But this one still opens the page that it's on.
             let pane = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
             if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
+            if AccessGuide.isNeeded, await inBackground({ !isGranted }) { AccessGuide.show() }
         }
     }
 
@@ -67,17 +69,18 @@ enum FullDiskAccess {
     }
 
     /// Every build has its own time. In whole seconds, it stays the same when it's saved and copied.
-    private static var build: Int? {
+    private static let build: Int? = {
         let values = try? Bundle.main.executableURL?.resourceValues(forKeys: [.contentModificationDateKey])
         return values?.contentModificationDate.map { Int($0.timeIntervalSince1970) }
-    }
+    }()
 
     /// Makes macOS forget the switch of an earlier version, and put this one on the list. It's off then.
     private static func startAnew() {
         guard !isGranted, let app = Bundle.main.bundleIdentifier else { return }
         run("/usr/bin/tccutil", "reset", "SystemPolicyAllFiles", app)
-        // An app gets on the list by trying. macOS may remember what it has told this process, so it's better if another
-        // one tries. That counts for the app as well.
+        // An app gets on the list by trying. But macOS may remember what it has told this process. So another one tries as
+        // well, which counts for the app, too.
+        _ = canOpen(protectedFile)
         run("/usr/bin/head", "-c", "1", protectedFile)
     }
 
