@@ -163,16 +163,18 @@ struct SelfTest {
         return newestBrowser
     }
 
-    /// Answers a question that has a window of its own.
+    /// Answers a question, either in a sheet or in a window of its own.
     static func answer(_ title: String) async throws {
-        try await wait("the question") { NSApp.modalWindow != nil }
+        var question: NSWindow? { NSApp.modalWindow ?? NSApp.windows.lazy.compactMap(\.attachedSheet).first }
+        try await wait("the question") { question != nil }
         try await Task.sleep(for: .milliseconds(500))
-        guard let button = Monkey.view(NSButton.self, in: NSApp.modalWindow?.contentView, where: { $0.title == title }) else {
+        let panel = question
+        guard let button = Monkey.view(NSButton.self, in: panel?.contentView, where: { $0.title == title }) else {
             throw Failure("There’s no button “\(title)”.")
         }
         button.performClick(nil)
         postEvent()
-        try await wait("the question to go away") { NSApp.modalWindow == nil }
+        try await wait("the question to go away") { question == nil || question !== panel }
     }
 
     /// Some things only go on when there's an event.
@@ -255,10 +257,7 @@ struct SelfTest {
         browser.open(URL(filePath: "/"))
         try await Self.wait("the scan", for: .seconds(300)) { browser.canSave && !browser.isScanning }
         print("\(browser.tree?.nodes.count ?? 0) items in \(browser.scanDuration ?? .zero)")
-        let monkey = Monkey(browser: browser, window: try window, folder: nil, seed: seed)
-        try await monkey.run(for: .seconds(seconds), pauses: [20, 100, 300, 600])
-        print("  \(monkey.steps) steps, memory: \(Self.memory)")
-        try await monkey.finish()
+        try await useRandomly()
         for _ in 0..<3 {
             browser.close()
             try await Task.sleep(for: .seconds(1))
@@ -271,6 +270,14 @@ struct SelfTest {
         try await closeWindow()
     }
 
+    /// Nothing in here keeps the window afterwards.
+    private func useRandomly() async throws {
+        let monkey = Monkey(browser: browser, window: try window, folder: nil, seed: seed)
+        try await monkey.run(for: .seconds(seconds), pauses: [20, 100, 300, 600])
+        print("  \(monkey.steps) steps, memory: \(Self.memory)")
+        try await monkey.finish()
+    }
+
     /// Whatever was in a window has to go away together with it, also if nobody opens another one.
     private func closeWindow() async throws {
         Watchdog.note("close the window")
@@ -281,20 +288,13 @@ struct SelfTest {
         }
         // Nothing in here may keep them.
         let (closed, map) = try find()
-        func describe(_ situation: String) {
-            let what = "window: \(closed() != nil), map: \(map() != nil), tree: \(browser.tree != nil)"
-            print("  memory \(situation): \(Self.memory), \(what)")
-        }
-        describe("before closing")
+        let memory = Self.memory
         closed()?.performClose(nil)
         try await Self.wait("the window to close") { closed()?.isVisible != true }
-        for seconds in 1...3 {
-            try await Task.sleep(for: .seconds(1))
-            describe("\(seconds) s after closing")
-        }
-        closed()?.contentView?.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .seconds(1))
-        describe("after another layout")
+        // macOS 26 keeps it until something else happens.
+        Self.postEvent()
+        try await Self.wait("the end of the window", for: .seconds(10)) { closed() == nil && map() == nil }
+        print("  memory before the window was closed: \(memory), and after that: \(Self.memory)")
     }
 }
 

@@ -806,75 +806,69 @@ final class MacInventoryUITests: XCTestCase {
         app.radioButtons["Kinds"].click()
     }
 
-    /// What one window moves to the Trash is still on the map in another. The app has to notice that it's gone.
+    /// What one window moves to the Trash or puts back also has to go from the other windows, or come back there.
     @MainActor
-    func testItemsThatAreGone() {
+    func testTwoWindows() {
         let app = launchWithDemoFolder()
-        let folder = Self.demoFolder + "/Downloads/"
+        let names = ["Dataset.csv", "Installer.dmg"]
+        func areThere() -> [Bool] {
+            names.map { FileManager.default.fileExists(atPath: Self.demoFolder + "/Downloads/" + $0) }
+        }
         func window(_ title: String) -> XCUIElement {
             app.windows.matching(NSPredicate(format: "title BEGINSWITH %@", title)).firstMatch
         }
+        // Both show the same scan. One of them is in a folder, so that their titles tell them apart.
         let (first, second) = (window("Downloads"), window("Mac Inventory Demo"))
         func tile(_ name: String, in window: XCUIElement) -> XCUIElement { window.groups["map"].buttons[name] }
-        func moveToTrash(_ name: String, in window: XCUIElement) {
+        func askToMove(_ name: String, in window: XCUIElement) {
             tile(name, in: window).click()
             app.typeKey(.delete, modifierFlags: .command)
+            XCTAssertTrue(window.sheets.firstMatch.buttons["Move to Trash"].waitForExistence(timeout: 5))
         }
         func confirm(in window: XCUIElement) {
-            let button = window.sheets.firstMatch.buttons["Move to Trash"]
-            XCTAssertTrue(button.waitForExistence(timeout: 5))
-            button.click()
-        }
-        func expectRefusal(for name: String) {
-            let text = NSPredicate(format: "value == %@", "“\(name)” wasn’t moved to the Trash")
-            XCTAssertTrue(first.sheets.firstMatch.staticTexts.matching(text).firstMatch.waitForExistence(timeout: 5))
+            let sheet = window.sheets.firstMatch
+            sheet.buttons["Move to Trash"].click()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         }
         func switchWindow() { app.typeKey("`", modifierFlags: .command) }
 
-        tile("Installer.dmg", in: second).doubleClick()
+        tile(names[1], in: second).doubleClick()
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         app.typeKey("n", modifierFlags: .command)
         let recent = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Mac Inventory Demo")).firstMatch
         XCTAssertTrue(recent.waitForExistence(timeout: 5))
         recent.click()
-        XCTAssertTrue(tile("Dataset.csv", in: second).waitForExistence(timeout: 10))
-        moveToTrash("Dataset.csv", in: second)
+        XCTAssertTrue(tile(names[0], in: second).waitForExistence(timeout: 10))
+        askToMove(names[0], in: second)
         confirm(in: second)
-        XCTAssertTrue(tile("Dataset.csv", in: second).waitForNonExistence(timeout: 5))
-
-        // It's gone before anyone was asked.
+        XCTAssertTrue(tile(names[0], in: second).waitForNonExistence(timeout: 5))
         switchWindow()
-        tile("Dataset.csv", in: first).click()
-        app.typeKey("r", modifierFlags: [.command, .shift])
-        let message = NSPredicate(format: "value == %@", "“Dataset.csv” isn’t there any more")
-        XCTAssertTrue(first.sheets.firstMatch.staticTexts.matching(message).firstMatch.waitForExistence(timeout: 5))
-        first.sheets.firstMatch.buttons["Cancel"].click()
-        moveToTrash("Dataset.csv", in: first)
-        expectRefusal(for: "Dataset.csv")
-        keepScreenshot(of: app, "gone")
-        first.sheets.firstMatch.buttons["Cancel"].click()
+        XCTAssertTrue(tile(names[0], in: first).waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tile(names[1], in: first).exists)
 
-        // It disappears while the dialog is open.
-        moveToTrash("Installer.dmg", in: first)
-        XCTAssertTrue(first.sheets.firstMatch.buttons["Move to Trash"].waitForExistence(timeout: 5))
+        // It's gone before the question is answered. That's what the person wanted, so there's nothing to explain.
+        askToMove(names[1], in: first)
         switchWindow()
-        moveToTrash("Installer.dmg", in: second)
+        askToMove(names[1], in: second)
         confirm(in: second)
-        XCTAssertTrue(tile("Installer.dmg", in: second).waitForNonExistence(timeout: 5))
+        XCTAssertTrue(tile(names[1], in: second).waitForNonExistence(timeout: 5))
         switchWindow()
+        XCTAssertTrue(tile(names[1], in: first).waitForNonExistence(timeout: 5))
         confirm(in: first)
-        expectRefusal(for: "Installer.dmg")
-        first.sheets.firstMatch.buttons["Scan Again"].click()
-        XCTAssertTrue(tile("Installer.dmg", in: first).waitForNonExistence(timeout: 5))
-        XCTAssertFalse(tile("Dataset.csv", in: first).exists)
+        XCTAssertFalse(first.sheets.firstMatch.waitForExistence(timeout: 1))
         XCTAssertTrue(tile("Old Phone Backup.tar", in: first).exists)
+        XCTAssertEqual(areThere(), [false, false])
+        keepScreenshot(of: app, "two windows")
 
         switchWindow()
-        for name in ["Installer.dmg", "Dataset.csv"] {
+        for name in names.reversed() {
             app.typeKey("z", modifierFlags: .command)
             XCTAssertTrue(tile(name, in: second).waitForExistence(timeout: 5))
-            XCTAssertTrue(FileManager.default.fileExists(atPath: folder + name))
         }
+        XCTAssertEqual(areThere(), [true, true])
+        switchWindow()
+        for name in names { XCTAssertTrue(tile(name, in: first).waitForExistence(timeout: 5)) }
+        switchWindow()
         app.typeKey("w", modifierFlags: .command)
     }
 

@@ -75,11 +75,15 @@ extension SelfTest {
             }
             print("  \(moment): right")
         }
-        func throwAway(_ name: String) throws {
-            guard let tree = browser.tree, let id = tree.node(atPath: place.appending(path: name).filePath) else {
+        func item(_ name: String) throws -> NodeID {
+            guard let id = browser.tree?.node(atPath: place.appending(path: name).filePath) else {
                 throw Failure("“\(name)” isn’t there.")
             }
-            browser.moveToTrash([tree.scannedItem(id)], treeRevision: browser.treeRevision)
+            return id
+        }
+        func throwAway(_ name: String) throws {
+            let id = try item(name)
+            browser.moveToTrash([id].compactMap { browser.tree?.scannedItem($0) }, treeRevision: browser.treeRevision)
         }
         /// Each key that someone presses is an event of its own.
         func act(_ action: @escaping () throws -> Void) async throws { try await Self.duringEvent(action) }
@@ -101,11 +105,13 @@ extension SelfTest {
         try await act { browser.undoManager?.undo() }
         try await expect([two, three], "undone again")
 
-        // What isn't there can't be thrown away, and there's nothing to undo then.
+        // What isn't there can't be shown or thrown away, and there's nothing to undo then.
         try FileManager.default.removeItem(at: place.appending(path: three))
+        try await act { browser.perform(.showInFinder, on: [try item(three)]) }
+        try await Self.answer("Cancel")
         try await act { try throwAway(three) }
-        try await Self.wait("the explanation") { browser.problem != nil }
-        browser.problem = nil
+        try await Self.answer("Scan Again")
+        try await expect([two], gone: [three], "after looking again")
         try await act { browser.undoManager?.undo() }
         try await Self.wait("the one before it") { isListed(one, in: place) && isOnDisk(one, in: place) }
         guard browser.undoManager?.canUndo == false else { throw Failure("There’s more to undo than what was done.") }
@@ -126,7 +132,7 @@ extension SelfTest {
         guard browser.problem?.filesForFinder.map(\.lastPathComponent) == [three] else {
             throw Failure("\(String(describing: browser.problem))")
         }
-        browser.problem = nil
+        try await Self.answer("OK")
         try await expect(files, "with a locked file")
 
         Watchdog.note("use Finder")
