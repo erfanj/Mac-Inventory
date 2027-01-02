@@ -7,14 +7,8 @@ extension SelfTest {
     /// Quits while the app is still writing files and moving others to the Trash. All of that has to happen first. If
     /// something goes wrong, people have to get to know about it.
     func testQuitting() async throws {
-        let place = folder.appending(path: "Things", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
-        for number in 1...300 { try Data(repeating: 1, count: 5000).write(to: place.appending(path: "\(number)")) }
-        let failed = folder.appending(path: "Failed.csv")
-        /// In a task, nothing else could go on until the app has quit.
-        func quit() { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
         func fail() {
-            browser.write(to: failed) {
+            browser.write(to: folder.appending(path: "Failed.csv")) {
                 Thread.sleep(forTimeInterval: 1)
                 throw CocoaError(.fileWriteOutOfSpace)
             }
@@ -36,8 +30,18 @@ extension SelfTest {
         print("  close the window although something goes wrong: right")
 
         Watchdog.note("quit while there's a lot to do")
-        Self.openNewWindow()
-        try await Self.wait("a new window") { (try? window) != nil }
+        try await quitInAHurry(with: try await Self.openNewWindow())
+        try await Task.sleep(for: .seconds(60))
+        throw Failure("The app doesn’t quit.")
+    }
+
+    /// In a task, nothing else could go on until the app has quit.
+    private func quit() { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
+
+    private func quitInAHurry(with browser: Browser) async throws {
+        let place = folder.appending(path: "Things", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        for number in 1...300 { try Data(repeating: 1, count: 5000).write(to: place.appending(path: "\(number)")) }
         browser.open(place)
         try await Self.wait("the scan") { browser.canSave && !browser.isScanning }
         guard let tree = browser.tree else { return }
@@ -60,9 +64,27 @@ extension SelfTest {
             }
             Self.end(0, "passed")
         }
+
+        // A server doesn't answer, so this one takes forever. People have to be able to stop it, or they'd have to force the
+        // app to quit.
+        try await Task.sleep(for: .milliseconds(100))
+        browser.write(to: folder.appending(path: "Stuck.csv")) { DispatchSemaphore(value: 0).wait() }
         quit()
-        try await Task.sleep(for: .seconds(60))
-        throw Failure("The app doesn’t quit.")
+        var isStuck: Bool { browser.filesInProgress.last?.name == "Stuck.csv" }
+        try await Self.wait("the panel") { isStuck }
+        try await Task.sleep(for: .seconds(1))
+        let window = try window
+        guard let map = Monkey.view(TreemapNSView.self, in: window.contentView) else { throw Failure("There’s no map.") }
+        // “Stop” is somewhere at the bottom of the map, on the right of its middle.
+        for height in stride(from: 30.0, through: 60, by: 10) {
+            for distance in stride(from: 0.0, through: 200, by: 10) where isStuck {
+                let point = CGPoint(x: map.bounds.midX + distance, y: map.bounds.maxY - height)
+                Self.click(map.convert(point, to: nil), in: window)
+                try await Task.sleep(for: .milliseconds(30))
+            }
+        }
+        try await Self.wait("the file to stop", for: .seconds(5)) { !isStuck }
+        print("  stop a file while the app wants to quit: right")
     }
 }
 #endif

@@ -23,11 +23,15 @@ struct SelfTest {
         init(_ description: String) { self.description = description }
     }
 
+    /// What's in the window that was opened last.
+    private static weak var newestBrowser: Browser?
     private static var hasStarted = false
 
     /// Starts the test that the app was opened for, if there is one. It goes on if its window is closed.
     static func start(with browser: Browser) -> Bool {
-        guard value(of: "--self-test") != nil, !hasStarted else { return false }
+        guard value(of: "--self-test") != nil else { return false }
+        newestBrowser = browser
+        guard !hasStarted else { return false }
         hasStarted = true
         Task { await SelfTest(browser: browser).run() }
         return true
@@ -146,11 +150,16 @@ struct SelfTest {
         try await wait("the app to come back") { NSApp.isActive }
     }
 
-    static func openNewWindow() {
+    @discardableResult
+    static func openNewWindow() async throws -> Browser {
+        let last = newestBrowser
         for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
             let item = menu.items.firstIndex { $0.keyEquivalent == "n" }
             if let item { menu.performActionForItem(at: item) }
         }
+        try await wait("a new window") { newestBrowser != nil && newestBrowser !== last }
+        guard let newestBrowser else { throw Failure("The new window is gone already.") }
+        return newestBrowser
     }
 
     /// Answers a question that has a window of its own.
@@ -182,6 +191,15 @@ struct SelfTest {
             with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
         if let event { NSApp.postEvent(event, atStart: false) }
+    }
+
+    static func click(_ point: CGPoint, in window: NSWindow) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            if let event { NSApp.postEvent(event, atStart: false) }
+        }
     }
 
     // MARK: Disks

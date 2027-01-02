@@ -38,7 +38,7 @@ extension SelfTest {
                 Array(places), withApplicationAt: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
         }
         func openNewWindow() async throws {
-            Self.openNewWindow()
+            try await Self.openNewWindow()
             try await expect(["Mac Inventory"], "a new window")
         }
         func closeAll() async throws {
