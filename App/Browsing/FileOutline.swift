@@ -397,7 +397,8 @@ private final class FileCell: NSTableCellView {
     private var share: CGFloat = 0
     private var barColors: (light: SRGBColor, dark: SRGBColor)?
     private var iconSources: [FileIcons.Source] = []
-    private var iconScale: CGFloat = 2
+    /// How many pixels a point has.
+    private var scale: CGFloat = 2
     private var loading: Task<Void, Never>?
 
     /// Whether the map currently shows this folder.
@@ -433,7 +434,7 @@ private final class FileCell: NSTableCellView {
         let sources = FileIcons.sources(for: id, in: tree)
         if sources != iconSources { icon.image = nil }
         iconSources = sources
-        iconScale = scale
+        self.scale = scale
         showIcon()
         name.stringValue = tree.name(of: id)
         size.stringValue = tree.reasonForUnknownSize(of: id) ?? coloring.amount(of: id, in: tree, metric: metric)
@@ -450,7 +451,7 @@ private final class FileCell: NSTableCellView {
     }
 
     private func showIcon() {
-        let look = FileIcons.Look(size: 18, scale: iconScale, isDark: isDark)
+        let look = FileIcons.Look(size: 18, scale: scale, isDark: isDark)
         let (image, missing) = FileIcons.best(of: iconSources, look: look)
         // Until there's one for another display or for dark mode, the old one is better than none.
         if let image { icon.image = image }
@@ -474,8 +475,9 @@ private final class FileCell: NSTableCellView {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         guard let window else { return }
-        iconScale = window.backingScaleFactor
+        scale = window.backingScaleFactor
         showIcon()
+        needsLayout = true
     }
 
     override func layout() {
@@ -484,9 +486,11 @@ private final class FileCell: NSTableCellView {
         icon.frame = CGRect(x: 1, y: (bounds.height - 18) / 2, width: 18, height: 18)
         let sizeWidth = min(size.intrinsicContentSize.width, bounds.width / 2)
         let textHeight = name.intrinsicContentSize.height
+        // Both stand on the same line. In the middle of a pixel, text would be blurred.
+        let top = (4.5 * scale).rounded() / scale
         // Text fields draw their text a little inside their frame.
         size.frame = size.frame(
-            forAlignmentRect: CGRect(x: bounds.width - sizeWidth, y: 4.5, width: sizeWidth, height: textHeight))
+            forAlignmentRect: CGRect(x: bounds.width - sizeWidth, y: top, width: sizeWidth, height: textHeight))
         let nameWidth = max(0, bounds.width - left - sizeWidth - 10)
         name.frame = name.frame(forAlignmentRect: CGRect(x: left, y: 4, width: nameWidth, height: textHeight))
         bar.frame = CGRect(x: left, y: bounds.height - 7, width: max(2, (bounds.width - left) * share), height: 3)

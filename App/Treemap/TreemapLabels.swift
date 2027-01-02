@@ -173,6 +173,18 @@ private final class Label {
             name.frame.origin = CGPoint(x: (width - name.bounds.width) / 2, y: top)
             size.frame.origin = CGPoint(x: (width - size.bounds.width) / 2, y: top + name.bounds.height)
         }
+        // While text moves, nobody sees whether it's sharp.
+        if progress == 1 || from == to { for text in [name, size] { moveToWholePixels(text) } }
+    }
+
+    /// Text that begins in the middle of a pixel would be blurred.
+    private func moveToWholePixels(_ text: TextLayer) {
+        let scale = text.contentsScale
+        // Halves go up, even if they aren't exact.
+        func rounded(_ place: CGFloat) -> CGFloat { (place * scale - 0.25).rounded() / scale }
+        let place = CGPoint(x: layer.frame.minX + text.frame.minX, y: layer.frame.minY + text.frame.minY)
+        text.frame.origin.x += rounded(place.x) - place.x
+        text.frame.origin.y += rounded(place.y) - place.y
     }
 }
 
