@@ -14,25 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          mkdir -p build/List.app/Contents/MacOS
-          swiftc -parse-as-library -target arm64-apple-macos15.0 Scripts/experiment-list.swift -o build/List.app/Contents/MacOS/List
-          plutil -create xml1 build/List.app/Contents/Info.plist
-          plutil -insert CFBundleIdentifier -string io.github.erfanj.List build/List.app/Contents/Info.plist
-          plutil -insert CFBundleExecutable -string List build/List.app/Contents/Info.plist
-          plutil -insert CFBundlePackageType -string APPL build/List.app/Contents/Info.plist
-          plutil -insert LSMinimumSystemVersion -string 15.0 build/List.app/Contents/Info.plist
-          codesign --force -s - build/List.app
-          ditto -c -k --keepParent build/List.app build/list.zip
+          mkdir build
           clang -fobjc-arc -framework Cocoa -mmacosx-version-min=15.0 -o build/retina Scripts/retina-display.m
-      - uses: actions/upload-artifact@v7
-        with:
-          name: List for the experiment
-          path: |
-            build/list.zip
-            build/retina
-          retention-days: 1
-      - run: |
-          swiftc Scripts/experiment.swift -o build/controls
+          git apply Scripts/experiment.patch
           xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG PRODUCT_BUNDLE_IDENTIFIER=io.github.erfanj.MacInventory.SelfTest
@@ -42,60 +26,17 @@ jobs:
           name: App for the experiment
           path: |
             build/app.zip
-            build/controls
+            build/retina
           retention-days: 1
-  list:
-    name: Look at a list with more contrast (${{ matrix.system }})
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [xcode-27, macos-26]
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: List for the experiment
-          path: build
-      - run: |
-          ditto -x -k build/list.zip build
-          chmod +x build/retina
-          mkdir -p build/results
-          build/retina > build/results/retina.txt &
-          sleep 4
-          run() {
-            open -n -a "$PWD/build/List.app" --stdout "$PWD/build/results/$1.txt" --stderr "$PWD/build/results/$1.txt" --args -ApplePersistenceIgnoreState YES
-            sleep 6.5
-            screencapture -x "build/results/$1 first.png"
-            sleep 6.5
-            screencapture -x "build/results/$1 later.png"
-            pkill -f "List.app/Contents/MacOS/"
-            sleep 1
-          }
-          run without
-          defaults write com.apple.universalaccess increaseContrast -bool true
-          defaults write com.apple.universalaccess reduceTransparency -bool true
-          defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -int 1
-          defaults write com.apple.Accessibility DarkenSystemColors -int 1
-          run with
-          kill %1
-          cat build/results/*.txt
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: List (${{ matrix.system }})
-          path: build/results
-          retention-days: 2
-  controls:
-    name: List all controls (${{ matrix.system }})
+  sidebar:
+    name: Look at the sidebar (${{ matrix.system }})
     needs: build
     strategy:
       fail-fast: false
       matrix:
         system: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -106,39 +47,48 @@ jobs:
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
-      - name: List the controls
+      - name: Look at the sidebar
         run: |
           ditto -x -k build/app.zip build
-          chmod +x build/controls
-          mkdir -p build/results
-          for client in "$PWD/build/controls" /bin/bash; do
-            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '$client', 1, 2, 3, 1, 0, 'UNUSED', 0);" || true
-          done
-          home="/Users/Shared/Mac Inventory Demo Home"
-          # Usage: list <name> <arguments of the tool> [arguments of the app]
-          list() {
-            local name="$1" more="$2"
-            shift 2
-            open -n -a "$PWD/build/Mac Inventory.app" --args "$@" -viewOptions standard -ApplePersistenceIgnoreState YES
-            sleep 8
-            process=$(pgrep -f "build/Mac Inventory.app/Contents/MacOS/" | head -1)
-            perl -e 'alarm shift; exec @ARGV' 240 build/controls "$process" $more > "build/results/$name.txt" 2>&1 || echo "The tool ended with $?"
-            screencapture -x "build/results/$name.png"
-            pkill -f "build/Mac Inventory.app/Contents/MacOS/"
-            sleep 1
+          chmod +x build/retina
+          results="$PWD/build/results"
+          mkdir -p "$results"
+          build/retina &
+          display=$!
+          sleep 4
+          watch() {
+            while sleep 0.2; do
+              sed -n 's/^picture //p' "$results/$1.txt" 2> /dev/null | while read -r window name; do
+                [ -f "$results/$name.png" ] || screencapture -x -o -l"$window" "$results/$name.png"
+              done
+            done
           }
-          list hover "hover build/results" --scan "$home" -homeFolder "$home"
-          list start ""
-          list scan all --scan "$home" -homeFolder "$home"
-          cat build/results/hover.txt
-          cat build/results/start.txt
-          cat build/results/scan.txt
-      - name: Let the app test itself
+          look() {
+            watch "$1" &
+            camera=$!
+            perl -e 'alarm shift; exec @ARGV' 120 \
+              open -n -W -a "$PWD/build/Mac Inventory.app" --args --self-test sidebar \
+              --demo "/Users/Shared/Mac Inventory Demo" --pictures "$results" --title "$1" \
+              --output "$results/$1.txt" -ApplePersistenceIgnoreState YES || true
+            pkill -f "build/Mac Inventory.app/Contents/MacOS/" || true
+            kill $camera || true
+          }
+          look without
+          defaults write com.apple.universalaccess increaseContrast -bool true
+          defaults write com.apple.universalaccess reduceTransparency -bool true
+          defaults write com.apple.Accessibility EnhancedBackgroundContrastEnabled -int 1
+          defaults write com.apple.Accessibility DarkenSystemColors -int 1
+          look with
+          kill $display || true
+          cat "$results"/*.txt
+      - name: Take all pictures with more contrast
         if: ${{ !cancelled() }}
-        run: Scripts/self-test.sh "build/Mac Inventory.app" build/results lists lists lists
+        run: Scripts/self-test.sh "build/Mac Inventory.app" build/more pictures
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: Controls (${{ matrix.system }})
-          path: build/results
+          name: Sidebar (${{ matrix.system }})
+          path: |
+            build/results
+            build/more
           retention-days: 2

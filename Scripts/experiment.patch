@@ -1,0 +1,180 @@
+diff --git a/App/Browsing/BrowserView.swift b/App/Browsing/BrowserView.swift
+index cd7e511..794e0ae 100644
+--- a/App/Browsing/BrowserView.swift
++++ b/App/Browsing/BrowserView.swift
+@@ -167,10 +167,18 @@ private struct Sidebar: View {
+                     VStack(alignment: .leading, spacing: 1) {
+                         Text(target.name)
+                             .font(.headline)
+-                        Text("\(root.size(browser.options.metric).asFileSize), \(Int(root.fileCount).asFileCount)")
+-                            .font(.callout)
+-                            .foregroundStyle(.secondary)
+-                            .monospacedDigit()
++                        let text = "\(root.size(browser.options.metric).asFileSize), \(Int(root.fileCount).asFileCount)"
++                        let dynamic = NSColor(name: nil) { _ in .secondaryLabelColor }
++                        Group {
++                            Text(text + " a").foregroundStyle(.secondary)
++                            Text(text + " b").foregroundStyle(Color.secondary)
++                            Text(text + " c").foregroundStyle(Color(nsColor: .secondaryLabelColor))
++                            Text(text + " d").foregroundStyle(Color(nsColor: dynamic))
++                            Text(text + " e").foregroundStyle(.primary.opacity(0.5))
++                            Text(text + " f").foregroundStyle(Color.primary.opacity(0.5))
++                        }
++                        .font(.callout)
++                        .monospacedDigit()
+                     }
+                     .lineLimit(1)
+                     Spacer(minLength: 0)
+diff --git a/App/Browsing/FileOutline.swift b/App/Browsing/FileOutline.swift
+index c31f5e9..b51fd53 100644
+--- a/App/Browsing/FileOutline.swift
++++ b/App/Browsing/FileOutline.swift
+@@ -378,12 +378,19 @@ private final class OutlineView: NSOutlineView {
+ 
+ /// One line of the list: an icon, a name and a size. The bar below shows how much of the folder around it the item
+ /// takes up.
+-private final class FileCell: NSTableCellView {
++final class QuietLabel: NSTextField {
++    override var allowsVibrancy: Bool { false }
++}
++
++final class FileCell: NSTableCellView {
++    static var all: [FileCell] = []
++    private let variant: Int
++    var label: NSTextField { size }
+     static let height: CGFloat = 30
+ 
+     private let icon = NSImageView()
+     private let name = NSTextField(labelWithString: "")
+-    private let size = NSTextField(labelWithString: "")
++    private let size: NSTextField
+     private let bar = NSView()
+     private var share: CGFloat = 0
+     private var barColors: (light: SRGBColor, dark: SRGBColor)?
+@@ -397,11 +404,20 @@ private final class FileCell: NSTableCellView {
+     }
+ 
+     init() {
++        variant = Self.all.count % 6
++        size = variant == 1 || variant == 5 ? QuietLabel(labelWithString: "") : NSTextField(labelWithString: "")
+         super.init(frame: .zero)
++        Self.all.append(self)
+         name.lineBreakMode = .byTruncatingMiddle
+         name.cell?.truncatesLastVisibleLine = true
+         size.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+         size.textColor = .secondaryLabelColor
++        switch variant {
++        case 2, 5: size.textColor = NSColor(name: nil) { _ in .secondaryLabelColor }
++        case 3: size.textColor = .labelColor.withAlphaComponent(0.5)
++        case 4: size.textColor = .tertiaryLabelColor
++        default: break
++        }
+         size.alignment = .right
+         bar.wantsLayer = true
+         bar.layer?.cornerRadius = 1.5
+@@ -425,7 +441,7 @@ private final class FileCell: NSTableCellView {
+         iconScale = scale
+         showIcon()
+         name.stringValue = tree.name(of: id)
+-        size.stringValue = tree.reasonForUnknownSize(of: id) ?? coloring.amount(of: id, in: tree, metric: metric)
++        size.stringValue = "\(variant)  \(coloring.amount(of: id, in: tree, metric: metric))"
+         let whole = tree.parent(of: id).map { tree[$0].size(metric) } ?? 0
+         share = whole > 0 ? min(CGFloat(bytes) / CGFloat(whole), 1) : 0
+         barColors = (
+diff --git a/App/Testing/SelfTest+Sidebar.swift b/App/Testing/SelfTest+Sidebar.swift
+new file mode 100644
+index 0000000..2e2ec6c
+--- /dev/null
++++ b/App/Testing/SelfTest+Sidebar.swift
+@@ -0,0 +1,79 @@
++#if DEBUG
++import AppKit
++import InventoryCore
++
++extension SelfTest {
++    func lookAtSidebar() async throws {
++        guard let demo = Self.value(of: "--demo"), let place = Self.value(of: "--pictures"),
++            let title = Self.value(of: "--title")
++        else { throw Failure("Where are the files, and where should the pictures go?") }
++        let pictures = URL(filePath: place, directoryHint: .isDirectory)
++        let window = try window
++        browser.options = ViewOptions()
++        let room = window.screen?.visibleFrame.size ?? NSSize(width: 1100, height: 720)
++        window.setContentSize(NSSize(width: min(1240, room.width), height: min(800, room.height)))
++        window.center()
++        func take(_ name: String) async throws {
++            try await Task.sleep(for: .milliseconds(900))
++            let picture = pictures.appending(path: "\(title) \(name).png").filePath
++            try? FileManager.default.removeItem(atPath: picture)
++            print("picture \(window.windowNumber) \(title) \(name)")
++            try await Self.wait("the picture “\(name)”") { FileManager.default.fileExists(atPath: picture) }
++        }
++        try await Task.sleep(for: .milliseconds(900))
++        Inspector.show(.legend)
++        browser.open(URL(filePath: demo))
++        try await Self.wait("the scan") { browser.canSave && !browser.isScanning && browser.legend != nil }
++        try await take("first")
++        describe("at first")
++        browser.searchText = "mo"
++        try await Self.wait("the search") { browser.matches != nil }
++        try await take("search first")
++        browser.searchText = ""
++        guard let outline = Monkey.view(NSOutlineView.self, in: window.contentView) else { throw Failure("No list.") }
++        outline.selectAll(nil)
++        window.makeFirstResponder(outline)
++        try await take("selected")
++        window.makeFirstResponder(nil)
++        try await take("selected without focus")
++        browser.select(nil)
++        NSApp.appearance = NSAppearance(named: .darkAqua)
++        try await take("dark")
++        NSApp.appearance = nil
++        try await take("later")
++        describe("later")
++        browser.searchText = "mo"
++        try await Self.wait("the search") { browser.matches != nil }
++        try await take("search later")
++    }
++
++    private func describe(_ title: String) {
++        print("  == \(title), more contrast: \(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)")
++        for cell in FileCell.all.prefix(6) {
++            let label = cell.label
++            var color = ""
++            label.effectiveAppearance.performAsCurrentDrawingAppearance {
++                let resolved = (label.textColor ?? .red).usingColorSpace(.sRGB)
++                color = resolved.map { String(format: "%.2f alpha %.2f", $0.redComponent, $0.alphaComponent) } ?? "?"
++            }
++            print("  \(label.stringValue): \(label.effectiveAppearance.name.rawValue), vibrant \(label.allowsVibrancy), \(color)")
++        }
++        var view: NSView? = FileCell.all.first?.label
++        while let current = view {
++            var line = "  \(type(of: current)) \(current.effectiveAppearance.name.rawValue) vibrant \(current.allowsVibrancy)"
++            if let effect = current as? NSVisualEffectView {
++                line += " material \(effect.material.rawValue) state \(effect.state.rawValue) blending \(effect.blendingMode.rawValue) emphasized \(effect.isEmphasized)"
++            }
++            if let layer = current.layer {
++                line += " [\(type(of: layer)) opacity \(layer.opacity)"
++                if let filter = layer.compositingFilter { line += " compositing \(filter)" }
++                if let filters = layer.filters, !filters.isEmpty { line += " filters \(filters)" }
++                if let filters = layer.backgroundFilters, !filters.isEmpty { line += " background filters \(filters)" }
++                line += "]"
++            }
++            print(line)
++            view = current.superview
++        }
++    }
++}
++#endif
+diff --git a/App/Testing/SelfTest.swift b/App/Testing/SelfTest.swift
+index 0ddc22f..07a1b0e 100644
+--- a/App/Testing/SelfTest.swift
++++ b/App/Testing/SelfTest.swift
+@@ -69,6 +69,7 @@ struct SelfTest {
+             case "monkey": try await testEverything()
+             case "disk": try await testWholeDisk()
+             case "pictures": try await takePictures()
++            case "sidebar": try await lookAtSidebar()
+             case "start": try await testStart()
+             case let name: throw Failure("There’s no test called “\(name ?? "")”.")
+             }
