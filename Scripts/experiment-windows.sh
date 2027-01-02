@@ -128,7 +128,7 @@ struct Sample: App {
 }
 S
     number=0
-    for flags in "" "SIZE" "SIZE EVENTS" "SIZE DELEGATE" "SIZE SPLIT" "EVENTS DELEGATE SPLIT"; do
+    for flags in "SIZE" "SIZE SPLIT EVENTS DELEGATE"; do
         number=$((number + 1))
         export APP_ID="io.github.erfanj.WindowSample$number"
         app="$work/Sample$number.app"
@@ -150,15 +150,22 @@ S
 S
         codesign --force --sign - "$app" 2> /dev/null
         echo "######## sample: ${flags:-nothing special}"
-        for keeps in true false; do
+        saved() { echo "      saved: $(defaults read "$APP_ID" 2> /dev/null | grep "NSWindow Frame" | sed 's/.*= *//' | tr '\n' ' ')"; }
+        for keeps in false true; do
             keep $keeps
             echo "macOS keeps windows: $keeps"
-            echo "  started:            $(start "$app")"
-            echo "  resized and moved:  $(build/tool place 0 90 80 900 600)"
-            build/tool quit
-            echo "  started again:      $(start "$app")"
+            echo "  started:            $(start "$app")"; saved
+            build/tool quit; saved
+            echo "  started again:      $(start "$app")"; saved
+            echo "  resized and moved:  $(build/tool place 0 90 80 900 600)"; saved
+            sleep 2; saved
+            build/tool quit; saved
+            echo "  started again:      $(start "$app")"; saved
+            build/tool quit; saved
+            echo "  once more:          $(start "$app")"; saved
             build/tool quit
         done
+        defaults read "$APP_ID"
     done
     exit 0
 fi
