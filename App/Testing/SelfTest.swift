@@ -229,6 +229,33 @@ struct SelfTest {
             try await Self.wait("the numbers", for: .seconds(60)) { browser.legend != nil && browser.suggestions != nil }
             print("  memory with it: \(Self.memory)")
         }
+        try await closeWindow()
+    }
+
+    /// Whatever was in a window has to go away together with it, also if nobody opens another one.
+    private func closeWindow() async throws {
+        Watchdog.note("close the window")
+        func find() throws -> (window: () -> NSWindow?, map: () -> TreemapNSView?) {
+            let window = try window
+            let map = Monkey.view(TreemapNSView.self, in: window.contentView)
+            return ({ [weak window] in window }, { [weak map] in map })
+        }
+        // Nothing in here may keep them.
+        let (closed, map) = try find()
+        func describe(_ situation: String) {
+            let what = "window: \(closed() != nil), map: \(map() != nil), tree: \(browser.tree != nil)"
+            print("  memory \(situation): \(Self.memory), \(what)")
+        }
+        describe("before closing")
+        closed()?.performClose(nil)
+        try await Self.wait("the window to close") { closed()?.isVisible != true }
+        for seconds in 1...3 {
+            try await Task.sleep(for: .seconds(1))
+            describe("\(seconds) s after closing")
+        }
+        closed()?.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .seconds(1))
+        describe("after another layout")
     }
 }
 
