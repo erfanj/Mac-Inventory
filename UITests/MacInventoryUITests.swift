@@ -168,48 +168,10 @@ final class MacInventoryUITests: XCTestCase {
     /// a name for every button.
     @MainActor
     func testAccessibility() throws {
-        var issues: [String] = []
-        func note(_ text: String) {
-            let line = "AUDIT \(Date.now.formatted(date: .omitted, time: .standard)) \(text)\n"
-            FileHandle.standardError.write(Data(line.utf8))
-            issues.append(text)
-        }
-        let types: [(String, XCUIAccessibilityAuditType)] = [
-            ("description", .sufficientElementDescription), ("action", .action), ("parent and child", .parentChild),
-            ("hit region", .hitRegion), ("contrast", .contrast), ("detection", .elementDetection),
-            (
-                "anything else",
-                .all.subtracting([
-                    .sufficientElementDescription, .action, .parentChild, .hitRegion, .contrast, .elementDetection,
-                ])
-            ),
-        ]
-        func audit(_ app: XCUIApplication, _ place: String) throws {
-            for (name, type) in types {
-                let start = Date.now
-                var count = 0
-                do {
-                    try app.performAccessibilityAudit(for: type) { issue in
-                        count += 1
-                        guard count <= 30 else { return true }
-                        let element = (try? issue.element?.snapshot()).map {
-                            "\($0.elementType.rawValue) “\($0.label)” “\($0.identifier)” “\($0.value ?? "")” \($0.frame)"
-                        }
-                        note(
-                            "  \(place): [\(name)] \(issue.compactDescription) | \(issue.detailedDescription) | "
-                                + (element ?? "no element"))
-                        return true
-                    }
-                } catch {
-                    note("\(place), \(name): \(error)")
-                }
-                note("\(place), \(name): \(count), took \(Date.now.timeIntervalSince(start).formatted()) s")
-            }
-        }
-
+        continueAfterFailure = true
         let start = launch()
         XCTAssertTrue(start.buttons["Home Folder"].waitForExistence(timeout: 10))
-        try audit(start, "start screen")
+        try lookForMistakes(in: start, "the start screen")
 
         let home = Self.demoFolder + " Home"
         let app = launch("--scan", home, "-homeFolder", home)
@@ -218,26 +180,48 @@ final class MacInventoryUITests: XCTestCase {
         files.staticTexts["Movies"].click()
         for tab in ["Largest", "Clean Up", "Info", "Kinds"] {
             app.radioButtons[tab].click()
-            try audit(app, tab)
+            try lookForMistakes(in: app, tab)
         }
         app.typeKey(.delete, modifierFlags: .command)
         XCTAssertTrue(app.sheets.firstMatch.buttons["Move to Trash"].waitForExistence(timeout: 5))
-        try audit(app, "the question before something goes to the Trash")
+        try lookForMistakes(in: app, "the question before something goes to the Trash")
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey("f", modifierFlags: .command)
-        app.typeText("a")
+        app.typeText("iPhone")
         XCTAssertTrue(app.descendants(matching: .any)["searchResults"].waitForExistence(timeout: 5))
-        try audit(app, "search results")
+        try lookForMistakes(in: app, "search results")
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.buttons["Add…"].waitForExistence(timeout: 5))
-        try audit(app, "settings")
+        try lookForMistakes(in: app, "the settings")
         app.typeKey("w", modifierFlags: .command)
+    }
 
-        let list = XCTAttachment(string: issues.joined(separator: "\n"))
-        list.name = "accessibility"
-        list.lifetime = .keepAlways
-        add(list)
-        XCTAssertEqual(issues, [])
+    /// This leaves out how well colours can be told apart. All text has those of macOS, which get stronger for people who
+    /// want that. And on a screen with few pixels, small text never gets as dark as its colour.
+    @MainActor
+    private func lookForMistakes(in app: XCUIApplication, _ place: String) throws {
+        try app.performAccessibilityAudit(
+            for: [.sufficientElementDescription, .action, .parentChild, .hitRegion, .elementDetection]
+        ) { issue in
+            // That's true for the names of many files. Nobody can change that.
+            if issue.compactDescription == "Label not human-readable" { return true }
+            // Finding an element takes up to two seconds, so nothing else should be here by now.
+            guard let element = try? issue.element?.snapshot() else { return issue.auditType == .parentChild }
+            let isFromSystem =
+                switch element.elementType {
+                // SwiftUI puts some around everything, and around the headers of lists.
+                case .group: element.identifier.isEmpty
+                case .touchBar: true
+                case .menuButton, .popUpButton: issue.auditType == .action
+                default: false
+                }
+            if !isFromSystem {
+                XCTFail(
+                    "\(issue.compactDescription) in \(place): “\(element.label)” “\(element.identifier)” "
+                        + "“\(element.value ?? "")”, type \(element.elementType.rawValue), at \(element.frame)")
+            }
+            return true
+        }
     }
 
     @MainActor

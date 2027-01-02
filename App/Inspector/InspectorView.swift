@@ -99,6 +99,7 @@ private struct LargestFilesView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+            .accessibilityLabel("Largest Files")
         }
         FilterNote(browser: browser)
     }

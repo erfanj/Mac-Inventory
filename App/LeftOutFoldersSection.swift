@@ -22,6 +22,7 @@ struct LeftOutFoldersSection: View {
                 .frame(height: 110)
                 .onDeleteCommand(perform: remove)
                 .accessibilityIdentifier("leftOutFolders")
+                .accessibilityLabel("Left-Out Folders")
                 HStack(spacing: 10) {
                     Button("Add…", action: add)
                     Button("Remove", action: remove)

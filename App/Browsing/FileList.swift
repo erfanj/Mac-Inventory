@@ -88,6 +88,7 @@ struct SearchResults: View {
                     Text("\(matches.count.formatted()) found, \(matches.bytes.asFileSize)")
                 }
                 .accessibilityIdentifier("searchResults")
+                .accessibilityLabel("Search Results")
             } else if browser.filter.isEmpty {
                 ContentUnavailableView.search(text: browser.searchText)
             } else {

@@ -569,11 +569,12 @@ final class TreemapNSView: NSView {
 
     /// Opens the menu of a tile for someone who doesn't use the pointer.
     private func showMenu(for node: NodeID, at point: CGPoint) {
-        guard isUpToDate else { return }
-        let menu = menu(for: node)
         // VoiceOver gets its answer before that, and not only when the menu is closed again.
         RunLoop.main.perform {
-            MainActor.assumeIsolated { _ = menu.popUp(positioning: nil, at: point, in: self) }
+            MainActor.assumeIsolated {
+                guard self.isUpToDate else { return }
+                _ = self.menu(for: node).popUp(positioning: nil, at: point, in: self)
+            }
         }
     }
 }

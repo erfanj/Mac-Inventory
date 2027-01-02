@@ -155,9 +155,8 @@ private struct CapacityBar: View {
                 }
         }
         .frame(height: 8)
-        .accessibilityElement()
-        .accessibilityLabel("Used")
-        .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
+        // The text below it says the same.
+        .accessibilityHidden(true)
     }
 }
 
