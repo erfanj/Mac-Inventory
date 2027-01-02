@@ -40,7 +40,7 @@ public struct TrashChanges: Sendable {
             return (changes, folders + (changes.tree.node(atPath: path).map { [$0] } ?? []))
         }
         for folder in folders where !tree[folder].flags.contains(.leftOut) {
-            let scanner = await inBackground { DiskScanner(path: tree.path(of: folder), leavingOut: leftOut) }
+            let scanner = await inBackground { DiskScanner(folder, of: tree, leavingOut: leftOut) }
             guard let result = try? await scanner.run() else { continue }
             changes = await inBackground { [changes] in
                 var changes = changes

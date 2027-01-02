@@ -26,6 +26,12 @@ What counts:
   moved to the Trash, the file stays on the disk and counts at its next name. `FileTree+HardLinks` takes care of that,
   also when a single folder is scanned again. Names in the Trash come last, because emptying it frees nothing as long as
   there's another one.
+- **Folders with several names** only exist on disks with HFS+. Until macOS 11, Time Machine made its backups with them: a
+  folder that hadn't changed became another name of the one in the backup before. `LinkedFolders` sees to it that a scan
+  reads each of them once. Otherwise, every backup would look as large as the whole Mac. The newest backup shows everything
+  it has, and an older one only what's gone since, which is also what deleting the older ones would free. That's why the
+  last name counts on these disks, not the first. How many names a folder has is only in `ATTR_DIR_LINKCOUNT`. In
+  `st_nlink`, it's the number of folders inside.
 - **Other disks** mounted inside the scanned folder are listed but not entered. Scanning the startup disk follows the
   firmlinks to its data volume, so it shows what Finder shows.
 - Folders that only exist in **iCloud** are never downloaded. They have no size on disk.

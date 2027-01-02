@@ -72,7 +72,7 @@ extension Browser {
         case .showInFinder: return isSingle || items.count <= 1000 && Set(items.map(tree.parent(of:))).count <= 10
         case .rescan:
             return isSingle && canRescan && !tree.isSaved && tree[first].isDirectory
-                && !tree[first].flags.contains(.mountPoint)
+                && tree[first].flags.isDisjoint(with: [.mountPoint, .hardLink])
         case .collect: return items.allSatisfy(tree.canMoveToTrash) && !items.allSatisfy { isCollected($0) }
         case .uncollect: return items.allSatisfy(collected.contains)
         case .moveToTrash: return !isScanning && items.allSatisfy(tree.canMoveToTrash)

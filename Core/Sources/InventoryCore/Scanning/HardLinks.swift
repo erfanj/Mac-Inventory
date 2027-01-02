@@ -6,6 +6,10 @@ import Synchronization
 /// `settle` moves the size to the name that sorts first. Scanning the same disk twice gives the same result. Names in the
 /// Trash come last, because emptying it frees nothing as long as the file has another name.
 ///
+/// On a disk that can have old Time Machine backups, it's the name that sorts last. Each of these backups is in a folder
+/// called after its date. This way, the newest one shows everything it has, and an older one only what's gone since. That's
+/// also what deleting the older ones would free.
+///
 /// Files are told apart by their number. No number exists twice in a scan, because a scan stays on one volume. The
 /// startup disk has two that look like one, but their numbers don't overlap either, see `ScannedVolume.isSealed`.
 final class HardLinks: Sendable {
@@ -35,12 +39,13 @@ final class HardLinks: Sendable {
     }
 
     /// Call only when no thread is scanning any more.
-    func settle(in live: LiveTree) {
+    func settle(in live: LiveTree, prefersLast: Bool) {
         for shard in shards {
             shard.files.withLock { files in
                 for file in files.values where file.entries.count > 1 {
                     let counted = file.entries[0]
-                    let preferred = file.entries.map { (sortKey(of: $0, in: live), $0) }.min { $0.0 < $1.0 }!.1
+                    let names = file.entries.map { (entry: $0, key: SortKey(live.pathBytes(ofEntry: $0))) }
+                    let preferred = names.min { $0.key.isBetter(than: $1.key, prefersLast: prefersLast) }!.entry
                     guard preferred != counted else { continue }
                     move(file, from: counted, to: preferred, in: live)
                 }
@@ -48,7 +53,7 @@ final class HardLinks: Sendable {
         }
     }
 
-    private struct SortKey: Comparable {
+    private struct SortKey {
         let isInTrash: Bool
         let depth: Int
         let path: [UInt8]
@@ -60,13 +65,12 @@ final class HardLinks: Sendable {
             self.path = path
         }
 
-        static func < (a: SortKey, b: SortKey) -> Bool {
-            if a.isInTrash != b.isInTrash { return b.isInTrash }
-            return a.depth != b.depth ? a.depth < b.depth : a.path.lexicographicallyPrecedes(b.path)
+        func isBetter(than other: SortKey, prefersLast: Bool) -> Bool {
+            if isInTrash != other.isInTrash { return other.isInTrash }
+            if depth != other.depth { return depth < other.depth }
+            return prefersLast ? other.path.lexicographicallyPrecedes(path) : path.lexicographicallyPrecedes(other.path)
         }
     }
-
-    private func sortKey(of entry: Int, in live: LiveTree) -> SortKey { SortKey(live.pathBytes(ofEntry: entry)) }
 
     private func directory(containing entry: Int, in live: LiveTree) -> Int {
         Int(live.entries.base[Int(live.entries.base[entry].parent)].directory)

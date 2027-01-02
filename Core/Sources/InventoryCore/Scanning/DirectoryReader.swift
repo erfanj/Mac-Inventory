@@ -15,6 +15,7 @@ struct EntryAttributes {
     var allocated: Int64 = 0
     var logical: Int64 = 0
     var modified: Int64 = 0
+    /// How many names it has.
     var linkCount: UInt32 = 1
     var permissions: UInt32 = 0
     var isMountPoint = false
@@ -70,6 +71,7 @@ struct DirectoryListing {
         case .directory:
             entry.flags.insert(.directory)
             entry.kind = key.map { kinds.number(for: $0) } ?? BuiltInKind.folder.rawValue
+            if attributes.linkCount > 1 { entry.flags.insert(.severalNames) }
             if attributes.isMountPoint { entry.flags.insert(.mountPoint) } else { directoryCount += 1 }
         case .file, .symbolicLink, .other:
             entry.allocated = limits.allocated.limited(attributes.allocated)
@@ -147,7 +149,8 @@ struct PortableDirectoryReader: DirectoryReader {
                 attributes.fileID = UInt64(info.st_ino)
                 attributes.allocated = Int64(info.st_blocks) &* 512
                 attributes.logical = Int64(info.st_size)
-                attributes.linkCount = UInt32(clamping: info.st_nlink)
+                // For a folder, this tells how many folders are in it.
+                if attributes.type != .directory { attributes.linkCount = UInt32(clamping: info.st_nlink) }
                 attributes.permissions = UInt32(info.st_mode) & 0o7777
                 attributes.isMountPoint = attributes.type == .directory && info.st_dev != folder.st_dev
                 #if canImport(Darwin)
@@ -170,13 +173,14 @@ final class BulkDirectoryReader: DirectoryReader {
     private let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 128 * 1024, alignment: 16)
     private var request = attrlist()
 
-    init() {
+    init(volume: ScannedVolume) {
         request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         request.commonattr =
             attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_ERROR) | attrgroup_t(ATTR_CMN_NAME)
             | attrgroup_t(ATTR_CMN_OBJTYPE) | attrgroup_t(ATTR_CMN_MODTIME) | attrgroup_t(ATTR_CMN_ACCESSMASK)
             | attrgroup_t(ATTR_CMN_FLAGS) | attrgroup_t(ATTR_CMN_FILEID)
         request.dirattr = attrgroup_t(ATTR_DIR_MOUNTSTATUS)
+        if volume.linksFolders { request.dirattr |= attrgroup_t(ATTR_DIR_LINKCOUNT) }
         request.fileattr =
             attrgroup_t(ATTR_FILE_LINKCOUNT) | attrgroup_t(ATTR_FILE_TOTALSIZE) | attrgroup_t(ATTR_FILE_ALLOCSIZE)
     }
@@ -240,6 +244,7 @@ final class BulkDirectoryReader: DirectoryReader {
         }
         if common & attrgroup_t(ATTR_CMN_FILEID) != 0 { attributes.fileID = next(UInt64.self) }
 
+        if returned.dirattr & attrgroup_t(ATTR_DIR_LINKCOUNT) != 0 { attributes.linkCount = next(UInt32.self) }
         if returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS) != 0 {
             // Set for mounted volumes and for automount triggers. Folders joined by firmlinks, which is how
             // /Users and /Applications appear on the system volume, aren't mount points and are followed.

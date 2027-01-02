@@ -2,7 +2,8 @@
 ///
 /// Such a file counts once: at the name that's inside the fewest folders, or at the one that sorts first if there are
 /// several of those. Names in the Trash come last, because emptying it frees nothing as long as there's another name.
-/// `HardLinks` does the same at the end of a scan, so an edited tree and a new scan agree.
+/// `HardLinks` does the same at the end of a scan, so an edited tree and a new scan agree. It also says why it's the other
+/// way round on disks that can have old Time Machine backups.
 extension FileTree {
     struct LinkedFile {
         struct Size {
@@ -51,7 +52,7 @@ extension FileTree {
             let isInTrash = around.contains(.trash)
             let isBest = files.values[position].best.map { best in
                 if isInTrash != best.isInTrash { return best.isInTrash }
-                return depth != best.depth ? depth < best.depth : isSorted(index, before: best.index)
+                return depth != best.depth ? depth < best.depth : isSorted(index, before: best.index) != volume.linksFolders
             }
             if isBest ?? true { files.values[position].best = (index, depth, isInTrash) }
         }
@@ -71,17 +72,19 @@ extension FileTree {
 
     /// How many names of each file would be in the Trash together with some items. Only includes files inside the items
     /// that have several names, and also counts names that are in the Trash already.
-    func namesInTrash(with ids: [NodeID]) -> [UInt64: Int] {
+    ///
+    /// - Parameter folders: Those that stay, see `foldersThatStay`.
+    func namesInTrash(with ids: [NodeID], leavingOut folders: Set<Int> = []) -> [UInt64: Int] {
         var counts: [UInt64: (chosen: Int, moved: Int, found: Int)] = [:]
         for id in ids {
-            visitFiles(in: id, opensPackages: true) { _, node in
+            visitFiles(in: id, opensPackages: true, leavingOut: folders) { _, node in
                 if node.flags.contains(.severalNames) { counts[node.fileID] = (0, 0, 0) }
             }
         }
         guard !counts.isEmpty else { return [:] }
         var chosen = NodeSet(room: nodes.count)
         for id in ids { chosen.insert(id.index) }
-        visitAllFiles(marking: chosen) { _, node, _, around in
+        visitAllFiles(marking: chosen, leavingOut: folders) { _, node, _, around in
             guard node.flags.contains(.severalNames), let position = counts.index(forKey: node.fileID) else { return }
             if around.contains(.removed) {
                 counts.values[position].moved += 1
@@ -95,14 +98,61 @@ extension FileTree {
         return counts.mapValues { $0.chosen + max($0.moved, $0.found) }
     }
 
+    // MARK: Folders with several names
+
+    /// The folders with several names inside some items, by their number. Only disks with HFS+ have such folders. Everything
+    /// inside one of them counts at the same name of it.
+    private func linkedFolders(in ids: [NodeID], leavingOut folders: Set<Int> = []) -> [UInt64: [Int]] {
+        guard volume.linksFolders else { return [:] }
+        var found: [UInt64: [Int]] = [:]
+        nodes.withUnsafeBufferPointer { nodes in
+            var stack = ids.map(\.index)
+            while let index = stack.popLast() {
+                let node = nodes[index]
+                if !node.isDirectory || node.flags.contains(.removed) || folders.contains(index) { continue }
+                if node.flags.contains(.severalNames) { found[node.fileID, default: []].append(index) }
+                for child in node.children where nodes[child].isDirectory { stack.append(child) }
+            }
+        }
+        return found
+    }
+
+    /// The numbers of those whose contents count outside of a folder.
+    func linkedFolders(countedOutside folder: NodeID) -> Set<UInt64> {
+        let counted = linkedFolders(in: [.root]).compactMapValues { names in
+            names.first { !nodes[$0].flags.contains(.hardLink) }
+        }
+        return Set(counted.filter { !isInside(NodeID($0.value), folder) }.keys)
+    }
+
+    /// The folders inside some items that are still there without these items, because they have another name.
+    func foldersThatStay(without ids: [NodeID]) -> Set<Int> {
+        if linkedFolders(in: ids).isEmpty { return [] }
+        let all = linkedFolders(in: [.root])
+        var stay: Set<Int> = []
+        // If a folder stays, every name in it stays as well. That can be another name of a folder that seemed to go.
+        while true {
+            let more = linkedFolders(in: ids, leavingOut: stay).filter { number, names in
+                // If the scan has only found one name, the others are outside of it.
+                names.count < max(all[number]?.count ?? 0, 2)
+            }
+            if more.isEmpty { return stay }
+            for names in more.values { stay.formUnion(names) }
+        }
+    }
+
+    // MARK: All files
+
     /// Calls `body` for every file of the scan, also for those that were moved to the Trash since.
     ///
     /// - Parameters:
     ///   - chosen: These get the flag `chosen`.
+    ///   - folders: Folders in which files don't matter.
     ///   - body: `around` has all flags of the file and of every folder around it. Every folder with the name of a Trash
     ///     has the flag `trash`.
     private func visitAllFiles(
-        marking chosen: NodeSet? = nil, _ body: (_ index: Int, _ node: Node, _ depth: Int, _ around: NodeFlags) -> Void
+        marking chosen: NodeSet? = nil, leavingOut folders: Set<Int> = [],
+        _ body: (_ index: Int, _ node: Node, _ depth: Int, _ around: NodeFlags) -> Void
     ) {
         func flags(of index: Int) -> NodeFlags {
             var flags = nodes[index].flags
@@ -118,7 +168,7 @@ extension FileTree {
                     let around = around.union(flags(of: index))
                     if !node.isDirectory {
                         body(index, node, depth, around)
-                    } else if node.childCount > 0 {
+                    } else if node.childCount > 0, !folders.contains(index) {
                         stack.append((index, depth + 1, around))
                     }
                 }

@@ -141,7 +141,7 @@ extension SavedScan {
         .severalNames, .leftOut,
     ]
     /// These only make sense for a file, or for a folder.
-    private static let fileFlags: NodeFlags = [.symbolicLink, .hardLink, .severalNames]
+    private static let fileFlags: NodeFlags = [.symbolicLink]
     private static let folderFlags: NodeFlags = [.package, .mountPoint, .leftOut]
 
     // MARK: Writing

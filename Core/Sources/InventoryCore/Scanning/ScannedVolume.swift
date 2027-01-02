@@ -15,6 +15,8 @@ struct ScannedVolume: Sendable {
     var hasLastingNumbers = true
     /// Whether files can share their data with copies of them and with snapshots. If not, every file's space is its own.
     var sharesData = true
+    /// Whether folders can have several names. Only HFS+ has that, and only for Time Machine's old backups.
+    var linksFolders = false
     /// Tells volumes with the same name apart. Nil if this one doesn't have an identifier.
     var identifier: String?
 }
@@ -29,6 +31,7 @@ extension ScannedVolume {
             isLocal = info.f_flags & UInt32(MNT_LOCAL) != 0
             isReadOnly = info.f_flags & UInt32(MNT_RDONLY) != 0
             isStartupVolume = info.f_flags & UInt32(MNT_ROOTFS) != 0
+            linksFolders = withUnsafeBytes(of: info.f_fstypename) { $0.starts(with: Array("hfs".utf8) + [0]) }
         }
         let url = URL(filePath: path, directoryHint: .isDirectory)
         let values = try? url.resourceValues(

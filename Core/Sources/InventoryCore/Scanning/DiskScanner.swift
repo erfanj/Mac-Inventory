@@ -54,11 +54,12 @@ public final class DiskScanner: Sendable {
     private let live: LiveTree
     private let registry = KindRegistry()
     private let links = HardLinks()
+    private let linkedFolders: LinkedFolders
     private let limits = (allocated: SizeLimit(), logical: SizeLimit())
     private let isCancelled = Atomic<Bool>(false)
     private let isFull = Atomic<Bool>(false)
     private let currentDirectory = Atomic<Int>(0)
-    /// Held while the finished tree is being changed, which mustn't happen while a preview reads it.
+    /// Held while the finished tree is being changed, which mustn't happen while someone who watches the scan reads it.
     private let settling = Mutex(())
     private let alwaysReadsPortably: Bool
 
@@ -72,10 +73,23 @@ public final class DiskScanner: Sendable {
         self.init(path: path, leavingOut: leavingOut, threadPlan: threadCount.map(ThreadPlan.fixed) ?? .automatic())
     }
 
-    /// - Parameter alwaysReadsPortably: This is slower. It's here to check the fast reader against.
-    init(path: String, leavingOut: [String] = [], threadPlan: ThreadPlan, alwaysReadsPortably: Bool = false) {
+    /// Scans a folder of a tree again, for `FileTree.replaceContents`.
+    public convenience init(_ folder: NodeID, of tree: FileTree, leavingOut: [String] = []) {
+        self.init(
+            path: tree.path(of: folder), leavingOut: leavingOut, threadPlan: .automatic(),
+            countedElsewhere: tree.linkedFolders(countedOutside: folder))
+    }
+
+    /// - Parameters:
+    ///   - countedElsewhere: The numbers of folders that have another name outside, where their contents count.
+    ///   - alwaysReadsPortably: This is slower. It's here to check the fast reader against.
+    init(
+        path: String, leavingOut: [String] = [], threadPlan: ThreadPlan, countedElsewhere: Set<UInt64> = [],
+        alwaysReadsPortably: Bool = false
+    ) {
         self.alwaysReadsPortably = alwaysReadsPortably
         self.threadPlan = threadPlan
+        linkedFolders = LinkedFolders(countedElsewhere: countedElsewhere)
         wantedThreadCount = Atomic(threadPlan.start)
         rootPath = Self.canonicalPath(path)
         leftOut = LeftOutFolders(leavingOut, in: rootPath)
@@ -87,7 +101,7 @@ public final class DiskScanner: Sendable {
     // MARK: Watching a scan
 
     public var progress: ScanProgress {
-        let path = live.pathBytes(ofDirectory: currentDirectory.load(ordering: .acquiring))
+        let path = settling.withLock { _ in live.pathBytes(ofDirectory: currentDirectory.load(ordering: .acquiring)) }
         var progress = ScanProgress()
         progress.files = Int(live.directories.base[0].files.load(ordering: .relaxed))
         progress.folders = live.directories.count
@@ -155,7 +169,10 @@ public final class DiskScanner: Sendable {
         if isFull.load(ordering: .relaxed) { throw ScanError.tooManyItems }
         if isCancelled.load(ordering: .relaxed) { throw ScanError.cancelled }
 
-        settling.withLock { _ in links.settle(in: live) }
+        settling.withLock { _ in
+            linkedFolders.settle(in: live)
+            links.settle(in: live, prefersLast: volume.linksFolders)
+        }
         let (tree, issues) = TreeBuilder(live: live, registry: registry, volume: volume).build()
         return ScanResult(tree: tree, issues: issues, duration: clock.now - start)
     }
@@ -193,7 +210,7 @@ public final class DiskScanner: Sendable {
         _ = setiopolicy_np(
             IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
         if !alwaysReadsPortably, volume.isLocal {
-            work(on: queue, reader: BulkDirectoryReader())
+            work(on: queue, reader: BulkDirectoryReader(volume: volume))
             return
         }
         #endif
@@ -270,8 +287,13 @@ public final class DiskScanner: Sendable {
                     let name = live.names.base + Int(entry.nameOffset)
                     return leftOut.find(UnsafeBufferPointer(start: name, count: Int(entry.nameLength)), in: folder)
                 }
+                // If something in it is left out, that's only so at this name. So it isn't the same as at the others.
+                if special != nil { entry.flags.remove(.severalNames) }
                 if special?.isLeftOut == true {
                     entry.flags.insert(.leftOut)
+                } else if entry.flags.contains(.severalNames),
+                    !linkedFolders.register(fileID: entry.fileID, entry: firstEntry + offset) {
+                    entry.flags.insert(.hardLink)
                 } else if !entry.flags.contains(.cloudOnly) {  // Those can't be listed without downloading them.
                     pending.append(WorkItem(directory: directory, parent: parentHandle, leftOut: special?.position))
                     pendingCount += 1

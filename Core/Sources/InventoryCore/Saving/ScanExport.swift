@@ -47,7 +47,8 @@ public enum ScanExport {
             text.write(",\(type(of: node).title),\(kinds[Int(node.kind)]),\(node.allocated),\(node.logical)")
             text.write(",\(node.fileCount),")
             text.write(node.modified > 0 ? localTime(node.modified) : "")
-            text.write(",\(field(notes(about: node).map(\.title).joined(separator: " ")))\n")
+            let notes = notes(about: node).map { $0.title(isFolder: node.isDirectory) }
+            text.write(",\(field(notes.joined(separator: " ")))\n")
             try text.flushIfNeeded()
             let inside = path.hasSuffix("/") ? path : path + "/"
             stack += contents(of: id, in: tree).reversed().map { ($0, inside) }
@@ -161,9 +162,9 @@ public enum ScanExport {
     private enum Note: String {
         case countedElsewhere, severalNames, unreadable, leftOut, inTheCloud, anotherDisk
 
-        var title: String {
+        func title(isFolder: Bool) -> String {
             switch self {
-            case .countedElsewhere: "Another name of a file that’s counted elsewhere."
+            case .countedElsewhere: "Another name of a \(isFolder ? "folder" : "file") that’s counted elsewhere."
             case .severalNames: "Has more than one name."
             case .unreadable: "Couldn’t be read."
             case .leftOut: "Left out of the scan."

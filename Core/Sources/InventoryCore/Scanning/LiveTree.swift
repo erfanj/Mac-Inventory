@@ -3,7 +3,7 @@ import Synchronization
 /// The tree while it's still being scanned.
 ///
 /// Each folder is listed by exactly one thread. That thread writes the folder's children, then publishes them
-/// with a single atomic store. Nothing published ever changes apart from the running totals, which are atomic,
+/// with a single atomic store. Nothing published changes during the scan apart from the running totals, which are atomic,
 /// so other threads can read the tree at any time without stopping the scan.
 final class LiveTree: Sendable {
     static let none = UInt32.max
@@ -25,9 +25,9 @@ final class LiveTree: Sendable {
 
     struct Directory: ~Copyable {
         /// Index in `entries`.
-        let entry: UInt32
+        var entry: UInt32
         /// Index in `directories` of the containing folder, or `none` for the root.
-        let parent: UInt32
+        var parent: UInt32
         /// First child and number of children in one word. Zero until the folder has been listed.
         let children = Atomic<UInt64>(0)
         let allocated = Atomic<Int64>(0)

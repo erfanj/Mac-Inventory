@@ -33,6 +33,8 @@ Fixed:
 - The app no longer crashes on files that claim to be larger than any disk.
 - The start screen shows your other disks even if a server doesn't answer.
 - Folders that can't be read no longer look empty, and other disks inside a folder no longer look like empty folders.
+- Old Time Machine disks no longer look many times as large as they are. Most of what's there belongs to several backups.
+  Now it only counts in the newest of them.
 - If something isn't there any more, the app says so when you want to open it, look at it or show it in Finder.
 - The app no longer needs more memory each time you scan the same folder again.
 - A folder that couldn't be scanned no longer appears under Recent.

@@ -23,7 +23,7 @@ public struct NodeFlags: OptionSet, Sendable, Hashable {
     public static let unreadable = NodeFlags(rawValue: 1 << 3)
     /// The contents live in iCloud (or another provider) and take no space here.
     public static let cloudOnly = NodeFlags(rawValue: 1 << 4)
-    /// Another name for a file that is already counted somewhere else in the tree.
+    /// Another name for a file or folder that is already counted somewhere else in the tree.
     public static let hardLink = NodeFlags(rawValue: 1 << 5)
     /// Another volume is mounted here. It isn't part of this scan.
     public static let mountPoint = NodeFlags(rawValue: 1 << 6)
@@ -33,7 +33,8 @@ public struct NodeFlags: OptionSet, Sendable, Hashable {
     public static let removed = NodeFlags(rawValue: 1 << 8)
     /// Protected by macOS, or part of it. Even an administrator can't delete it.
     public static let systemProtected = NodeFlags(rawValue: 1 << 9)
-    /// A file with several names (hard links). The other names can also be outside the scanned folder.
+    /// A file with several names (hard links). The other names can also be outside the scanned folder. Folders only have
+    /// that on disks with HFS+.
     public static let severalNames = NodeFlags(rawValue: 1 << 10)
     /// A folder that someone didn't want to have scanned. Nobody knows what's in it.
     public static let leftOut = NodeFlags(rawValue: 1 << 11)

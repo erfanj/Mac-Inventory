@@ -101,6 +101,7 @@ struct InfoView: View {
     }
 
     private func note(about node: FileTree.Node) -> String? {
+        let kind = node.isDirectory ? "folder" : "file"
         if node.flags.contains(.synthetic) {
             return tree.kind(of: id).isFreeSpace
                 ? "Space that nothing uses."
@@ -116,10 +117,10 @@ struct InfoView: View {
         if tree.isInTrash(id) { return "This is in the Trash already. It takes up space until you empty the Trash." }
         if node.flags.contains(.cloudOnly) { return "Its contents are in the cloud. They take up no space on this Mac." }
         if node.flags.contains(.hardLink) {
-            return "This is another name for a file that’s already counted elsewhere. It takes up no space of its own."
+            return "This is another name for a \(kind) that’s already counted elsewhere. It takes up no space of its own."
         }
         if node.flags.contains(.severalNames) {
-            return "This file has more than one name. Its space only becomes free when all of them are deleted."
+            return "This \(kind) has more than one name. Its space only becomes free when all of them are deleted."
         }
         if node.flags.contains(.systemProtected) { return "macOS protects this item. It can’t be deleted." }
         if node.flags.contains(.essential), id != .root {

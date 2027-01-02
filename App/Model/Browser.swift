@@ -292,7 +292,7 @@ final class Browser {
         // A new folder doesn't belong into an old scan.
         if id == .root || tree.isSaved { return rescan() }
         let path = tree.path(of: id)
-        startScan(of: path) { [self] result in
+        startScan(of: id) { [self] result in
             // The folder may have been moved to the Trash in the meantime.
             guard var tree = self.tree, let id = tree.node(atPath: path) else { return }
             tree.replaceContents(of: id, with: result.tree)
@@ -383,12 +383,14 @@ final class Browser {
     }
 
     /// - Parameters:
-    ///   - folder: The path of a folder to scan. Nil stands for everything.
+    ///   - id: A folder to scan. Nil stands for everything.
     ///   - isFirst: Whether there's nothing in the window yet. Then it shows the largest items while the scan goes on.
     private func startScan(
-        of folder: String? = nil, isFirst: Bool = false, completion: @escaping @MainActor (ScanResult) -> Void
+        of id: NodeID? = nil, isFirst: Bool = false, completion: @escaping @MainActor (ScanResult) -> Void
     ) {
         guard let target else { return }
+        let part = id.flatMap { id in tree.map { (id: id, tree: $0) } }
+        let folder = part.map { $0.tree.path(of: $0.id) }
         let path = folder ?? target.url.filePath
         // All that's known about a saved scan is how it was.
         let looksUpTarget = isFirst || isSavedScan
@@ -404,7 +406,10 @@ final class Browser {
             let (scanner, target, trash) = await inBackground {
                 var target = target
                 if looksUpTarget { target.lookUp() }
-                let scanner = DiskScanner(path: path, leavingOut: ScanSettings.leftOutFolders)
+                let leftOut = ScanSettings.leftOutFolders
+                let scanner =
+                    part.map { DiskScanner($0.id, of: $0.tree, leavingOut: leftOut) }
+                    ?? DiskScanner(path: path, leavingOut: leftOut)
                 return (scanner, target, folder == nil ? TrashFolder(for: target.url) : nil)
             }
             guard !Task.isCancelled else { return }

@@ -18,7 +18,8 @@ public struct FreedSpace: Sendable, Equatable {
 /// Finds out how much space deleting something would really free.
 ///
 /// Copies made with Finder share their data with the original. As long as one of them is left, that data stays on disk.
-/// The same goes for a file that also has a name somewhere else (a hard link), and for local Time Machine snapshots.
+/// The same goes for a file or folder that also has a name somewhere else (a hard link), and for local Time Machine
+/// snapshots.
 ///
 /// Only the disk knows, and it has to be asked about every single file. So the answers are kept: as long as the same
 /// scan is shown, no file is asked about twice, whatever is moved to the Trash or scanned again in the meantime.
@@ -44,7 +45,9 @@ public final class ReclaimableSpace: Sendable {
     public var askedFiles: Int { askedCount.load(ordering: .relaxed) }
 
     /// How many files the disk has to be asked about before it's clear how much space some items would free.
-    public func unknownFiles(in ids: [NodeID], of tree: FileTree) -> Int { unknown(in: ids, of: tree).count }
+    public func unknownFiles(in ids: [NodeID], of tree: FileTree) -> Int {
+        unknown(in: ids, of: tree, leavingOut: tree.foldersThatStay(without: ids)).count
+    }
 
     /// Adds up what all files inside some items would free together. None of the items may be inside another. Returns nil
     /// if the disk can't tell, if that takes too long, if the task is cancelled, or if the tree is from a saved scan. What
@@ -55,15 +58,16 @@ public final class ReclaimableSpace: Sendable {
         // Other files can have the same paths by now.
         if tree.isSaved { return nil }
         let end = limit.map { ContinuousClock.now + $0 }
-        guard ask(about: unknown(in: ids, of: tree), in: tree, until: end) else { return nil }
+        let stay = tree.foldersThatStay(without: ids)
+        guard ask(about: unknown(in: ids, of: tree, leavingOut: stay), in: tree, until: end) else { return nil }
 
         let answers = answers.withLock { $0 }
-        let namesInTrash = tree.namesInTrash(with: ids)
+        let namesInTrash = tree.namesInTrash(with: ids, leavingOut: stay)
         var freed = FreedSpace()
         var (size, unclear) = (Int64(0), Int64(0))
         var copies: [UInt64: Copies] = [:]
         for id in ids {
-            tree.visitFiles(in: id, opensPackages: true) { index, node in
+            tree.visitFiles(in: id, opensPackages: true, leavingOut: stay) { index, node in
                 guard node.allocated > 0 else { return }
                 size += node.allocated
                 guard let answer = answers.answer(for: index, node, in: tree.volume) else {
@@ -96,11 +100,11 @@ public final class ReclaimableSpace: Sendable {
     }
 
     /// The files that have to be asked about. Those of the same folder are next to each other.
-    private func unknown(in ids: [NodeID], of tree: FileTree) -> [UInt32] {
+    private func unknown(in ids: [NodeID], of tree: FileTree, leavingOut folders: Set<Int>) -> [UInt32] {
         let answers = answers.withLock { $0 }
         var files: [UInt32] = []
         for id in ids {
-            tree.visitFiles(in: id, opensPackages: true) { index, node in
+            tree.visitFiles(in: id, opensPackages: true, leavingOut: folders) { index, node in
                 if node.allocated > 0, answers.answer(for: index, node, in: tree.volume) == nil {
                     files.append(UInt32(index))
                 }

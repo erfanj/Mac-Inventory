@@ -8,7 +8,7 @@ import Testing
 
 /// Tries out disks with the formats that Macs use, and the disk that macOS runs from.
 @Suite(.serialized) final class DiskTests {
-    private let folder: TemporaryFolder
+    let folder: TemporaryFolder
     /// The disk in the folder "disk", such as "/dev/disk4".
     private var device: String?
 
@@ -21,12 +21,12 @@ import Testing
 
     // MARK: Disk images
 
-    private func makeImage(_ name: String, format: String) throws {
+    func makeImage(_ name: String, format: String) throws {
         try hdiutil("create", "-size", "100m", "-fs", format, "-volname", "UNTITLED", folder.absolute("\(name).dmg"))
     }
 
     /// Makes the contents of an image appear in the folder "disk".
-    private func attach(_ name: String, _ options: String..., isHidden: Bool = true) throws {
+    func attach(_ name: String, _ options: String..., isHidden: Bool = true) throws {
         let output = try hdiutil(
             ["attach"] + (isHidden ? ["-nobrowse"] : []) + ["-mountpoint", folder.absolute("disk")] + options
                 + [folder.absolute("\(name).dmg")])

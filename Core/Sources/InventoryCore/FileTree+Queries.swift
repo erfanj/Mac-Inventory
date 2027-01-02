@@ -44,7 +44,12 @@ public struct SearchMatches: Sendable {
 
 extension FileTree {
     /// Calls `body` for every file inside a folder. Closed packages count as one file.
-    func visitFiles(in id: NodeID, opensPackages: Bool, _ body: (Int, Node) -> Void) {
+    ///
+    /// - Parameter folders: Folders in which files don't matter.
+    func visitFiles(
+        in id: NodeID, opensPackages: Bool, leavingOut folders: Set<Int> = [], _ body: (Int, Node) -> Void
+    ) {
+        if folders.contains(id.index) { return }
         nodes.withUnsafeBufferPointer { nodes in
             guard isExpandable(id, opensPackages: opensPackages) else {
                 if !nodes[id.index].isDirectory || nodes[id.index].flags.contains(.package) { body(id.index, nodes[id.index]) }
@@ -56,7 +61,7 @@ extension FileTree {
                     let node = nodes[index]
                     if !node.flags.isDisjoint(with: [.removed, .synthetic]) { continue }
                     if node.isDirectory, opensPackages || !node.flags.contains(.package) {
-                        if node.childCount > 0 { stack.append(index) }
+                        if node.childCount > 0, !folders.contains(index) { stack.append(index) }
                     } else {
                         body(index, node)
                     }
