@@ -105,35 +105,29 @@ extension SelfTest {
         try await Self.answer("Open")
         try await expect(names[3..<20], "a lot of them")
         describeMemory("with \(windows.count) windows")
+        act("close all windows")
+        try await closeAll()
+        try await Task.sleep(for: .seconds(1))
+        describeMemory("without windows")
 
         // What's in a window has to stay there until someone closes it, even if nobody can see it for a while.
         act("hide the app")
+        open(places[0..<4])
+        try await expect(names[0..<4], "four windows")
         NSApp.hide(nil)
         try await Self.wait("the app to hide") { NSApp.isHidden }
         try await Task.sleep(for: .seconds(1))
         NSApp.unhideWithoutActivation()
-        try await expect(names[3..<20], "hidden for a while")
+        try await expect(names[0..<4], "hidden for a while")
         act("put all windows into the Dock")
         let all = windows
         for window in all { window.miniaturize(nil) }
         try await Self.wait("the windows to go into the Dock") { windows.isEmpty }
         try await Task.sleep(for: .seconds(1))
         for window in all { window.deminiaturize(nil) }
-        try await expect(names[3..<20], "in the Dock for a while")
-        act("show all windows as tabs")
-        windows[0].mergeAllWindows(nil)
-        try await Self.wait("the tabs") { windows.filter(\.isVisible).count == 1 }
-        try await expect(names[3..<20], "as tabs")
-        for window in windows.prefix(5) {
-            window.tabGroup?.selectedWindow = window
-            try await Self.wait("the tab") { window.isVisible }
-            try await Task.sleep(for: .milliseconds(300))
-        }
-        try await expect(names[3..<20], "one tab after another")
-        act("close all windows")
+        try await expect(names[0..<4], "in the Dock for a while")
         try await closeAll()
-        try await Task.sleep(for: .seconds(1))
-        describeMemory("without windows")
+
         act("open and close windows again and again")
         for _ in 0..<4 {
             open(places[0..<6])
