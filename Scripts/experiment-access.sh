@@ -203,8 +203,8 @@ press() {
     [ "$(row)" = "$before" ] || return
     # The name is that of the person who's logged in, and only a click gets there.
     build/pane sheet >> "$results/sheet.txt" 2>&1
-    osascript -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'keystroke "helper"' \
-        -e 'delay 0.3' -e 'keystroke tab' -e 'delay 0.3' -e 'keystroke "a" using command down' \
+    osascript -e 'tell application "System Events"' -e 'key code 124 using command down' -e 'repeat 30 times' \
+        -e 'key code 51' -e 'end repeat' -e 'keystroke "helper"' -e 'delay 0.3' -e 'keystroke tab' -e 'delay 0.3' \
         -e 'keystroke "access-test"' -e 'end tell'
     sleep 1
     picture "$1, before the button"
