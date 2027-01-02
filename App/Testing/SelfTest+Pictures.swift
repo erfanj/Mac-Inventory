@@ -43,6 +43,15 @@ extension SelfTest {
         try await take("search", of: window)
         browser.searchText = ""
         browser.select(nil)
+        // Many people have a MacBook, and next to it a display with fewer pixels.
+        if let other = NSScreen.screens.first(where: { $0.backingScaleFactor != window.backingScaleFactor }) {
+            let (place, room) = (window.frame, other.visibleFrame)
+            let size = NSSize(width: min(place.width, room.width), height: min(place.height, room.height))
+            window.setFrame(NSRect(origin: room.origin, size: size), display: true)
+            try await take("other display", of: window)
+            window.setFrame(place, display: true)
+            try await take("back again", of: window)
+        }
         browser.options.coloring = .modified
         try await take("ages", of: window)
         NSApp.appearance = NSAppearance(named: .darkAqua)
