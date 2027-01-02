@@ -257,6 +257,7 @@ struct SelfTest {
         browser.open(URL(filePath: "/"))
         try await Self.wait("the scan", for: .seconds(300)) { browser.canSave && !browser.isScanning }
         print("\(browser.tree?.nodes.count ?? 0) items in \(browser.scanDuration ?? .zero)")
+        try await rest()
         try await useRandomly()
         for _ in 0..<3 {
             browser.close()
@@ -268,6 +269,19 @@ struct SelfTest {
             print("  memory with it: \(Self.memory)")
         }
         try await closeWindow()
+    }
+
+    /// An app that keeps the processor busy while nobody uses it empties the battery.
+    func rest() async throws {
+        Watchdog.note("rest")
+        try await Self.wait("the numbers", for: .seconds(60)) { browser.legend != nil && browser.suggestions != nil }
+        try await Task.sleep(for: .seconds(3))
+        let start = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+        try await Task.sleep(for: .seconds(5))
+        let busy = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - start) / 5_000_000_000
+        print("  busy for \((busy * 100).formatted(.number.precision(.fractionLength(1)))) % of the time at rest")
+        // Some of that is this test, which keeps asking whether the app still answers.
+        guard busy < 0.1 else { throw Failure("The app never rests.") }
     }
 
     /// Nothing in here keeps the window afterwards.
