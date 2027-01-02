@@ -1,0 +1,48 @@
+# Temporary.
+name: Experiment with an upgrade
+on:
+  push:
+    branches: [claude/determined-cori-zlm2jb]
+    paths: [".github/workflows/experiment-upgrade.yml"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    name: Replace 1.0.1 by the new version (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make files that look like real ones
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+      - name: Get both versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/old build/new build/artifact
+          curl -fsSL -o build/old.dmg https://github.com/erfanj/Mac-Inventory/releases/download/v1.0.1/Mac-Inventory.dmg
+          gh api repos/erfanj/Mac-Inventory/actions/artifacts/18436314067/zip > build/artifact.zip
+          ditto -x -k build/artifact.zip build/artifact
+          find build/artifact
+          get() {
+            hdiutil attach -nobrowse -readonly -mountpoint "$PWD/build/mounted" "$1"
+            ditto "build/mounted/Mac Inventory.app" "build/$2/Mac Inventory.app"
+            hdiutil detach "$PWD/build/mounted"
+          }
+          get build/old.dmg old
+          get "$(find build/artifact -name '*.dmg' | head -1)" new
+      - name: Replace one by the other
+        run: bash Scripts/experiment-upgrade.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Upgrade (${{ matrix.system }})
+          path: build/results
+          retention-days: 2

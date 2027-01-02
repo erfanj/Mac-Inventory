@@ -26,7 +26,7 @@ index cd7e511..794e0ae 100644
                      .lineLimit(1)
                      Spacer(minLength: 0)
 diff --git a/App/Browsing/FileOutline.swift b/App/Browsing/FileOutline.swift
-index c31f5e9..b51fd53 100644
+index c31f5e9..b4ed94d 100644
 --- a/App/Browsing/FileOutline.swift
 +++ b/App/Browsing/FileOutline.swift
 @@ -378,12 +378,19 @@ private final class OutlineView: NSOutlineView {
@@ -72,6 +72,15 @@ index c31f5e9..b51fd53 100644
          size.alignment = .right
          bar.wantsLayer = true
          bar.layer?.cornerRadius = 1.5
+@@ -417,7 +433,7 @@ private final class FileCell: NSTableCellView {
+ 
+     override var isFlipped: Bool { true }
+ 
+-    func show(_ id: NodeID, in content: FileOutline.Content, scale: CGFloat) {
++    fileprivate func show(_ id: NodeID, in content: FileOutline.Content, scale: CGFloat) {
+         let (tree, metric, coloring) = (content.tree, content.options.metric, content.coloring)
+         let node = tree[id]
+         let bytes = node.size(metric)
 @@ -425,7 +441,7 @@ private final class FileCell: NSTableCellView {
          iconScale = scale
          showIcon()
