@@ -67,6 +67,7 @@ for test in "$@"; do
         try "several folders at the start" windows --opened "One,Two,Three"
         rmdir "${places[@]}"
         places=()
+        try "several folders in tabs" windows -AppleWindowTabbingMode always
         ;;
     quit)
         try "quitting" quit

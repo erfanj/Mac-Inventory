@@ -16,7 +16,12 @@ extension SelfTest {
             try Data(repeating: 1, count: 20_000).write(to: place.appending(path: "File"))
         }
 
-        var windows: [NSWindow] { NSApp.windows.filter { $0.isVisible && $0.canBecomeMain } }
+        /// All windows that someone can see or get to. Some people have macOS show them as tabs.
+        var windows: [NSWindow] {
+            NSApp.windows.filter { window in
+                window.canBecomeMain && (window.isVisible || window.tabbedWindows?.contains(where: \.isVisible) == true)
+            }
+        }
         /// The maps of all windows, without keeping them.
         var maps: [() -> TreemapNSView?] = []
         /// What the windows show, once their scans are done.
@@ -100,6 +105,31 @@ extension SelfTest {
         try await Self.answer("Open")
         try await expect(names[3..<20], "a lot of them")
         describeMemory("with \(windows.count) windows")
+
+        // What's in a window has to stay there until someone closes it, even if nobody can see it for a while.
+        act("hide the app")
+        NSApp.hide(nil)
+        try await Self.wait("the app to hide") { NSApp.isHidden }
+        try await Task.sleep(for: .seconds(1))
+        NSApp.unhideWithoutActivation()
+        try await expect(names[3..<20], "hidden for a while")
+        act("put all windows into the Dock")
+        let all = windows
+        for window in all { window.miniaturize(nil) }
+        try await Self.wait("the windows to go into the Dock") { windows.isEmpty }
+        try await Task.sleep(for: .seconds(1))
+        for window in all { window.deminiaturize(nil) }
+        try await expect(names[3..<20], "in the Dock for a while")
+        act("show all windows as tabs")
+        windows[0].mergeAllWindows(nil)
+        try await Self.wait("the tabs") { windows.filter(\.isVisible).count == 1 }
+        try await expect(names[3..<20], "as tabs")
+        for window in windows.prefix(5) {
+            window.tabGroup?.selectedWindow = window
+            try await Self.wait("the tab") { window.isVisible }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        try await expect(names[3..<20], "one tab after another")
         act("close all windows")
         try await closeAll()
         try await Task.sleep(for: .seconds(1))
