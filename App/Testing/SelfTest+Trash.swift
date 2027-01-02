@@ -136,9 +136,7 @@ extension SelfTest {
             try await Self.wait("the app to go away") { !NSApp.isActive }
             try action()
             try await Task.sleep(for: .milliseconds(200))
-            NSApp.unhide(nil)
-            NSApp.activate()
-            try await Self.wait("the app to come back") { NSApp.isActive }
+            try await Self.comeBack()
         }
         before = try list
         try await behindItsBack {

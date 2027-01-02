@@ -136,6 +136,15 @@ struct SelfTest {
         try result?.get()
     }
 
+    /// Brings the app to the front, as if someone had clicked on its icon. An app can't do that by itself.
+    static func comeBack() async throws {
+        let command = Process()
+        command.executableURL = URL(filePath: "/usr/bin/open")
+        command.arguments = ["-a", Bundle.main.bundlePath]
+        try command.run()
+        try await wait("the app to come back") { NSApp.isActive }
+    }
+
     /// Some things only go on when there's an event.
     static func postEvent() {
         let event = NSEvent.otherEvent(
