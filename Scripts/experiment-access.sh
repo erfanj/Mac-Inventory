@@ -135,10 +135,8 @@ if arguments[1] == "list" {
 E
 swiftc -swift-version 5 build/pane.swift -o build/pane || exit 1
 
-# So that nobody has to type a password for the switch.
-for right in system.preferences system.preferences.security; do
-    sudo security authorizationdb write $right allow
-done
+# The switch wants the password of someone who can administer this Mac.
+sudo sysadminctl -addUser helper -password access-test -admin > /dev/null 2>&1
 
 row() {
     sudo sqlite3 "$database" "select 'auth_value ' || auth_value || ', reason ' || auth_reason || ', changed ' || datetime(last_modified, 'unixepoch')
@@ -170,9 +168,18 @@ look() {
     build/pane list
     picture "$1"
 }
+# Usage: press <name of the picture> [remove]
 press() {
-    build/pane press "Access Test"
+    local before
+    before="$(row)"
+    build/pane "${2:-press}" "Access Test"
     picture "$1"
+    [ "$(row)" = "$before" ] || return
+    osascript -e 'tell application "System Events"' -e 'keystroke tab using shift down' -e 'delay 0.3' \
+        -e 'keystroke "a" using command down' -e 'keystroke "helper"' -e 'delay 0.3' -e 'keystroke tab' -e 'delay 0.3' \
+        -e 'keystroke "access-test"' -e 'delay 0.3' -e 'key code 36' -e 'end tell'
+    sleep 4
+    picture "$1, after the password"
 }
 # Puts a version on the list. macOS does that when an app tries to read something protected, but not on these Macs.
 # Usage: enter <version> <0 for off, 2 for on>
@@ -199,7 +206,7 @@ press "off"; row; press "on again"; row; run; look "off and on again"
 
 echo; echo "== Removed from the list, and on again"
 enter 1 2; look "new version again"
-build/pane remove "Access Test"; picture "removed"; row
+press "removed" remove; row
 enter 2 0; look "on the list again"; press "on after that"; row; run
 
 echo; echo "== Forgotten with tccutil while the app is running"
@@ -210,12 +217,5 @@ sleep 9; echo "  $(cat /tmp/access)"
 look "forgotten"
 enter 2 0; look "on the list after that"; press "on after tccutil"; row; run
 
-echo; echo "== Forgotten by someone who can't administer this Mac"
-enter 1 2
-sudo sysadminctl -addUser tester -password access-test > /dev/null 2>&1
-as() { sudo launchctl asuser "$(id -u tester)" sudo -u tester "$@"; }
-as /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
-as tccutil reset SystemPolicyAllFiles $id; echo "  tccutil: $?"
-row
 log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "AccessTest"' > "$results/tccd.txt" 2>&1
 exit 0
