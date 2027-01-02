@@ -95,7 +95,7 @@ cat > build/hover.swift <<'S'
 import AppKit
 import ApplicationServices
 
-// hover <process> <folder for pictures> <control>><place to go to, as parts of the window's width and height> …
+// hover <process> <folder for pictures> <from>><control>><to>[:fast][:photo] …, places as parts of the window's width and height, or "menu"
 setvbuf(stdout, nil, _IOLBF, 0)
 let process = Int32(CommandLine.arguments[1])!
 let folder = CommandLine.arguments[2]
@@ -131,12 +131,12 @@ func send(_ point: CGPoint) {
     event?.post(tap: .cghidEventTap)
     pointer = point
 }
-/// Like a hand: slowly at first, then fast, then slower and slower.
-func glide(to point: CGPoint) {
+/// Slowly at first, then fast, then slower and slower. Or fast right from the start.
+func glide(to point: CGPoint, isFast: Bool = false) {
     let start = pointer
     for step in 1...50 {
         let time = Double(step) / 50
-        let part = time * time * (3 - 2 * time)
+        let part = isFast ? 1 - pow(1 - time, 3) : time * time * (3 - 2 * time)
         send(CGPoint(x: (start.x + (point.x - start.x) * part).rounded(), y: (start.y + (point.y - start.y) * part).rounded()))
         wait(0.01)
     }
@@ -152,28 +152,33 @@ func windows() -> [AXUIElement] { (get(app, "AXWindows") as? [AXUIElement] ?? []
 for _ in 0..<50 where windows().isEmpty { wait(0.2) }
 guard let window = windows().first else { print("no window"); exit(1) }
 let room = frame(of: window)
+func point(_ name: String) -> CGPoint {
+    let numbers = name.split(separator: "x").compactMap { Double($0) }
+    guard numbers.count == 2 else { return CGPoint(x: 400, y: 12) }
+    return CGPoint(x: (room.minX + room.width * numbers[0]).rounded(), y: (room.minY + room.height * numbers[1]).rounded())
+}
 for task in CommandLine.arguments.dropFirst(3) {
-    let parts = task.split(separator: ">").map(String.init)
+    let options = task.split(separator: ":").map(String.init)
+    let parts = options[0].split(separator: ">").map(String.init)
+    let isFast = options.contains("fast")
     glide(to: CGPoint(x: 400, y: 12))
     for _ in 0..<120 where explanation() != nil { wait(0.1) }
     wait(0.3)
-    let found = find(window) { [text($0, "AXTitle"), text($0, "AXDescription"), text($0, "AXIdentifier")].contains(parts[0]) }
+    if parts[0] != "menu" { glide(to: point(parts[0])); wait(0.5) }
+    let found = find(window) { [text($0, "AXTitle"), text($0, "AXDescription"), text($0, "AXIdentifier")].contains(parts[1]) }
     guard let element = found.last else { print("  \(task): not there"); continue }
     let place = frame(of: element)
-    glide(to: CGPoint(x: place.midX.rounded(), y: place.midY.rounded()))
+    glide(to: CGPoint(x: place.midX.rounded(), y: place.midY.rounded()), isFast: isFast)
     var start = Date()
-    while explanation() == nil, Date().timeIntervalSince(start) < 5 { wait(0.05) }
+    while explanation() == nil, Date().timeIntervalSince(start) < 4 { wait(0.05) }
     guard let size = explanation() else { print("  \(task): NO EXPLANATION"); continue }
     let appeared = String(format: "%.1f", Date().timeIntervalSince(start))
-    wait(0.5)
-    let numbers = parts[1].split(separator: "x").compactMap { Double($0) }
-    glide(to: CGPoint(x: (room.minX + room.width * numbers[0]).rounded(), y: (room.minY + room.height * numbers[1]).rounded()))
+    if options.contains("photo") { photo("\(task)") } else { wait(0.4) }
+    glide(to: point(parts[2]), isFast: isFast)
     start = Date()
-    wait(1)
-    if explanation() != nil { photo("\(task) after a second") }
     while explanation() == size, Date().timeIntervalSince(start) < 13 { wait(0.05) }
-    let gone = String(format: "%.1f", Date().timeIntervalSince(start))
-    print("  \(task): appeared after \(appeared) s, " + (gone == "1.0" ? "gone within a second" : "STAYED FOR \(gone) s"))
+    let gone = Date().timeIntervalSince(start)
+    print("  \(task): appeared after \(appeared) s, " + (gone < 1.5 ? "right" : "STAYED FOR \(String(format: "%.1f", gone)) s"))
 }
 S
 swiftc -parse-as-library -target arm64-apple-macos15.0 build/sample.swift -o build/Sample.app/Contents/MacOS/Sample &
@@ -188,11 +193,12 @@ try() { # <name of the executable> <folder> <tasks>
     perl -e 'alarm shift; exec @ARGV' 200 build/hover "$(pgrep -x "$1" | head -1)" "$results/$2" "${@:3}"
 }
 if [ "$app" = samples ]; then
-    for area in color quiet updates later; do
+    for area in color updates; do
         echo "######## sample, area: $area"
         open -n build/Sample.app --args -area $area -ApplePersistenceIgnoreState YES
         sleep 3
-        try Sample "sample $area" "plain>0.7x0.5" "plain>0.1x0.9" "menu>0.7x0.5" "menu>0.1x0.9" "menu>0.7x0.5"
+        try Sample "sample $area" "menu>menu>0.7x0.5" "menu>menu>0.7x0.5:fast" "0.7x0.5>menu>0.7x0.5" "0.7x0.5>menu>0.7x0.5:fast" \
+            "menu>menu>0.7x0.5:photo" "0.7x0.5>menu>0.7x0.5:fast:photo" "0.1x0.9>menu>0.1x0.9:fast:photo" "0.7x0.5>plain>0.7x0.5:fast"
         pkill -x Sample
         sleep 1
     done
@@ -201,8 +207,10 @@ else
     home="/Users/Shared/Mac Inventory Demo Home"
     open -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
     sleep 6
-    try "Mac Inventory" app "filter>0.5x0.6" "filter>0.1x0.8" "filter>0.85x0.9" "category-video>0.5x0.6" "category-video>0.85x0.9" \
-        "View Options>0.5x0.6" "View Options>0.1x0.8" "Scan Again>0.5x0.6" "filter>0.5x0.6"
+    map=0.5x0.6
+    try "Mac Inventory" app "menu>filter>$map" "menu>filter>$map:fast" "$map>filter>$map" "$map>filter>$map:fast" \
+        "menu>filter>$map:photo" "$map>filter>$map:fast:photo" "0.1x0.8>filter>0.1x0.8:fast" "0.85x0.95>filter>0.85x0.95:fast" \
+        "$map>category-video>$map:fast" "$map>View Options>$map:fast" "$map>Scan Again>$map:fast" "$map>filter>$map:fast"
 fi
 ls ~/Library/Logs/DiagnosticReports | grep -i "inventory\|sample" && echo "It crashed."
 exit 0
