@@ -52,6 +52,36 @@ case "place":
         AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &point)!),
     ]
     if results.contains(where: { $0 != .success }) { print("couldn't move it: \(results.map(\.rawValue))") }
+case "drag":
+    // drag <narrower by> <lower by> <to the right by> <down by>: first the corner, then the toolbar, like a person.
+    let numbers = CommandLine.arguments.dropFirst(2).compactMap { Double($0) }
+    func post(_ type: CGEventType, _ point: CGPoint) {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        wait(0.015)
+    }
+    func drag(from start: CGPoint, by distance: CGSize) {
+        post(.mouseMoved, CGPoint(x: start.x - 3, y: start.y - 3))
+        post(.mouseMoved, start)
+        wait(0.2)
+        post(.leftMouseDown, start)
+        for step in 1...20 {
+            let part = Double(step) / 20
+            post(.leftMouseDragged, CGPoint(x: start.x + distance.width * part, y: start.y + distance.height * part))
+        }
+        wait(0.1)
+        post(.leftMouseUp, CGPoint(x: start.x + distance.width, y: start.y + distance.height))
+        wait(0.5)
+    }
+    func frame() -> CGRect {
+        let numbers = (frames().first ?? "").split(separator: " ").compactMap { Double($0) }
+        return numbers.count == 4 ? CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]) : .zero
+    }
+    let before = frame()
+    drag(from: CGPoint(x: before.maxX - 2, y: before.maxY - 2), by: CGSize(width: -numbers[0], height: -numbers[1]))
+    let middle = frame()
+    // There's nothing to click on between the title and the buttons, or to the right of the last button of a sample.
+    drag(from: CGPoint(x: middle.minX + 200, y: middle.minY + 8), by: CGSize(width: numbers[2], height: numbers[3]))
+    if frame() == before { print("it didn't move") }
 case "fullscreen":
     guard let window = elements().first else { print("no window"); break }
     let result = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, true as CFBoolean)
@@ -59,7 +89,7 @@ case "fullscreen":
     wait(2.5)
 default: break
 }
-if ["windows", "place", "fullscreen"].contains(CommandLine.arguments[1]) {
+if ["windows", "place", "drag", "fullscreen"].contains(CommandLine.arguments[1]) {
     // Wait for the window, and until it stays where it is.
     var (last, same) = ([String](), 0)
     for _ in 0..<80 {

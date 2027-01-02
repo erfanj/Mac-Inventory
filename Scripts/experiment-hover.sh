@@ -1,6 +1,6 @@
 #!/bin/bash
-# Temporary: do explanations appear when the pointer rests on something?
-# Usage: experiment-hover.sh <the app>
+# Temporary: how long do explanations stay when the pointer has left?
+# Usage: experiment-hover.sh <the app>|samples
 set -u
 app="$1"
 results="$PWD/build/results"
@@ -9,43 +9,73 @@ mkdir -p "$results" build/Sample.app/Contents/MacOS
 cat > build/sample.swift <<'S'
 import SwiftUI
 
+/// What the area on the right does when the pointer moves over it.
+let area = UserDefaults.standard.string(forKey: "area") ?? "color"
+
+@MainActor @Observable
+final class Model {
+    var place = ""
+    var count = 0
+}
+
 @main
 struct Sample: App {
+    @State private var model = Model()
     var body: some Scene {
         WindowGroup {
-            HStack(alignment: .top, spacing: 30) {
-                VStack(alignment: .leading, spacing: 20) {
-                    Button("Plain button") {}.buttonStyle(.plain).help("A plain button").accessibilityIdentifier("plain")
-                    Button("Bordered button") {}.help("A bordered button").accessibilityIdentifier("bordered")
-                    Text("Only text").help("Only text, really").accessibilityIdentifier("text")
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 30) {
+                    Button("Plain button", systemImage: "star") {}.buttonStyle(.plain).help("A plain button").accessibilityIdentifier("plain")
                     Menu("Menu", systemImage: "line.3.horizontal.decrease.circle") { Button("Item") {} }
                         .menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
-                        .help("A menu").accessibilityIdentifier("menu")
-                    HoverRow().accessibilityIdentifier("hover")
+                        .help("A menu with something").accessibilityIdentifier("menu")
+                    Spacer()
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        Button("In a scroll view") {}.buttonStyle(.plain).help("Something in a scroll view")
-                            .accessibilityIdentifier("scrolled")
-                        ForEach(0..<30) { Text("Line \($0)") }
-                    }
+                .padding(40)
+                .frame(width: 250)
+                VStack(spacing: 0) {
+                    if area == "color" { Color.blue.opacity(0.2) } else { Area(model: model) }
+                    if area != "quiet" { PlaceText(model: model) }
                 }
             }
-            .padding(40)
-            .frame(width: 600, height: 400)
+            .frame(width: 800, height: 500)
         }
     }
 }
 
-struct HoverRow: View {
-    @State private var isHovered = false
+struct PlaceText: View {
+    let model: Model
     var body: some View {
-        Button("With a background under the pointer") {}
-            .buttonStyle(.plain)
-            .padding(8)
-            .background(.gray.opacity(isHovered ? 0.3 : 0), in: .rect(cornerRadius: 6))
-            .onHover { isHovered = $0 }
-            .help("With a background")
+        Text(model.place.isEmpty ? "Nowhere" : model.place).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+    }
+}
+
+struct Area: NSViewRepresentable {
+    let model: Model
+    func makeNSView(context: Context) -> AreaView { AreaView(model: model) }
+    func updateNSView(_ view: AreaView, context: Context) {}
+}
+
+final class AreaView: NSView {
+    let model: Model
+    init(model: Model) {
+        self.model = model
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = .init(red: 0, green: 0.5, blue: 0, alpha: 0.2)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func mouseMoved(with event: NSEvent) { show("\(Int(event.locationInWindow.x / 20))") }
+    override func mouseExited(with event: NSEvent) { show("") }
+    private func show(_ place: String) {
+        guard area != "quiet", place != model.place else { return }
+        if area == "later" {
+            Task { try? await Task.sleep(for: .milliseconds(60)); model.place = place }
+        } else {
+            model.place = place
+        }
     }
 }
 S
@@ -65,12 +95,10 @@ cat > build/hover.swift <<'S'
 import AppKit
 import ApplicationServices
 
-// hover <process> <folder for pictures> <jump or glide> <names>
+// hover <process> <folder for pictures> <control>><place to go to, as parts of the window's width and height> …
 setvbuf(stdout, nil, _IOLBF, 0)
 let process = Int32(CommandLine.arguments[1])!
 let folder = CommandLine.arguments[2]
-let way = CommandLine.arguments[3]
-let names = Array(CommandLine.arguments.dropFirst(4))
 let app = AXUIElementCreateApplication(process)
 func wait(_ seconds: Double) { RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds)) }
 func get(_ element: AXUIElement, _ name: String) -> AnyObject? {
@@ -81,6 +109,12 @@ func text(_ element: AXUIElement, _ name: String) -> String { get(element, name)
 func find(_ element: AXUIElement, where isWanted: (AXUIElement) -> Bool) -> [AXUIElement] {
     (isWanted(element) ? [element] : []) + (get(element, "AXChildren") as? [AXUIElement] ?? []).flatMap { find($0, where: isWanted) }
 }
+func frame(of element: AXUIElement) -> CGRect {
+    var (point, size) = (CGPoint.zero, CGSize.zero)
+    if let value = get(element, "AXPosition") { AXValueGetValue(value as! AXValue, .cgPoint, &point) }
+    if let value = get(element, "AXSize") { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+    return CGRect(origin: point, size: size)
+}
 func explanation() -> String? {
     let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     let window = all.first {
@@ -89,7 +123,7 @@ func explanation() -> String? {
     let bounds = window?[kCGWindowBounds as String] as? [String: Double]
     return bounds.map { "\(Int($0["Width"] ?? 0))x\(Int($0["Height"] ?? 0))" }
 }
-var pointer = CGPoint(x: 400, y: 20)
+var pointer = CGPoint(x: 400, y: 14)
 func send(_ point: CGPoint) {
     let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)
     event?.setIntegerValueField(.mouseEventDeltaX, value: Int64(point.x - pointer.x))
@@ -97,56 +131,49 @@ func send(_ point: CGPoint) {
     event?.post(tap: .cghidEventTap)
     pointer = point
 }
-func move(to point: CGPoint) {
-    if way == "jump" {
-        CGWarpMouseCursorPosition(point)
-        for step in [-2.0, -1, 0] {
-            send(CGPoint(x: point.x + step, y: point.y))
-            wait(0.05)
-        }
-    } else {
-        // Like a hand: fast at first, then slower and slower.
-        let start = pointer
-        for step in 1...60 {
-            let left = pow(1 - Double(step) / 60, 3)
-            send(CGPoint(x: point.x + (start.x - point.x) * left, y: point.y + (start.y - point.y) * left))
-            wait(0.012)
-        }
+/// Like a hand: slowly at first, then fast, then slower and slower.
+func glide(to point: CGPoint) {
+    let start = pointer
+    for step in 1...50 {
+        let time = Double(step) / 50
+        let part = time * time * (3 - 2 * time)
+        send(CGPoint(x: (start.x + (point.x - start.x) * part).rounded(), y: (start.y + (point.y - start.y) * part).rounded()))
+        wait(0.01)
     }
+}
+func photo(_ name: String) {
+    let camera = Process()
+    camera.executableURL = URL(filePath: "/usr/sbin/screencapture")
+    camera.arguments = ["-x", "\(folder)/\(name.replacingOccurrences(of: "/", with: "-")).png"]
+    try? camera.run()
+    camera.waitUntilExit()
 }
 func windows() -> [AXUIElement] { (get(app, "AXWindows") as? [AXUIElement] ?? []).filter { text($0, "AXRole") == "AXWindow" } }
 for _ in 0..<50 where windows().isEmpty { wait(0.2) }
 guard let window = windows().first else { print("no window"); exit(1) }
-for name in names {
-    if name.hasPrefix("press:") {
-        let title = name.dropFirst(6)
-        let found = find(window) { [text($0, "AXTitle"), text($0, "AXDescription")].contains(String(title)) }
-        print("  press \(title): \(found.first.map { AXUIElementPerformAction($0, "AXPress" as CFString).rawValue } ?? -1)")
-        wait(2)
-        continue
-    }
-    // Either in the menu bar or on the map.
-    move(to: ProcessInfo.processInfo.environment["REST"] == "map" ? CGPoint(x: 520, y: 600) : CGPoint(x: 400, y: 14))
-    for _ in 0..<20 where explanation() != nil { wait(0.1) }
-    wait(0.4)
-    let found = find(window) { [text($0, "AXTitle"), text($0, "AXDescription"), text($0, "AXIdentifier")].contains(name) }
-    guard let element = found.last, let place = get(element, "AXPosition"), let extent = get(element, "AXSize") else {
-        print("  \(name): not there")
-        continue
-    }
-    var (point, size) = (CGPoint.zero, CGSize.zero)
-    AXValueGetValue(place as! AXValue, .cgPoint, &point)
-    AXValueGetValue(extent as! AXValue, .cgSize, &size)
-    move(to: CGPoint(x: (point.x + size.width / 2).rounded(), y: (point.y + size.height / 2).rounded()))
-    let start = Date()
+let room = frame(of: window)
+for task in CommandLine.arguments.dropFirst(3) {
+    let parts = task.split(separator: ">").map(String.init)
+    glide(to: CGPoint(x: 400, y: 12))
+    for _ in 0..<120 where explanation() != nil { wait(0.1) }
+    wait(0.3)
+    let found = find(window) { [text($0, "AXTitle"), text($0, "AXDescription"), text($0, "AXIdentifier")].contains(parts[0]) }
+    guard let element = found.last else { print("  \(task): not there"); continue }
+    let place = frame(of: element)
+    glide(to: CGPoint(x: place.midX.rounded(), y: place.midY.rounded()))
+    var start = Date()
     while explanation() == nil, Date().timeIntervalSince(start) < 5 { wait(0.05) }
-    let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
-    print("  \(way) to \(name): " + (explanation().map { "appears after \(seconds) s, \($0)" } ?? "NOTHING"))
-    let camera = Process()
-    camera.executableURL = URL(filePath: "/usr/sbin/screencapture")
-    camera.arguments = ["-x", "\(folder)/\(way) \(name).png"]
-    try? camera.run()
-    camera.waitUntilExit()
+    guard let size = explanation() else { print("  \(task): NO EXPLANATION"); continue }
+    let appeared = String(format: "%.1f", Date().timeIntervalSince(start))
+    wait(0.5)
+    let numbers = parts[1].split(separator: "x").compactMap { Double($0) }
+    glide(to: CGPoint(x: (room.minX + room.width * numbers[0]).rounded(), y: (room.minY + room.height * numbers[1]).rounded()))
+    start = Date()
+    wait(1)
+    if explanation() != nil { photo("\(task) after a second") }
+    while explanation() == size, Date().timeIntervalSince(start) < 13 { wait(0.05) }
+    let gone = String(format: "%.1f", Date().timeIntervalSince(start))
+    print("  \(task): appeared after \(appeared) s, " + (gone == "1.0" ? "gone within a second" : "STAYED FOR \(gone) s"))
 }
 S
 swiftc -parse-as-library -target arm64-apple-macos15.0 build/sample.swift -o build/Sample.app/Contents/MacOS/Sample &
@@ -156,17 +183,26 @@ for client in "$PWD/build/hover" /bin/bash; do
     sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAccessibility', '$client', 1, 2, 3, 1, 0, 'UNUSED', 0);" || true
 done
 
-try() { # <name of the executable> <folder> <way> <names>
+try() { # <name of the executable> <folder> <tasks>
     mkdir -p "$results/$2"
-    perl -e 'alarm shift; exec @ARGV' 110 build/hover "$(pgrep -x "$1" | head -1)" "$results/$2" "${@:3}"
+    perl -e 'alarm shift; exec @ARGV' 200 build/hover "$(pgrep -x "$1" | head -1)" "$results/$2" "${@:3}"
 }
-echo "######## the app"
-home="/Users/Shared/Mac Inventory Demo Home"
-open -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
-sleep 6
-export REST=map
-for round in 1 2; do
-    try "Mac Inventory" "app $round" glide press:Kinds filter category-video press:"Clean Up" collect-xcodeBuilds suggestion-xcodeBuilds
-    try "Mac Inventory" "app $round" jump press:Kinds "View Options" filter category-video press:"Clean Up" collect-xcodeBuilds
-done
+if [ "$app" = samples ]; then
+    for area in color quiet updates later; do
+        echo "######## sample, area: $area"
+        open -n build/Sample.app --args -area $area -ApplePersistenceIgnoreState YES
+        sleep 3
+        try Sample "sample $area" "plain>0.7x0.5" "plain>0.1x0.9" "menu>0.7x0.5" "menu>0.1x0.9" "menu>0.7x0.5"
+        pkill -x Sample
+        sleep 1
+    done
+else
+    echo "######## the app"
+    home="/Users/Shared/Mac Inventory Demo Home"
+    open -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
+    sleep 6
+    try "Mac Inventory" app "filter>0.5x0.6" "filter>0.1x0.8" "filter>0.85x0.9" "category-video>0.5x0.6" "category-video>0.85x0.9" \
+        "View Options>0.5x0.6" "View Options>0.1x0.8" "Scan Again>0.5x0.6" "filter>0.5x0.6"
+fi
+ls ~/Library/Logs/DiagnosticReports | grep -i "inventory\|sample" && echo "It crashed."
 exit 0

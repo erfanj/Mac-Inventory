@@ -1,4 +1,4 @@
-# Temporary. Fifth try.
+# Temporary. Sixth try.
 name: Experiment
 on:
   push:
@@ -8,11 +8,11 @@ permissions:
   contents: read
 jobs:
   samples:
-    name: Samples (${{ matrix.system }})
+    name: Explanations in samples (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, xcode-27]
+        system: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 15
     steps:
@@ -20,4 +20,51 @@ jobs:
       - run: |
           mkdir build
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-          bash Scripts/experiment-windows.sh none samples
+          bash Scripts/experiment-hover.sh samples
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Explanations in samples (${{ matrix.system }})
+          path: build/results
+          retention-days: 2
+  build:
+    name: Build the app
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
+            -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES
+          ditto -c -k --keepParent "build/DerivedData/Build/Products/Release/Mac Inventory.app" app.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: App for the explanations
+          path: app.zip
+          retention-days: 2
+  app:
+    name: Explanations in the app (${{ matrix.system }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: App for the explanations
+          path: build
+      - run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
+          ditto -x -k build/app.zip build
+          bash Scripts/experiment-hover.sh "$PWD/build/Mac Inventory.app"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Explanations in the app (${{ matrix.system }})
+          path: build/results
+          retention-days: 2
