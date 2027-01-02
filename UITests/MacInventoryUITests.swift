@@ -164,6 +164,58 @@ final class MacInventoryUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
+    /// Some people can't see the window, or not well. Xcode knows some of what VoiceOver and other helpers need then, such as
+    /// a name for every button.
+    @MainActor
+    func testAccessibility() throws {
+        var issues: [String] = []
+        func audit(_ app: XCUIApplication, _ place: String) throws {
+            let start = Date.now
+            try app.performAccessibilityAudit { issue in
+                let element = issue.element.map {
+                    "\($0.elementType.rawValue) “\($0.label)” “\($0.identifier)” “\($0.value ?? "")” \($0.frame)"
+                }
+                issues.append(
+                    "\(place): [\(issue.auditType.rawValue)] \(issue.compactDescription) | \(issue.detailedDescription) | "
+                        + (element ?? "no element"))
+                return true
+            }
+            issues.append("\(place): took \(Date.now.timeIntervalSince(start)) s")
+        }
+
+        let start = launch()
+        XCTAssertTrue(start.buttons["Home Folder"].waitForExistence(timeout: 10))
+        try audit(start, "start screen")
+
+        let home = Self.demoFolder + " Home"
+        let app = launch("--scan", home, "-homeFolder", home)
+        let files = app.outlines["files"]
+        XCTAssertTrue(files.staticTexts["Movies"].waitForExistence(timeout: 10))
+        files.staticTexts["Movies"].click()
+        for tab in ["Largest", "Clean Up", "Info", "Kinds"] {
+            app.radioButtons[tab].click()
+            try audit(app, tab)
+        }
+        app.typeKey(.delete, modifierFlags: .command)
+        XCTAssertTrue(app.sheets.firstMatch.buttons["Move to Trash"].waitForExistence(timeout: 5))
+        try audit(app, "the question before something goes to the Trash")
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("a")
+        XCTAssertTrue(app.descendants(matching: .any)["searchResults"].waitForExistence(timeout: 5))
+        try audit(app, "search results")
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["Add…"].waitForExistence(timeout: 5))
+        try audit(app, "settings")
+        app.typeKey("w", modifierFlags: .command)
+
+        let list = XCTAttachment(string: issues.joined(separator: "\n"))
+        list.name = "accessibility"
+        list.lifetime = .keepAlways
+        add(list)
+        XCTAssertEqual(issues, [])
+    }
+
     @MainActor
     func testExploring() {
         let app = launchWithDemoFolder()
