@@ -40,7 +40,9 @@ Fixed:
 - The app no longer freezes when you open thousands of folders in the list at once, with the Option key, or scan again while
   they're open.
 - With VoiceOver, you hear where the arrow keys take you on the map and when a scan is done, and you can open the menu of
-  the largest items there.
+  the largest items there. The menu with the view options is no longer called “Edit”.
+- If you've switched on “Increase contrast”, the names on the map are easier to read.
+- Every button in the toolbar says what it does when the pointer rests on it.
 - The Help menu no longer says that there isn't any help. It explains how the app works, and lets you report a problem.
 
 ## 1.0.1

@@ -24,6 +24,9 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        // Everything fits. But since macOS 26, the window is a fraction of a point too low for it on Retina displays, and
+        // that's enough for a scroll bar.
+        .scrollIndicators(.never)
         .frame(width: 480)
         .fixedSize()
         .onAppear { hasFullDiskAccess = FullDiskAccess.isGranted }

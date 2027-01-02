@@ -19,6 +19,8 @@ struct LeftOutFoldersSection: View {
                     }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: true))
+                // The form around it has none.
+                .scrollIndicators(.automatic)
                 .frame(height: 110)
                 .onDeleteCommand(perform: remove)
                 .accessibilityIdentifier("leftOutFolders")

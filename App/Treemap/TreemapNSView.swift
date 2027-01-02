@@ -220,8 +220,10 @@ final class TreemapNSView: NSView {
 
         withoutImplicitAnimations {
             (canvas.isHidden, overlay.isHidden) = (false, false)
+            let look = TreemapLabels.Look(
+                isDark: isDark, hasMoreContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
             labels.update(
-                from: old.layout, to: new, transition: transition, content: content, isDark: isDark, scale: scale)
+                from: old.layout, to: new, transition: transition, content: content, look: look, scale: scale)
             chooseSelectedTiles()
             hoverMarker.hide()
             placeOverlay()

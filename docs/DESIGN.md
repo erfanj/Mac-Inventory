@@ -95,6 +95,10 @@ is hard):
 Colour is never the only way to tell: large files have their name on them, the path bar names whatever is under the
 pointer, and the Kinds panel can highlight one kind at a time.
 
+White looks best on strong colours, so names are white wherever that has a contrast of at least 2.9, and black on the
+others. For people who have switched on “Increase contrast”, a name gets whichever of the two is easier to read. That's 4.6
+or more on every colour.
+
 ### Colours for age
 
 Instead of kinds, colours can stand for the date when a file was last changed. Dates have an order, so there's only one
