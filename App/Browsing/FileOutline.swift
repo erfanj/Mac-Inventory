@@ -430,7 +430,9 @@ private final class FileCell: NSTableCellView {
         let (tree, metric, coloring) = (content.tree, content.options.metric, content.coloring)
         let node = tree[id]
         let bytes = node.size(metric)
-        iconSources = FileIcons.sources(for: id, in: tree)
+        let sources = FileIcons.sources(for: id, in: tree)
+        if sources != iconSources { icon.image = nil }
+        iconSources = sources
         iconScale = scale
         showIcon()
         name.stringValue = tree.name(of: id)
@@ -450,7 +452,8 @@ private final class FileCell: NSTableCellView {
     private func showIcon() {
         let look = FileIcons.Look(size: 18, scale: iconScale, isDark: isDark)
         let (image, missing) = FileIcons.best(of: iconSources, look: look)
-        icon.image = image
+        // Until there's one for another display or for dark mode, the old one is better than none.
+        if let image { icon.image = image }
         loading?.cancel()
         guard !missing.isEmpty else { return }
         loading = Task { [weak self] in

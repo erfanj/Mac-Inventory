@@ -44,9 +44,11 @@ struct FileIcon: View {
     }
 
     private func icon(for request: Request) -> NSImage? {
-        // This view may have shown another item before.
         if let loaded, loaded.request == request { return loaded.icon }
-        return FileIcons.best(of: request.sources, look: request.look).icon
+        if let icon = FileIcons.best(of: request.sources, look: request.look).icon { return icon }
+        // Until there's one for another display or for dark mode, the old one is better than none. But this view may have
+        // shown another item before.
+        return loaded.flatMap { $0.request.sources == request.sources ? $0.icon : nil }
     }
 
     private func load(_ request: Request) async {
