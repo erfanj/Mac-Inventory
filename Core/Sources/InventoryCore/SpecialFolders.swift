@@ -22,7 +22,16 @@ enum SpecialFolders {
         (homes(including: home).map { $0 + "/.Trash" } + [".Trashes", "Volumes/*/.Trashes"]).map(Pattern.init)
     }
 
-    private static func homes(including home: String) -> [String] { ["Users/*", home] }
+    fileprivate static func homes(including home: String) -> [String] { ["Users/*", home] }
+
+    /// The names in a path, seen from the top of the startup disk.
+    fileprivate static func names(in path: some Collection<UInt8>) -> [[UInt8]] {
+        var names = path.split(separator: UInt8(ascii: "/")).map { Array($0) }
+        // That's where everything really is that someone can change. It only seems to be at the top.
+        let data = ["System", "Volumes", "Data"].map { Array($0.utf8) }
+        if names.starts(with: data) { names.removeFirst(data.count) }
+        return names
+    }
 
     /// Whether a folder is a Trash, or was one before someone copied the folder around it.
     static func isNameOfTrash(_ name: some Collection<UInt8>) -> Bool {
@@ -56,10 +65,7 @@ extension FileTree {
 
     /// The folders at a path, seen from the top of the startup disk.
     private func items(at path: Pattern) -> [Int] {
-        var root = rootPath.utf8.split(separator: UInt8(ascii: "/")).map(Array.init)
-        // That's where everything really is that someone can change. It only seems to be at the top.
-        let data = ["System", "Volumes", "Data"].map { Array($0.utf8) }
-        if root.starts(with: data) { root.removeFirst(data.count) }
+        let root = SpecialFolders.names(in: rootPath.utf8)
         guard root.count <= path.names.count, zip(root, path.names).allSatisfy({ Pattern.fits($0, $1) }) else { return [] }
         return path.names[root.count...].reduce([0]) { folders, name in
             folders.flatMap { nodes[$0].children.filter { nodes[$0].isDirectory && Pattern.fits(nameBytes(of: $0), name) } }
@@ -74,13 +80,15 @@ extension FileTree {
         case appsLoseData
     }
 
-    public func consequence(ofTrashing id: NodeID) -> Consequence? {
-        let names = pathBytes(of: id).split(separator: UInt8(ascii: "/"))
+    /// - Parameter home: The path of the person's home folder. Others are found if they're in /Users.
+    public func consequence(ofTrashing id: NodeID, home: String) -> Consequence? {
+        let names = SpecialFolders.names(in: pathBytes(of: id))
         // The Library is in a home folder, or at the top of the startup disk. Elsewhere, it's just a folder.
-        guard let library = names.prefix(3).firstIndex(where: { $0.elementsEqual("Library".utf8) }),
-            library == 0 || library == 2 && names[0].elementsEqual("Users".utf8), names.count > library + 1
-        else { return nil }
-        let inside = names[(library + 1)...]
+        let libraries = (SpecialFolders.homes(including: home) + [""]).map { Pattern($0 + "/Library").names }
+        guard let library = libraries.first(where: { library in
+            names.count > library.count && zip(names, library).allSatisfy { Pattern.fits($0, $1) }
+        }) else { return nil }
+        let inside = names[library.count...]
         func isInside(_ names: String...) -> Bool {
             inside.contains { name in names.contains { Pattern.fits(name, Array($0.utf8)) } }
         }

@@ -102,14 +102,24 @@ import Testing
             ("Users/me/Movies/Library/Mail", nil), ("Users/me/Movies", nil), ("Users/me/Library", nil),
             ("Volumes/Big/Library/Mail", nil), ("Applications/Chess.app", nil),
         ]
-        for root in ["/", "/Users/me"] {
-            let start = root.dropFirst() + (root == "/" ? "" : "/")
+        for root in ["/", "/Users/me", "/System/Volumes/Data"] {
+            let start = root == "/Users/me" ? "Users/me/" : ""
             let examples = expected.filter { $0.path.hasPrefix(start) }
             let tree = tree(root, examples.map { String($0.path.dropFirst(start.count)) })
             for (path, consequence) in examples {
                 let id = try tree.id(String(path.dropFirst(start.count)))
-                #expect(tree.consequence(ofTrashing: id) == consequence, "\(path)")
+                #expect(tree.consequence(ofTrashing: id, home: "/Users/someone") == consequence, "\(path)")
             }
+        }
+
+        // Some people have their home folder on another disk.
+        let disk = tree("/Volumes/Big", ["home/Library/CloudStorage/Dropbox/Films", "home/Library/Mail", "Library/Mail"])
+        for (path, home, consequence) in [
+            ("home/Library/CloudStorage/Dropbox/Films", "/Volumes/Big/home", FileTree.Consequence.vanishesElsewhere),
+            ("home/Library/Mail", "/Volumes/Big/home", .appsLoseData), ("Library/Mail", "/Volumes/Big/home", nil),
+            ("home/Library/CloudStorage/Dropbox/Films", "/Users/me", nil), ("home/Library/Mail", "/Users/me", nil),
+        ] as [(String, String, FileTree.Consequence?)] {
+            #expect(disk.consequence(ofTrashing: try disk.id(path), home: home) == consequence, "\(path), \(home)")
         }
     }
 

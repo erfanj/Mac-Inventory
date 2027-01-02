@@ -74,7 +74,8 @@ extension Browser {
     private nonisolated static func consequences(
         ofTrashing items: [ScannedItem], in tree: FileTree
     ) -> Set<FileTree.Consequence> {
-        var result = Set(items.compactMap { tree.consequence(ofTrashing: $0.id) })
+        let home = ScanSettings.homeFolder
+        var result = Set(items.compactMap { tree.consequence(ofTrashing: $0.id, home: home) })
         // Desktop and Documents can be in iCloud, too. Asking about thousands of items would take too long.
         let isInCloud = items.prefix(200).contains { item in
             (try? item.url.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true
