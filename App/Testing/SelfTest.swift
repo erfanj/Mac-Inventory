@@ -67,6 +67,7 @@ struct SelfTest {
             case "windows": try await testWindows()
             case "quit": try await testQuitting()
             case "closing": try await testClosing()
+            case "voice": try await testVoice()
             case "monkey": try await testEverything()
             case "disk": try await testWholeDisk()
             case "pictures": try await takePictures()

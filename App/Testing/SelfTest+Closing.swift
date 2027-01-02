@@ -58,5 +58,44 @@ extension SelfTest {
             }
         }
     }
+
+    /// What does VoiceOver get to hear?
+    func testVoice() async throws {
+        let place = folder.appending(path: "Things", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: place.appending(path: "Movies"), withIntermediateDirectories: true)
+        for (name, size) in [("Movies/Film.mov", 6), ("Movies/Clip.mov", 4), ("Notes.txt", 5), ("Song.mp3", 3)] {
+            try Data(repeating: 1, count: size * 1_000_000).write(to: place.appending(path: name))
+        }
+        func note(_ text: String) {
+            print(String(format: "%.1f", Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: 1000)), text)
+        }
+        func describeTiles() throws {
+            let map = Monkey.view(TreemapNSView.self, in: try window.contentView)
+            for case let tile as NSAccessibilityElement in map?.accessibilityChildren() ?? [] {
+                note("  \(tile.accessibilityLabel() ?? "") \(tile.accessibilityValue() ?? "") \(tile.isAccessibilitySelected())")
+            }
+        }
+        func press(_ character: String, _ code: UInt16, _ name: String) async throws {
+            note(name)
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: try window.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)
+            if let event { try window.sendEvent(event) }
+            try await Task.sleep(for: .seconds(3))
+            try describeTiles()
+        }
+        note("voice over: \(NSWorkspace.shared.isVoiceOverEnabled)")
+        try await Task.sleep(for: .seconds(3))
+        note("scan")
+        browser.open(place)
+        try await Self.wait("the scan") { browser.canSave && !browser.isScanning }
+        try await Task.sleep(for: .seconds(4))
+        try describeTiles()
+        for (character, code, name) in [
+            ("\u{F703}", 124, "right"), ("\u{F703}", 124, "right"), ("\u{F701}", 125, "down"), ("\u{F702}", 123, "left"),
+            ("\r", 36, "return"), ("\u{1B}", 53, "escape"), ("\u{1B}", 53, "escape"),
+        ] as [(String, UInt16, String)] { try await press(character, code, name) }
+    }
 }
 #endif
