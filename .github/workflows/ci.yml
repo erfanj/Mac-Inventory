@@ -78,6 +78,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: Turn on Time Machine, because a test needs one of its snapshots
+        run: |
+          sudo launchctl enable system/com.apple.backupd
+          sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.backupd.plist
       - run: swift test --package-path Core --sanitize=${{ matrix.sanitizer }}
 
   app:
