@@ -125,7 +125,8 @@ for name in names {
         wait(2)
         continue
     }
-    move(to: CGPoint(x: 400, y: 14))
+    // Either in the menu bar or on the map.
+    move(to: ProcessInfo.processInfo.environment["REST"] == "map" ? CGPoint(x: 520, y: 600) : CGPoint(x: 400, y: 14))
     for _ in 0..<20 where explanation() != nil { wait(0.1) }
     wait(0.4)
     let found = find(window) { [text($0, "AXTitle"), text($0, "AXDescription"), text($0, "AXIdentifier")].contains(name) }
@@ -159,16 +160,13 @@ try() { # <name of the executable> <folder> <way> <names>
     mkdir -p "$results/$2"
     perl -e 'alarm shift; exec @ARGV' 110 build/hover "$(pgrep -x "$1" | head -1)" "$results/$2" "${@:3}"
 }
-echo "######## a sample"
-open -a "$PWD/build/Sample.app" --args -ApplePersistenceIgnoreState YES
-sleep 4
-for way in jump glide; do try Sample sample $way plain bordered text menu hover scrolled; done
-pkill -x Sample
-sleep 1
 echo "######## the app"
 home="/Users/Shared/Mac Inventory Demo Home"
 open -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
 sleep 6
-try "Mac Inventory" app glide "View Options" filter category-video category-images press:"Clean Up" collect-xcodeBuilds suggestion-xcodeBuilds
-try "Mac Inventory" app jump press:Kinds "View Options" filter category-video
+export REST=map
+for round in 1 2; do
+    try "Mac Inventory" "app $round" glide press:Kinds filter category-video press:"Clean Up" collect-xcodeBuilds suggestion-xcodeBuilds
+    try "Mac Inventory" "app $round" jump press:Kinds "View Options" filter category-video press:"Clean Up" collect-xcodeBuilds
+done
 exit 0

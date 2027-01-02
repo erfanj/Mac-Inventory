@@ -1,4 +1,4 @@
-# Temporary. Second try.
+# Temporary. Third try.
 name: Experiment with windows
 on:
   push:
@@ -6,16 +6,17 @@ on:
     paths: [".github/workflows/experiment-upgrade.yml"]
 permissions:
   contents: read
-  actions: read
 jobs:
   build:
-    name: Build the fix
+    name: Build the app with a log
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: |
           mkdir build
+          git apply Scripts/experiment.patch
+          cp Scripts/experiment-log.swift App/WindowLog.swift
           xcodebuild build -quiet -project MacInventory.xcodeproj -scheme MacInventory -configuration Release \
             -destination platform=macOS,arch=arm64 -derivedDataPath build/DerivedData ONLY_ACTIVE_ARCH=YES
           ditto -c -k --keepParent "build/DerivedData/Build/Products/Release/Mac Inventory.app" build/app.zip
@@ -24,13 +25,28 @@ jobs:
           name: App for the windows
           path: build/app.zip
           retention-days: 1
+  samples:
+    name: Samples (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, xcode-27]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir build
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          bash Scripts/experiment-windows.sh none samples
   windows:
-    name: Where windows come back (${{ matrix.system }})
+    name: Windows, fixes ${{ matrix.fixes }} (${{ matrix.system }})
     needs: build
     strategy:
       fail-fast: false
       matrix:
         system: [macos-15, macos-26, xcode-27]
+        fixes: ["0 1 2 3", "4 5 6 7"]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 15
     steps:
@@ -43,23 +59,13 @@ jobs:
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           swift Scripts/make-demo-folder.swift "/Users/Shared/Mac Inventory Demo"
-      - name: Get both versions
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p build/apps/before build/apps/after build/artifact
-          gh api repos/erfanj/Mac-Inventory/actions/artifacts/18436314067/zip > build/artifact.zip
-          ditto -x -k build/artifact.zip build/artifact
-          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/build/mounted" "$(find build/artifact -name '*.dmg' | head -1)"
-          ditto "build/mounted/Mac Inventory.app" "build/apps/before/Mac Inventory.app"
-          hdiutil detach "$PWD/build/mounted"
-          ditto -x -k build/app.zip build/apps/after
-      - name: Start both again and again
-        run: bash Scripts/experiment-windows.sh build/apps
+          ditto -x -k build/app.zip build
+      - name: Start it again and again
+        run: bash Scripts/experiment-windows.sh "$PWD/build/Mac Inventory.app" ${{ matrix.fixes }}
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: Windows (${{ matrix.system }})
+          name: Windows ${{ matrix.fixes }} (${{ matrix.system }})
           path: build/results
           retention-days: 2
   hover:

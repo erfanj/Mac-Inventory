@@ -1,0 +1,62 @@
+diff --git a/App/FinderService.swift b/App/FinderService.swift
+index 32a656d..3b9b372 100644
+--- a/App/FinderService.swift
++++ b/App/FinderService.swift
+@@ -12,6 +12,7 @@ final class FinderService: NSObject, NSApplicationDelegate {
+     private static var wrongWindows = 0
+ 
+     func applicationWillFinishLaunching(_ notification: Notification) {
++        WindowLog.shared.begin()
+         // If several things are opened at once, SwiftUI only passes on the first one. Should it do all of this in another
+         // way one day, it has to do it alone.
+         guard NSApp.delegate?.responds(to: #selector(NSApplicationDelegate.application(_:open:))) == true else { return }
+diff --git a/App/MacInventoryApp.swift b/App/MacInventoryApp.swift
+index 89bffe1..cf53506 100644
+--- a/App/MacInventoryApp.swift
++++ b/App/MacInventoryApp.swift
+@@ -4,11 +4,13 @@ import SwiftUI
+ struct MacInventoryApp: App {
+     @NSApplicationDelegateAdaptor private var finderService: FinderService
+ 
++    init() { WindowLog.prepare() }
++
+     var body: some Scene {
+         WindowGroup {
+             MainWindow()
+         }
+-        .defaultSize(width: 1240, height: 800)
++        .defaultSize(WindowLog.defaultSize)
+         .commands { AppCommands() }
+ 
+         Settings { SettingsView() }
+diff --git a/App/MainWindow.swift b/App/MainWindow.swift
+index 50d39ad..363eaac 100644
+--- a/App/MainWindow.swift
++++ b/App/MainWindow.swift
+@@ -28,6 +28,7 @@ struct MainWindow: View {
+                 if let place = LaunchArguments.takePlace() { browser.open(anyOf: [place]) }
+             }
+             .onChange(of: undoManager, initial: true) { browser.undoManager = undoManager }
++            .background(WindowFinder())
+             .onAppear { browser.hasWindow = true }
+             .onDisappear {
+                 browser.close()
+@@ -80,6 +81,18 @@ extension Browser.Problem {
+     }
+ }
+ 
++private struct WindowFinder: NSViewRepresentable {
++    func makeNSView(context: Context) -> NSView { FinderView() }
++    func updateNSView(_ view: NSView, context: Context) {}
++
++    final class FinderView: NSView {
++        override func viewDidMoveToWindow() {
++            super.viewDidMoveToWindow()
++            if let window { WindowLog.shared.adopt(window) }
++        }
++    }
++}
++
+ private struct DropHint: View {
+     var body: some View {
+         RoundedRectangle(cornerRadius: 14)
