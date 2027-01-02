@@ -1013,6 +1013,20 @@ final class MacInventoryUITests: XCTestCase {
             app.groups["map"].hover()
             XCTAssertTrue(explanation.waitForNonExistence(timeout: 3), name)
         }
+
+        // In a list, the menu of a file has to work below it as well.
+        app.radioButtons["Largest"].click()
+        let file = app.staticTexts["Anna’s Wedding.mp4"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 5))
+        file.hover()
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        keepScreenshot(of: app, "explanation in a list")
+        file.rightClick()
+        let add = app.menuItems.matching(NSPredicate(format: "title == %@", "Add to Collected"))
+        XCTAssertTrue(add.firstMatch.waitForExistence(timeout: 5))
+        add.allElementsBoundByIndex.first { $0.isHittable }?.click()
+        let collected = app.descendants(matching: .any)["collected"]
+        XCTAssertTrue(collected.staticTexts["Anna’s Wedding.mp4"].waitForExistence(timeout: 5))
     }
 
     @MainActor
