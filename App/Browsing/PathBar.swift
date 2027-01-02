@@ -69,7 +69,7 @@ struct PathBar: View {
                     Swatch(highlight: highlight, size: 9)
                 }
                 .accessibilityLabel(highlight.title)
-                .help("Stop highlighting “\(highlight.title)”")
+                .explained(by: "Stop highlighting “\(highlight.title)”")
             }
             if !browser.filter.isEmpty {
                 chip(isShort ? nil : browser.filter.title) {
@@ -78,7 +78,7 @@ struct PathBar: View {
                     Image(systemName: "line.3.horizontal.decrease").imageScale(.small)
                 }
                 .accessibilityLabel(browser.filter.title)
-                .help("Clear the filter “\(browser.filter.title)”")
+                .explained(by: "Clear the filter “\(browser.filter.title)”")
             }
             if !browser.issues.isEmpty { issuesButton(isShort: isShort) }
         }
@@ -114,7 +114,7 @@ struct PathBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(count) not readable")
-        .help("Folders that couldn’t be read")
+        .explained(by: "Folders that couldn’t be read")
         .popover(isPresented: $showsIssues, arrowEdge: .bottom) {
             IssueList(issues: browser.issues, isOld: browser.isSavedScan)
         }

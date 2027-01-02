@@ -15,7 +15,7 @@ struct LeftOutFoldersSection: View {
                         Label((path as NSString).abbreviatingWithTildeInPath, systemImage: "folder")
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .help(path)
+                            .explained(by: path)
                     }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: true))

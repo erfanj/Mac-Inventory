@@ -22,6 +22,30 @@ extension View {
 
     /// Marks a row under the pointer, and optionally one that is switched on.
     func hoverBackground(isOn: Bool = false) -> some View { modifier(HoverBackground(isOn: isOn)) }
+
+    /// Explains something when the pointer rests on it, and to VoiceOver.
+    ///
+    /// SwiftUI has `help` for that. But if the pointer leaves with its very first movement, as it often does with small
+    /// buttons, that explanation stays for ten seconds and covers something else. In the toolbar, it's all right.
+    func explained(by text: String) -> some View {
+        overlay { HelpTag(text: text).accessibilityHidden(true) }
+            .accessibilityHint(text)
+    }
+}
+
+private struct HelpTag: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> NSView { PassiveView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        if view.toolTip != text { view.toolTip = text }
+    }
+
+    private final class PassiveView: NSView {
+        /// Clicks are for what's below.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
 }
 
 private struct HoverBackground: ViewModifier {

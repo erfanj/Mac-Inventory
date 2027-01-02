@@ -157,7 +157,7 @@ private struct KindRows: View {
                 browser: browser, highlight: .category(usage.category), amount: usage.bytes.asFileSize,
                 files: usage.files, share: share
             )
-            .help("Highlight on the map")
+            .explained(by: "Highlight on the map")
             .accessibilityIdentifier("category-\(usage.category)")
         }
         .padding(.vertical, 7)
@@ -193,7 +193,7 @@ private struct KindRows: View {
         }
         .buttonStyle(.plain)
         .hoverBackground(isOn: browser.highlight == .kind(usage.kind))
-        .help(usage.files.asFileCount)
+        .explained(by: usage.files.asFileCount)
     }
 }
 
@@ -211,7 +211,7 @@ private struct AgeRows: View {
             .padding(.vertical, 7)
             .padding(.horizontal, 8)
             .hoverBackground(isOn: browser.highlight == .age(usage.age))
-            .help("Highlight on the map")
+            .explained(by: "Highlight on the map")
             .accessibilityIdentifier("age-\(usage.age)")
         }
     }
@@ -239,7 +239,7 @@ private struct ChangeRows: View {
             .padding(.vertical, 5)
             .padding(.horizontal, 8)
             .hoverBackground(isOn: browser.highlight == .change(total.change))
-            .help(help(for: total.change))
+            .explained(by: help(for: total.change))
             .accessibilityIdentifier("change-\(total.change)")
         }
         if let difference = summary.otherSpace, difference != 0 { otherSpace(difference) }
@@ -269,7 +269,7 @@ private struct ChangeRows: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
-        .help("On the map, a stronger color means that a larger part of a file or folder has changed.")
+        .explained(by: "On the map, a stronger color means that a larger part of a file or folder has changed.")
     }
 
     private func help(for change: TreeComparison.Change) -> String {
@@ -302,7 +302,7 @@ private struct ChangeRows: View {
         .padding(.vertical, 7)
         .padding(.horizontal, 8)
         .hoverBackground()
-        .help("Space that isn’t in any file found by the scans, for example in snapshots")
+        .explained(by: "Space that isn’t in any file found by the scans, for example in snapshots")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("otherSpace")
@@ -372,7 +372,7 @@ private struct ChangedItemRow: View {
         .padding(.vertical, 4)
         .padding(.horizontal, 8)
         .contentShape(.rect)
-        .help(tree.path(of: id))
+        .explained(by: tree.path(of: id))
     }
 }
 

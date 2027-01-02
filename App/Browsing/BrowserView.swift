@@ -229,10 +229,10 @@ private struct TimeNote: View {
             let folder = browser.target?.url.filePath ?? ""
             Button("Show Changes") { browser.rescan(isComparing: true) }
                 .disabled(!browser.canRescan)
-                .help("See what has changed in \(folder) since then")
+                .explained(by: "See what has changed in \(folder) since then")
             Button("Scan Again") { browser.rescan() }
                 .disabled(!browser.canRescan)
-                .help("See what’s in \(folder) now")
+                .explained(by: "See what’s in \(folder) now")
         }
     }
 }

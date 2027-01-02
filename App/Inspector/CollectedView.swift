@@ -50,7 +50,7 @@ struct CollectedView: View {
 
             HStack {
                 Button("Clear", action: browser.emptyCollected)
-                    .help("Take everything out of this list. Nothing happens to the files.")
+                    .explained(by: "Take everything out of this list. Nothing happens to the files.")
                 Spacer()
                 Button("Move to Trash…") { browser.perform(.moveToTrash, on: group.items) }
                     .disabled(!browser.isAvailable(.moveToTrash, for: group.items))
@@ -91,7 +91,7 @@ private struct CollectedRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help(tree.path(of: id))
+            .explained(by: tree.path(of: id))
 
             Button("Remove “\(tree.name(of: id))” from Collected", systemImage: "xmark") {
                 browser.removeFromCollected([id])
@@ -100,7 +100,7 @@ private struct CollectedRow: View {
             .labelStyle(.iconOnly)
             .imageScale(.small)
             .foregroundStyle(.secondary)
-            .help("Remove from Collected")
+            .explained(by: "Remove from Collected")
         }
         .font(.callout)
         .padding(.horizontal, 6)

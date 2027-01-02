@@ -42,7 +42,7 @@ struct InfoView: View {
                     let change = browser.coloring.remark(on: id, in: tree, metric: browser.options.metric)
                 {
                     LabeledContent("Change", value: change)
-                        .help("Since \(comparison.date.formatted(date: .long, time: .shortened))")
+                        .explained(by: "Since \(comparison.date.formatted(date: .long, time: .shortened))")
                 }
                 let isKnown = tree.reasonForUnknownSize(of: id) == nil
                 LabeledContent("Size on disk", value: isKnown ? node.allocated.asFileSize : "Not known")
@@ -59,7 +59,7 @@ struct InfoView: View {
                             node.isDirectory ? "Newest file" : "Modified",
                             value: date.formatted(date: .abbreviated, time: .omitted)
                         )
-                        .help(date.formatted(date: .complete, time: .shortened))
+                        .explained(by: date.formatted(date: .complete, time: .shortened))
                     }
                 }
             }

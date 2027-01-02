@@ -17,7 +17,7 @@ struct FilterMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Filter by size or date")
+        .explained(by: "Filter by size or date")
         // Otherwise it could be called like its symbol, see the toolbar.
         .accessibilityLabel("Filter")
         .accessibilityIdentifier("filter")
@@ -62,7 +62,7 @@ struct FilterNote: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .help("Show all files")
+                    .explained(by: "Show all files")
             }
             .font(.callout)
             .padding(.horizontal, 12)

@@ -137,7 +137,7 @@ private struct SuggestionRow: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help("Show on the map")
+                .explained(by: "Show on the map")
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("suggestion-\(kind.rawValue)")
@@ -183,13 +183,13 @@ private struct SuggestionRow: View {
                 if canMoveToTrash {
                     if ids.allSatisfy(browser.isCollected) {
                         Button("Collected", systemImage: "checkmark") { browser.removeFromCollected(ids) }
-                            .help("Take these out of the collected items again")
+                            .explained(by: "Take these out of the collected items again")
                             .accessibilityLabel("Remove \(suggestion.kind.title) from Collected")
                             .accessibilityIdentifier("collect-\(suggestion.kind.rawValue)")
                     } else {
                         Button("Collect", systemImage: "tray.and.arrow.down") { browser.collect(ids) }
                             .disabled(!browser.isAvailable(.collect, for: ids))
-                            .help("Put these aside, to move them to the Trash together")
+                            .explained(by: "Put these aside, to move them to the Trash together")
                             .accessibilityLabel("Collect \(suggestion.kind.title)")
                             .accessibilityIdentifier("collect-\(suggestion.kind.rawValue)")
                     }
@@ -197,11 +197,12 @@ private struct SuggestionRow: View {
                 switch suggestion.kind {
                 case .deviceBackups:
                     Button("Manage Backups…", action: SystemPlace.storageSettings.open)
-                        .help("Open the storage settings, where backups are listed under “iOS Files”")
+                        .explained(by: "Open the storage settings, where backups are listed under “iOS Files”")
                 case .docker where !isLeftBehind: Button("Open Docker", action: SystemPlace.docker.open)
                 case .simulators where !isLeftBehind:
                     Button("Open Xcode", action: SystemPlace.xcode.open)
-                        .help("Delete them in Device Hub, or in the window Devices and Simulators of older versions")
+                        .explained(
+                            by: "Delete them in Device Hub, or in the window Devices and Simulators of older versions")
                 case .trash: Button("Open Trash", action: SystemPlace.trash.open)
                 default: EmptyView()
                 }
@@ -260,7 +261,7 @@ private struct SuggestedItemRow: View {
             .buttonStyle(.plain)
             .hoverBackground(isOn: browser.selectedItems.contains(item.id))
             .contextMenu { ItemMenu(browser: browser, items: [item.id]) }
-            .help(tree.path(of: item.id))
+            .explained(by: tree.path(of: item.id))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("suggestedItem")

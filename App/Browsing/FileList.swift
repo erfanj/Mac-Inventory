@@ -74,7 +74,7 @@ private struct FileRow: View {
             .lineLimit(1)
         }
         .padding(.vertical, 2)
-        .help(tree.path(of: id))
+        .explained(by: tree.path(of: id))
     }
 }
 
