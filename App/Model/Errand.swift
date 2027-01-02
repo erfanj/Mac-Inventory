@@ -33,6 +33,7 @@ final class Errand {
             quitRequest = now
             return .terminateLater
         }
-        return now - first < .seconds(3) ? .terminateLater : .terminateNow
+        // Some people press the keys twice. It's waiting already, so there's nothing else to do.
+        return now - first < .seconds(3) ? .terminateCancel : .terminateNow
     }
 }

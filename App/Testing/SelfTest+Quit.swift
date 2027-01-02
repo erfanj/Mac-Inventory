@@ -29,6 +29,8 @@ extension SelfTest {
         fail()
         try window.performClose(nil)
         try await Self.answer("OK")
+        try await Task.sleep(for: .seconds(1))
+        guard !NSApp.windows.contains(where: \.isVisible) else { throw Failure("The message has opened a window.") }
         print("  close the window although something goes wrong: right")
 
         Watchdog.note("quit while there's a lot to do")
@@ -37,8 +39,14 @@ extension SelfTest {
         throw Failure("The app doesn’t quit.")
     }
 
-    /// In a task, nothing else could go on until the app has quit.
-    private func quit() { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
+    /// Presses ⌘Q. Whatever calls `terminate` by itself doesn't get back to work until the app has quit.
+    private func quit() {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: "q",
+            charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)
+        if let event { NSApp.postEvent(event, atStart: false) }
+    }
 
     /// Whether the app wants to quit, but still has something to do. AppKit takes that for a question to the person.
     private var isWaiting: Bool { RunLoop.main.currentMode == .modalPanel }
