@@ -93,7 +93,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 }
 #endif
 
-struct Content: View {
+struct SampleView: View {
     var body: some View {
         #if SPLIT
         NavigationSplitView { List { Text("Sidebar") } } detail: { Color.blue.opacity(0.2) }.modifier(Parts())
@@ -120,7 +120,7 @@ struct Sample: App {
     @NSApplicationDelegateAdaptor private var delegate: Delegate
     #endif
     var body: some Scene {
-        WindowGroup { Content() }
+        WindowGroup { SampleView() }
             #if SIZE
             .defaultSize(width: 1240, height: 800)
             #endif
