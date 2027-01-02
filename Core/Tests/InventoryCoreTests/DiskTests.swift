@@ -21,8 +21,8 @@ import Testing
 
     // MARK: Disk images
 
-    func makeImage(_ name: String, format: String) throws {
-        try hdiutil("create", "-size", "100m", "-fs", format, "-volname", "UNTITLED", folder.absolute("\(name).dmg"))
+    func makeImage(_ name: String, format: String, size: String = "100m") throws {
+        try hdiutil("create", "-size", size, "-fs", format, "-volname", "UNTITLED", folder.absolute("\(name).dmg"))
     }
 
     /// Makes the contents of an image appear in the folder "disk".
@@ -59,6 +59,40 @@ import Testing
     private struct DiskError: Error, CustomStringConvertible { let description: String }
 
     // MARK: Tests
+
+    /// People look for what takes up space when their disk is full.
+    @Test(arguments: ["APFS", "HFS+", "ExFAT"])
+    func savingOnAFullDisk(format: String) throws {
+        try makeImage("small", format: format, size: "20m")
+        try attach("small")
+        let path = folder.absolute("disk")
+        for name in ["old.inventory", "old.csv", "filler"] { try folder.makeFile("disk/" + name, bytes: 3) }
+        let scan = SavedScan(tree: .random(seed: 3, items: 60_000), details: .init(name: "Full", date: .now))
+
+        let filler = try FileHandle(forWritingTo: URL(fileURLWithPath: folder.absolute("disk/filler")))
+        defer { try? filler.close() }
+        for room in [200_000, 0] {
+            var info = statfs()
+            while statfs(path, &info) == 0, UInt64(info.f_bavail) * UInt64(info.f_bsize) > room {
+                let hasWritten: Void? = try? filler.write(contentsOf: Data(count: 50_000))
+                if hasWritten == nil || fsync(filler.fileDescriptor) != 0 { break }
+            }
+            for name in ["old.inventory", "new.inventory", "old.csv", "new.csv"] {
+                let url = URL(fileURLWithPath: folder.absolute("disk/" + name))
+                let isTable = name.hasSuffix(".csv")
+                let error = #expect(throws: (any Error).self, "\(name), \(room)") {
+                    if isTable { try ScanExport.write(scan, as: .csv, to: url) } else { try scan.write(to: url) }
+                }
+                print("On a full disk with \(format), \(room) bytes left, \(name): \(error?.localizedDescription ?? "")")
+            }
+            // Nothing is left of the new ones, and the old ones haven't changed.
+            let files = try FileManager.default.subpathsOfDirectory(atPath: path)
+            #expect(!files.contains { $0.contains("new.") || $0.contains("unfinished") }, "\(files)")
+            for name in ["old.inventory", "old.csv"] {
+                #expect(try Data(contentsOf: URL(fileURLWithPath: folder.absolute("disk/" + name))).count == 3)
+            }
+        }
+    }
 
     @Test(arguments: ["APFS", "HFS+", "MS-DOS FAT32", "ExFAT"])
     func itemsOnOtherDisks(format: String) throws {
