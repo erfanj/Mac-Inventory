@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        option: ["--parallel", "--sanitize=address", "--sanitize=thread"]
+        option: ["--sanitize=address", "--sanitize=thread"]
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -21,5 +21,5 @@ jobs:
         continue-on-error: true
       - run: |
           sleep 15
-          ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports
-          python3 Scripts/experiment/crash.py $(ls ~/Library/Logs/DiagnosticReports/*.ips | head -3)
+          ls -t ~/Library/Logs/DiagnosticReports | head -5
+          python3 Scripts/experiment/crash.py $(find ~/Library/Logs/DiagnosticReports -name "*.ips" -newer Core/Package.swift | head -3)
