@@ -27,11 +27,11 @@ final class WindowLog: NSObject {
         describe("will finish launching")
         let center = NotificationCenter.default
         center.addObserver(
-            self, selector: #selector(didRestore), name: NSApplication.didFinishRestoringWindowsNotification, object: nil)
+            self, selector: #selector(windowsAreBack), name: NSApplication.didFinishRestoringWindowsNotification, object: nil)
         center.addObserver(
-            self, selector: #selector(didLaunch), name: NSApplication.didFinishLaunchingNotification, object: nil)
+            self, selector: #selector(appIsReady), name: NSApplication.didFinishLaunchingNotification, object: nil)
         for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification] {
-            center.addObserver(self, selector: #selector(didChange), name: name, object: nil)
+            center.addObserver(self, selector: #selector(windowChanged), name: name, object: nil)
         }
         for delay in [50, 300, 1000, 2500] {
             Task {
@@ -41,18 +41,18 @@ final class WindowLog: NSObject {
         }
     }
 
-    @objc private func didRestore() {
+    @objc private func windowsAreBack() {
         describe("did restore")
         if Self.fix == 1 { useSavedFrames() }
         if Self.fix == 3 { RunLoop.main.perform { MainActor.assumeIsolated { self.useSavedFrames() } } }
     }
 
-    @objc private func didLaunch() {
+    @objc private func appIsReady() {
         describe("did finish launching")
         if Self.fix == 2 { useSavedFrames() }
     }
 
-    @objc private func didChange(_ notification: Notification) {
+    @objc private func windowChanged(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window.canBecomeMain else { return }
         write("\(time) \(notification.name.rawValue) \(window.windowNumber): \(window.frame)")
         traces += 1

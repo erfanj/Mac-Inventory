@@ -1,4 +1,4 @@
-# Temporary. Third try.
+# Temporary. Fourth try.
 name: Experiment with windows
 on:
   push:
@@ -25,20 +25,6 @@ jobs:
           name: App for the windows
           path: build/app.zip
           retention-days: 1
-  samples:
-    name: Samples (${{ matrix.system }})
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [macos-15, xcode-27]
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          mkdir build
-          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-          bash Scripts/experiment-windows.sh none samples
   windows:
     name: Windows, fixes ${{ matrix.fixes }} (${{ matrix.system }})
     needs: build
