@@ -61,13 +61,13 @@ private struct FileRow: View {
                     Text(tree.sizeText(of: id, metric: metric))
                         .font(.callout)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.detail)
                         .layoutPriority(1)
                 }
                 if let folder = tree.parent(of: id) {
                     Text((tree.path(of: folder) as NSString).abbreviatingWithTildeInPath)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.detail)
                         .truncationMode(.head)
                 }
             }
@@ -86,6 +86,7 @@ struct SearchResults: View {
             if matches.count > 0 {
                 FileList(browser: browser, tree: tree, items: matches.items) {
                     Text("\(matches.count.formatted()) found, \(matches.bytes.asFileSize)")
+                        .foregroundStyle(.detail)
                 }
                 .accessibilityIdentifier("searchResults")
                 .accessibilityLabel("Search Results")

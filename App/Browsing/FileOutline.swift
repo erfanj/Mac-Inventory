@@ -376,6 +376,15 @@ private final class OutlineView: NSOutlineView {
     }
 }
 
+/// Keeps small text readable in the sidebar of macOS 27, like `DetailStyle`. Other versions of macOS need the blending for
+/// that, at least in dark mode.
+private final class DetailLabel: NSTextField {
+    override var allowsVibrancy: Bool {
+        if #available(macOS 27, *) { return false }
+        return super.allowsVibrancy
+    }
+}
+
 /// One line of the list: an icon, a name and a size. The bar below shows how much of the folder around it the item
 /// takes up.
 private final class FileCell: NSTableCellView {
@@ -383,7 +392,7 @@ private final class FileCell: NSTableCellView {
 
     private let icon = NSImageView()
     private let name = NSTextField(labelWithString: "")
-    private let size = NSTextField(labelWithString: "")
+    private let size = DetailLabel(labelWithString: "")
     private let bar = NSView()
     private var share: CGFloat = 0
     private var barColors: (light: SRGBColor, dark: SRGBColor)?

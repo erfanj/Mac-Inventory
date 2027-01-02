@@ -41,7 +41,8 @@ Fixed:
   they're open.
 - With VoiceOver, you hear where the arrow keys take you on the map and when a scan is done, and you can open the menu of
   the largest items there. The menu with the view options is no longer called “Edit”.
-- If you've switched on “Increase contrast”, the names on the map are easier to read.
+- If you've switched on “Increase contrast”, the names on the map are easier to read. On macOS 27, sizes and other small
+  text in the sidebar are darker for everyone.
 - Every button in the toolbar says what it does when the pointer rests on it.
 - The Help menu no longer says that there isn't any help. It explains how the app works, and lets you report a problem.
 

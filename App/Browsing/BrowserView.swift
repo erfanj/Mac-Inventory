@@ -169,7 +169,7 @@ private struct Sidebar: View {
                             .font(.headline)
                         Text("\(root.size(browser.options.metric).asFileSize), \(Int(root.fileCount).asFileCount)")
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.detail)
                             .monospacedDigit()
                     }
                     .lineLimit(1)

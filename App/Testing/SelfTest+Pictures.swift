@@ -34,6 +34,15 @@ extension SelfTest {
         browser.open(URL(filePath: demo))
         try await Self.wait("the scan") { browser.canSave && !browser.isScanning && browser.legend != nil }
         try await take("kinds", of: window)
+        browser.searchText = "mo"
+        try await Self.wait("the search") { browser.matches?.items.isEmpty == false }
+        browser.select(browser.matches?.items.first)
+        // Only the list with the focus has a blue selection. SwiftUI doesn't say which of its views that is.
+        let results = Monkey.view(NSTableView.self, in: window.contentView) { !"\(type(of: $0))".hasPrefix("OutlineView") }
+        window.makeFirstResponder(results)
+        try await take("search", of: window)
+        browser.searchText = ""
+        browser.select(nil)
         browser.options.coloring = .modified
         try await take("ages", of: window)
         NSApp.appearance = NSAppearance(named: .darkAqua)

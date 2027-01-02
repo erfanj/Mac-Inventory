@@ -77,6 +77,24 @@ struct SpreadLabeledContentStyle: LabeledContentStyle {
     }
 }
 
+/// For sizes and other details that can be in the sidebar.
+///
+/// macOS 27 blends secondary text in a sidebar with what's behind it. That makes small text too pale, above all if someone
+/// wants more contrast.
+struct DetailStyle: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> some ShapeStyle {
+        // In a selected row, text has to be white.
+        guard #available(macOS 27, *), environment.backgroundProminence == .standard else {
+            return AnyShapeStyle(.secondary)
+        }
+        return AnyShapeStyle(Color(nsColor: .secondaryLabelColor))
+    }
+}
+
+extension ShapeStyle where Self == DetailStyle {
+    static var detail: DetailStyle { DetailStyle() }
+}
+
 extension Color {
     init(_ color: SRGBColor) {
         self.init(.sRGB, red: Double(color.red), green: Double(color.green), blue: Double(color.blue))
