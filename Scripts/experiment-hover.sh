@@ -188,11 +188,14 @@ func point(_ name: String) -> CGPoint {
 /// Finds a control by its name or identifier, by the beginning of its identifier ("collect-*"), or by that of its
 /// explanation ("help=/Users").
 func control(_ name: String) -> AXUIElement? {
-    find(window) { element in
+    let found = find(window) { element in
         let names = [text(element, "AXTitle"), text(element, "AXDescription"), text(element, "AXIdentifier")]
         if name.hasPrefix("help=") { return text(element, "AXHelp").hasPrefix(name.dropFirst(5)) }
+        if name.hasPrefix("text=") { return text(element, "AXValue") == name.dropFirst(5) }
         return name.hasSuffix("*") ? names[2].hasPrefix(name.dropLast()) : names.contains(name)
-    }.last
+    }
+    // The list on the left comes first.
+    return name.hasPrefix("text=") ? found.first : found.last
 }
 let quietPlace = CGPoint(x: room.midX, y: room.minY + 8)
 for task in CommandLine.arguments.dropFirst(3) {
@@ -209,6 +212,15 @@ for task in CommandLine.arguments.dropFirst(3) {
         print("  \(state ?? "no state")")
         continue
     }
+    if parts[0] == "open" {
+        // The folder in the list with this name.
+        let rows = find(window) { text($0, "AXSubrole") == "AXOutlineRow" }
+        for row in rows where !find(row, where: { text($0, "AXValue") == parts[1] }).isEmpty {
+            print("  open \(parts[1]): \(AXUIElementSetAttributeValue(row, "AXDisclosing" as CFString, true as CFBoolean).rawValue)")
+        }
+        wait(0.5)
+        continue
+    }
     // control:where to:how:how often
     glide(to: quietPlace)
     wait(0.3)
@@ -219,9 +231,11 @@ for task in CommandLine.arguments.dropFirst(3) {
         var start = Date()
         while explanation() == nil, Date().timeIntervalSince(start) < 4 { wait(0.05) }
         guard let size = explanation() else { results.append("NO EXPLANATION"); continue }
+        if parts.count > 4 { photo("before \(parts[4])") }
         wait(0.4)
         glide(to: point(parts[1]), how: parts[2])
         start = Date()
+        if parts.count > 4 { wait(0.5); photo("after \(parts[4])") }
         while explanation() == size, Date().timeIntervalSince(start) < 3 { wait(0.05) }
         let gone = Date().timeIntervalSince(start)
         results.append(gone < 1.5 ? "right" : gone < 3 ? "LATE" : "STAYED")
@@ -259,10 +273,11 @@ else
     open -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
     sleep 6
     map=0.5x0.6
-    try "Mac Inventory" app filter:$map:slow filter:$map:jump:3 filter:$map:fast:2 category-video:$map:jump:2 \
-        "View Options:$map:jump" "Scan Again:$map:jump" "click:Largest" "help=/Users:$map:jump:3" "help=/Users:0.85x0.95:slow" \
-        "click:Clean Up" "suggestion-*:$map:jump:2" "collect-*:$map:jump:3" "click:collect-*:Kinds:category-video" \
-        "help=Stop:$map:jump:3"
+    try "Mac Inventory" app filter:$map:jump:1:filter category-video:$map:jump:1:category category-video:0.5x0.02:jump:1:toolbar \
+        "click:Clean Up" "suggestion-*:$map:jump:1:suggestion" "collect-*:$map:jump:1:collect" \
+        "click:Largest" "help=/Users:$map:jump:1:row" \
+        open:Pictures "text=Photos Library.photoslibrary:$map:jump:1:name" "text=Photos Library.photoslibrary:$map:slow:2" \
+        "text=Movies:$map:jump"
 fi
 ls ~/Library/Logs/DiagnosticReports | grep -i "inventory\|sample" && echo "It crashed."
 exit 0
