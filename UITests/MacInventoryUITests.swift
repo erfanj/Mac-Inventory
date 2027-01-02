@@ -142,6 +142,24 @@ final class MacInventoryUITests: XCTestCase {
         let disk = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Scan ")).firstMatch
         XCTAssertTrue(disk.waitForExistence(timeout: 5))
         keepScreenshot(of: app, "start")
+
+        // macOS forgets Full Disk Access with an update, and the app says so.
+        let updated = launch(
+            "-pretendsToLackAccess", "YES", "-fullDiskAccessBuild", "unknown", "-hidesAccessHint", "NO")
+        XCTAssertTrue(updated.buttons["Open System Settings…"].waitForExistence(timeout: 10))
+        let explanation = NSPredicate(format: "value CONTAINS %@", "macOS forgets this")
+        XCTAssertTrue(updated.staticTexts.matching(explanation).firstMatch.exists)
+        keepScreenshot(of: updated, "start after an update")
+
+        // Some people don't want to allow it. Where this test ran before, the hint is hidden already.
+        let other = launch("-pretendsToLackAccess", "YES")
+        let hide = other.buttons["Don’t Show Again"]
+        if hide.waitForExistence(timeout: 5) {
+            keepScreenshot(of: other, "start without Full Disk Access")
+            hide.click()
+        }
+        XCTAssertTrue(other.buttons["Open System Settings…"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(other.buttons["Home Folder"].exists)
     }
 
     @MainActor
@@ -169,8 +187,9 @@ final class MacInventoryUITests: XCTestCase {
     @MainActor
     func testAccessibility() throws {
         continueAfterFailure = true
-        let start = launch()
-        XCTAssertTrue(start.buttons["Home Folder"].waitForExistence(timeout: 10))
+        // Most people see it like this first, with the hint about Full Disk Access.
+        let start = launch("-pretendsToLackAccess", "YES", "-hidesAccessHint", "NO")
+        XCTAssertTrue(start.buttons["Open System Settings…"].waitForExistence(timeout: 10))
         try lookForMistakes(in: start, "the start screen")
 
         let home = Self.demoFolder + " Home"

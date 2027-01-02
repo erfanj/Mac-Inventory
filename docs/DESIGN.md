@@ -263,6 +263,14 @@ something goes there from a cloud, or from a place where apps keep their data, t
   inside or taking something out again. The app then says what helps. It doesn't ask Finder to do it instead: macOS would
   want to know whether the app may control Finder and get at the documents and data there, and that's far more than it
   takes to put a file back. GitHub's Macs run without this protection, so the tests don't notice it.
+- An app can't ask macOS whether it has Full Disk Access. So `FullDiskAccess` tries to open something that's off limits
+  without it. So far, `TCC.db` is enough, where macOS keeps these permissions. Apple says that apps can't get at it any more
+  since macOS 27, but with the permission, they still can. In case that changes, the app then tries some folders as well.
+- As long as Apple doesn't know the app, macOS recognizes it by a hash of its code. So after an update, Full Disk Access is
+  gone. But the switch in System Settings stays on, and turning it off and on again doesn't help (tried on macOS 15 to 27).
+  So when people want to open System Settings after an update, `FullDiskAccess` first makes macOS forget the old switch, with
+  `tccutil`, and then puts the app on the list again by trying to read something protected. It only does that once for each
+  build. If someone has just turned the switch on, it only counts after a new start, and must stay until then.
 
 ## Tests
 
@@ -276,6 +284,6 @@ something goes there from a cloud, or from a place where apps keep their data, t
   without a name.
 - Debug versions of the app can use themselves (`App/Testing`). `Scripts/self-test.sh` lets them do that on each version of
   macOS: go from one list to another, do everything at random for a while, scan the whole disk, throw things away with and
-  without the app, open several folders at once in windows and tabs, work with a folder that has 50,000 files, and quit in
-  the middle of something. They fail if the app doesn't answer for too long, or if it shows something else in the end than
-  what's on the disk. They also take pictures of what people see on each version.
+  without the app, open several folders at once in windows and tabs, work with a folder that has 50,000 files, ask for Full
+  Disk Access after an update, and quit in the middle of something. They fail if the app doesn't answer for too long, or if
+  it shows something else in the end than what's on the disk. They also take pictures of what people see on each version.

@@ -80,8 +80,16 @@ macOS doesn't let apps look into some folders, such as Mail's or those of other 
 it couldn't read. The Trash is one of the places that macOS protects, so ⌘Z may also need this permission to take something
 out of it again.
 
-If you build the app yourself, macOS forgets this permission with each new build. To avoid that, choose your own team
-in Xcode under **Signing & Capabilities**.
+Since macOS 27.3, your Mac may ask whether the app may see everything or only some of these folders. To include everything,
+choose **Bypass System Protections**. If you choose only some, the app tells you which others it couldn't read. Nothing ever
+leaves your Mac.
+
+Apple doesn't know the app yet, so macOS takes each new version for another app and forgets this permission. After an
+update, allow it again with the button **Open System Settings…** in the app. That button also clears the old switch, which
+macOS leaves on although it no longer counts.
+
+The same goes for each new build if you build the app yourself. To avoid that, choose your own team in Xcode under
+**Signing & Capabilities**.
 
 ## Keyboard
 

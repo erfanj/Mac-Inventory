@@ -8,6 +8,7 @@ struct StartView: View {
     @State private var volumes = Inquiry { (place: URL) in Volume(url: place) }
     @State private var recentPlaces = Inquiry { (path: String) in RecentPlaces.Item(path: path) }
     @State private var hasFullDiskAccess = true
+    @AppStorage("hidesAccessHint") private var hidesAccessHint = false
 
     var body: some View {
         ScrollView {
@@ -25,7 +26,7 @@ struct StartView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if !hasFullDiskAccess { FullDiskAccessHint() }
+                if !hasFullDiskAccess, !hidesAccessHint { FullDiskAccessHint { hidesAccessHint = true } }
 
                 VStack(spacing: 12) {
                     ForEach(volumes.answers) { volume in
@@ -105,7 +106,11 @@ struct StartView: View {
     private func refresh() {
         volumes.ask(about: Volume.visibleMountPoints())
         recentPlaces.ask(about: RecentPlaces.paths)
-        Task { hasFullDiskAccess = await inBackground { FullDiskAccess.isGranted } }
+        Task {
+            hasFullDiskAccess = await inBackground { FullDiskAccess.isGranted }
+            // Whoever has allowed it wants to know when it's gone.
+            if hasFullDiskAccess { hidesAccessHint = false }
+        }
     }
 }
 
@@ -164,6 +169,20 @@ private struct CapacityBar: View {
 }
 
 private struct FullDiskAccessHint: View {
+    let hide: () -> Void
+
+    private var explanation: String {
+        var text =
+            FullDiskAccess.isAfterUpdate
+            ? "macOS forgets this with each new version. Turn on Mac Inventory in System Settings again, or add it with the "
+                + "+ button if it isn’t on the list."
+            : "macOS hides folders such as Mail and Messages from apps, and asks about many others one by one. Turn on Mac "
+                + "Inventory in System Settings, then come back."
+        // People can also allow only some of the folders then.
+        if #available(macOS 27.3, *) { text += " If your Mac asks, “Bypass System Protections” includes everything." }
+        return text + " Nothing ever leaves your Mac."
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: "lock.shield")
@@ -173,15 +192,16 @@ private struct FullDiskAccessHint: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Allow Full Disk Access for complete results")
                     .font(.headline)
-                Text(
-                    "macOS hides folders such as Mail and Messages from apps, and asks about many others one by one. "
-                        + "Turn on Mac Inventory in System Settings, then come back. Nothing ever leaves your Mac."
-                )
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(explanation)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Button("Open System Settings…", action: FullDiskAccess.openSettings)
+            VStack(spacing: 8) {
+                Button("Open System Settings…", action: FullDiskAccess.openSettings)
+                Button("Don’t Show Again", action: hide)
+                    .buttonStyle(.borderless)
+            }
         }
         .padding(16)
         .background(.orange.opacity(0.1), in: .rect(cornerRadius: 18))

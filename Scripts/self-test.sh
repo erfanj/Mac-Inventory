@@ -2,7 +2,7 @@
 # Lets the app use itself in several ways. It's only right if it always answers, and if it shows what's really there.
 # Usage: self-test.sh <app> <folder for the results> [tests]
 #
-# Without any names, this runs all tests: lists crowd trash windows quit monkey disk pictures. If a test only fails
+# Without any names, this runs all tests: lists crowd trash windows quit access monkey disk pictures. If a test only fails
 # sometimes, name it as many times as it should run.
 #
 # Only debug versions of the app can do this. It should have another bundle identifier than the real one. Otherwise, it
@@ -13,7 +13,7 @@ app="$(cd "$1" && pwd)"
 mkdir -p "$2/pictures"
 results="$(cd "$2" && pwd)"
 shift 2
-[ $# -gt 0 ] || set -- lists crowd trash windows quit monkey disk pictures
+[ $# -gt 0 ] || set -- lists crowd trash windows quit access monkey disk pictures
 demo="/Users/Shared/Mac Inventory Demo"
 start="$(mktemp)"
 failures=0
@@ -52,6 +52,48 @@ take_pictures() {
     done
 }
 
+# The list of apps with Full Disk Access, which System Settings shows.
+access="/Library/Application Support/com.apple.TCC/TCC.db"
+identifier="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")"
+ours="service = 'kTCCServiceSystemPolicyAllFiles' and client = '$identifier'"
+
+# Puts a switch on the list that's on, but for another version of the app. That's what an update leaves behind.
+put_old_switch() {
+    local requirement
+    requirement="$(mktemp)"
+    csreq -r '=cdhash H"0123456789012345678901234567890123456789"' -b "$requirement"
+    sudo sqlite3 "$access" "delete from access where $ours;
+        insert into access (service, client, client_type, auth_value, auth_reason, auth_version, csreq,
+            indirect_object_identifier, flags)
+        values ('kTCCServiceSystemPolicyAllFiles', '$identifier', 0, 2, 4, 1, X'$(xxd -p "$requirement" | tr -d '\n')',
+            'UNUSED', 0);"
+    sudo killall tccd
+    sleep 2
+}
+
+# Usage: expect_switches <how many>
+expect_switches() {
+    local number
+    number="$(sudo sqlite3 "$access" "select count(*) from access where $ours and auth_value = 2")"
+    [ "$number" = "$1" ] && return
+    echo "There are $number switches that are on, and not $1."
+    failures=$((failures + 1))
+}
+
+# Starts the app while macOS keeps it from some files, with the same error as without the permission.
+# Usage: expect_access <on or off> [paths]
+expect_access() {
+    local wanted="$1" profile="(version 1) (allow default)" path
+    shift
+    for path in "$@"; do profile="$profile (deny file-read-data (subpath \"$path\"))"; done
+    perl -e 'alarm shift; exec @ARGV' 60 \
+        sandbox-exec -p "$profile" "$app/Contents/MacOS/Mac Inventory" --self-test access > "$results/access.txt" 2>&1
+    grep -q "^  Full Disk Access is $wanted\.$" "$results/access.txt" && return
+    echo "It should believe that Full Disk Access is $wanted without: $*"
+    cat "$results/access.txt"
+    failures=$((failures + 1))
+}
+
 for test in "$@"; do
     case "$test" in
     lists)
@@ -77,6 +119,34 @@ for test in "$@"; do
         try "quitting before a restart" quit --for restart
         try "quitting for the second time" quit --impatient YES
         try "quitting after a restart that didn't work" quit --impatient YES --for restart
+        ;;
+    access)
+        # macOS protects this list, except on Macs without System Integrity Protection, such as those of GitHub.
+        if ! csrutil status | grep -q "status: disabled"; then
+            echo "This Mac can't test Full Disk Access."
+            continue
+        fi
+        echo "== Full Disk Access"
+        mkdir -p ~/.Trash ~/Library/Safari
+        expect_access on
+        expect_access off "$access" ~/.Trash ~/Library/Safari ~/Library/Mail
+        # People can allow only some folders since macOS 27.3.
+        expect_access off "$access" ~/.Trash
+        # Some day, macOS may keep that file to itself, even if people have allowed everything.
+        expect_access on "$access"
+
+        put_old_switch
+        # As long as the app doesn't know which build the switch is for, it takes it for that of an earlier version.
+        try "an old switch" access --open-settings YES -pretendsToLackAccess YES -fullDiskAccessBuild unknown
+        expect_switches 0
+        # If someone has just turned it on, it only counts after a new start. So it has to stay.
+        put_old_switch
+        try "a new switch" access --open-settings YES -pretendsToLackAccess YES
+        expect_switches 1
+        sleep 5
+        screencapture -x "$results/pictures/full disk access.png"
+        killall "System Settings"
+        sudo sqlite3 "$access" "delete from access where $ours"
         ;;
     monkey)
         try "random use" monkey
