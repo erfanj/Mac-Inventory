@@ -110,10 +110,38 @@ extension SelfTest {
         try await Task.sleep(for: .seconds(1))
         describeMemory("without windows")
 
-        // What's in a window has to stay there until someone closes it, even if nobody can see it for a while.
-        act("hide the app")
+        // What's in a window has to stay there until someone closes it, wherever the window goes.
+        act("show four windows as tabs")
         open(places[0..<4])
         try await expect(names[0..<4], "four windows")
+        windows.first?.mergeAllWindows(nil)
+        try await Self.wait("the tabs") { windows.allSatisfy { $0.tabbedWindows?.count == 4 } }
+        for window in windows {
+            window.tabGroup?.selectedWindow = window
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        try await expect(names[0..<4], "as tabs")
+        act("move a tab to a window of its own")
+        let tab = windows.first
+        tab?.moveTabToNewWindow(nil)
+        try await Self.wait("the window") { tab?.tabbedWindows == nil }
+        try await expect(names[0..<4], "a tab in a window of its own")
+        act("open another tab")
+        // That's what the button next to the tabs does.
+        NSApp.sendAction(#selector(NSResponder.newWindowForTab), to: nil, from: nil)
+        try await expect(["Mac Inventory"] + names[0..<4], "another tab")
+        windows.first { $0.title == "Mac Inventory" }?.performClose(nil)
+        try await expect(names[0..<4], "without the other tab")
+        act("fill the screen")
+        let large = try window
+        large.toggleFullScreen(nil)
+        try await Self.wait("the full screen") { large.styleMask.contains(.fullScreen) }
+        // While it's still moving, macOS would ignore the next one.
+        try await Task.sleep(for: .seconds(3))
+        large.toggleFullScreen(nil)
+        try await Self.wait("the window") { !large.styleMask.contains(.fullScreen) }
+        try await expect(names[0..<4], "on the full screen for a while")
+        act("hide the app")
         NSApp.hide(nil)
         try await Self.wait("the app to hide") { NSApp.isHidden }
         try await Task.sleep(for: .seconds(1))
