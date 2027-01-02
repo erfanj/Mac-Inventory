@@ -1,4 +1,4 @@
-# Temporary. Eleventh try.
+# Temporary. Twelfth try.
 name: Experiment
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   app:
-    name: Names in selected rows (${{ matrix.system }})
+    name: Explanations in lists (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +32,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: Names in selected rows (${{ matrix.system }})
+          name: Explanations in lists (${{ matrix.system }})
           path: build/results
           retention-days: 2

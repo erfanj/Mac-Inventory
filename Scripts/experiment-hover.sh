@@ -194,8 +194,9 @@ func control(_ name: String) -> AXUIElement? {
         if name.hasPrefix("text=") { return text(element, "AXValue") == name.dropFirst(5) }
         return name.hasSuffix("*") ? names[2].hasPrefix(name.dropLast()) : names.contains(name)
     }
-    // The list on the left comes first.
-    return name.hasPrefix("text=") ? found.first : found.last
+    // The list on the left comes first. Of several rows, the last ones can be out of view.
+    let isOneOfMany = name.hasPrefix("text=") || name.hasPrefix("help=") || name.hasSuffix("*")
+    return isOneOfMany ? found.first { room.contains(frame(of: $0)) } : found.last
 }
 let quietPlace = CGPoint(x: room.midX, y: room.minY + 8)
 for task in CommandLine.arguments.dropFirst(3) {
@@ -230,7 +231,11 @@ for task in CommandLine.arguments.dropFirst(3) {
         glide(to: CGPoint(x: frame(of: element).midX.rounded(), y: frame(of: element).midY.rounded()))
         var start = Date()
         while explanation() == nil, Date().timeIntervalSince(start) < 4 { wait(0.05) }
-        guard let size = explanation() else { results.append("NO EXPLANATION"); continue }
+        guard let size = explanation() else {
+            results.append("NO EXPLANATION at \(pointer) for \(text(element, "AXRole")) \(frame(of: element))")
+            photo("nothing for \(parts.count > 4 ? parts[4] : parts[0].replacingOccurrences(of: "*", with: ""))")
+            continue
+        }
         if parts.count > 4 { photo("before \(parts[4])") }
         wait(0.4)
         glide(to: point(parts[1]), how: parts[2])
@@ -269,14 +274,22 @@ if [ "$app" = samples ]; then
     pkill -x Sample
 else
     home="/Users/Shared/Mac Inventory Demo Home"
+    demo="/Users/Shared/Mac Inventory Demo"
     map=0.5x0.6
     name="text=Photos Library.photoslibrary"
+    echo "######## the app, lists"
+    open -n -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES
+    sleep 5
+    try "Mac Inventory" app click:Largest "help=/Users:$map:jump:1:row" "help=/Users:$map:slow" \
+        "click:Clean Up" "suggestion-*:$map:jump:1:suggestion" "collect-*:$map:jump:1:collect"
+    pkill -x "Mac Inventory"
+    sleep 2
     for look in Light Dark; do
         echo "######## the app, $look"
-        open -n -a "$app" --args --scan "$home" -homeFolder "$home" -viewOptions standard -ApplePersistenceIgnoreState YES \
-            -AppleInterfaceStyle $look
-        sleep 6
-        try "Mac Inventory" app open:Pictures "$name:$map:slow:1:name $look" "click:$name" "$name:$map:slow:1:selected $look"
+        open -n -a "$app" --args --scan "$demo" -viewOptions standard -ApplePersistenceIgnoreState YES -AppleInterfaceStyle $look
+        sleep 5
+        try "Mac Inventory" app open:Pictures "$name:$map:jump:1:name $look" "click:$name" "$name:$map:slow:1:selected $look" \
+            "text=Movies:$map:jump"
         pkill -x "Mac Inventory"
         sleep 2
     done
