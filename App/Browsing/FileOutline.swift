@@ -128,7 +128,7 @@ private final class OutlineController: NSObject, NSOutlineViewDataSource, NSOutl
         outline.action = #selector(selectClickedItem)
         outline.doubleAction = #selector(openClickedItem)
         outline.setAccessibilityIdentifier("files")
-        outline.menuForRow = { [unowned self] row in menu(forRow: row) }
+        outline.menuForRow = { [weak self] row in self?.menu(forRow: row) }
         outline.pressSpace = { browser.perform(.quickLook, on: browser.selectedItems) }
     }
 

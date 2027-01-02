@@ -28,6 +28,7 @@ struct MainWindow: View {
                 if let place = LaunchArguments.takePlace() { browser.open(anyOf: [place]) }
             }
             .onChange(of: undoManager, initial: true) { browser.undoManager = undoManager }
+            .onAppear { browser.hasWindow = true }
             .onDisappear {
                 browser.close()
                 browser.hasWindow = false
