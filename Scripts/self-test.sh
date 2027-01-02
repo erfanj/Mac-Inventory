@@ -71,7 +71,9 @@ for test in "$@"; do
         ;;
     quit)
         try "quitting" quit
+        try "quitting before a restart" quit --for restart
         try "quitting for the second time" quit --impatient YES
+        try "quitting after a restart that didn't work" quit --impatient YES --for restart
         ;;
     monkey)
         try "random use" monkey

@@ -22,7 +22,12 @@ final class FinderService: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) { NSApp.servicesProvider = self }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { Errand.quit() }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Only the system says why the app should quit.
+        let (event, key) = (NSAppleEventManager.shared().currentAppleEvent, AEKeyword(kAEQuitReason))
+        let reason = event?.attributeDescriptor(forKeyword: key) ?? event?.paramDescriptor(forKeyword: key)
+        return Quitting.shared.ask(isForSystem: reason != nil)
+    }
 
     @objc private func openPlaces(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let list = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) else { return }

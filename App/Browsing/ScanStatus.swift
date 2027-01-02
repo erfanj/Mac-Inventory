@@ -53,7 +53,8 @@ struct WritingStatus: View {
         HStack(spacing: 14) {
             ProgressView()
                 .controlSize(.small)
-            Text("Saving “\(file.name)”…")
+            // Otherwise, it would look as if the app ignored whoever wants to quit it.
+            Text("Saving “\(file.name)”" + (Quitting.shared.isWanted ? " before quitting…" : "…"))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Button("Stop") { browser.stopWriting(file) }

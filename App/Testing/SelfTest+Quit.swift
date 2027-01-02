@@ -6,6 +6,8 @@ import InventoryCore
 extension SelfTest {
     /// Quits while the app is still writing files and moving others to the Trash. All of that has to happen first. If
     /// something goes wrong, people have to get to know about it.
+    ///
+    /// Someone presses ⌘Q, or with `--for restart`, the Mac is about to restart.
     func testQuitting() async throws {
         if Self.value(of: "--impatient") != nil { return try await quitAnyway() }
         func fail() {
@@ -20,7 +22,7 @@ extension SelfTest {
         quit()
         try await Self.wait("the app to wait") { isWaiting }
         // Some people press the keys again if nothing seems to happen.
-        quit()
+        if !isRestart { quit() }
         try await Self.answer("OK")
         try await Self.wait("the app to go on") { !isWaiting }
         print("  quit although something goes wrong: right")
@@ -39,8 +41,15 @@ extension SelfTest {
         throw Failure("The app doesn’t quit.")
     }
 
-    /// Presses ⌘Q. Whatever calls `terminate` by itself doesn't get back to work until the app has quit.
+    private var isRestart: Bool { Self.value(of: "--for") == "restart" }
+
     private func quit() {
+        guard isRestart else { return pressCommandQ() }
+        // That only returns once there's an answer, so it can't be part of the test itself.
+        RunLoop.main.perform { MainActor.assumeIsolated { Self.announceRestart() } }
+    }
+
+    private func pressCommandQ() {
         let event = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: "q",
@@ -48,18 +57,34 @@ extension SelfTest {
         if let event { NSApp.postEvent(event, atStart: false) }
     }
 
-    /// Whether the app wants to quit, but still has something to do. AppKit takes that for a question to the person.
-    private var isWaiting: Bool { RunLoop.main.currentMode == .modalPanel }
+    /// Asks the app to quit like the system does.
+    private static func announceRestart() {
+        let event = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEQuitApplication),
+            targetDescriptor: .currentProcess(), returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID))
+        event.setAttribute(NSAppleEventDescriptor(enumCode: OSType(kAERestart)), forKeyword: AEKeyword(kAEQuitReason))
+        _ = try? event.sendEvent(options: .noReply, timeout: 10)
+    }
 
-    /// Quits in the middle of a scan, while a file never gets done. Whoever asks twice doesn't want to wait for that.
+    /// Whether the app will quit as soon as it can, and only the system waits for that.
+    private var isWaiting: Bool { Quitting.shared.isWanted && isInTheWay == isRestart }
+
+    /// While macOS waits for an answer, nobody can choose anything in the menus.
+    private var isInTheWay: Bool { RunLoop.main.currentMode == .modalPanel }
+
+    /// Quits in the middle of a scan, while a file never gets done. Whoever asks twice doesn't want to wait for that. The
+    /// first time, it can also be the Mac that wants to restart, and can't because of that file.
     private func quitAnyway() async throws {
         Watchdog.note("quit in the middle of a scan")
         browser.open(URL(filePath: "/"))
         try await Self.wait("the scan to start") { browser.isScanning && browser.tree != nil }
         browser.write(to: folder.appending(path: "Stuck.csv")) { DispatchSemaphore(value: 0).wait() }
+        Quitting.shared.patience = .seconds(3)
         quit()
+        try await Self.wait("the app to wait") { isWaiting }
         try await Task.sleep(for: .seconds(4))
-        guard isWaiting else { throw Failure("The app doesn’t wait for the file.") }
+        guard Quitting.shared.isWanted, !isInTheWay else { throw Failure("The app doesn’t wait for the file.") }
         print("  wait for a file in the middle of a scan: right")
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
@@ -67,7 +92,7 @@ extension SelfTest {
             try? FileManager.default.removeItem(at: folder)
             Self.end(0, "passed")
         }
-        quit()
+        pressCommandQ()
         try await Task.sleep(for: .seconds(10))
         throw Failure("The app doesn’t quit.")
     }

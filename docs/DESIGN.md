@@ -231,10 +231,13 @@ something goes there from a cloud, or from a place where apps keep their data, t
   froze on macOS 27.0 when a list became a little longer than the room for it while the pointer was over the window.
 - Moving items to the Trash is the only thing that changes files. The app asks before, unless that's turned off in its
   settings, and ⌘Z puts them back. That's possible as soon as they're on their way: all moves wait for the one before.
-- What people have asked for happens even if they quit the app right after that. An `Errand` stands for a file that's being
-  written, or for items on their way to the Trash, and the app only quits once none is left. If something goes wrong, it
-  stays and says so. If someone has closed the window in the meantime, the message gets a window of its own. Nobody is
-  trapped if a server doesn't answer any more: whoever asks again after a few seconds doesn't have to wait any longer.
+- What people have asked for happens even if they quit the app right after that, or restart the Mac. An `Errand` stands for
+  a file that's being written, or for items on their way to the Trash. As long as there is one, the app doesn't quit, but
+  does so by itself once none is left. If something goes wrong, it stays and says so. If someone has closed the window in the
+  meantime, the message gets a window of its own. Nobody is trapped if a server doesn't answer any more: whoever asks again
+  after a few seconds doesn't have to wait any longer. With `terminateLater`, they couldn't ask again, because macOS disables
+  Quit in the menu until it gets an answer. So the app only uses that if the Mac is about to restart or if someone logs out.
+  Any other answer would put an end to that. If it takes longer than macOS is willing to wait, the app says no after all.
 - People also use Finder. `TrashChanges` finds out what they've thrown away, put back or deleted there. Files keep their
   numbers when they're moved, so a look into the Trash tells which items of a scan are in there now. The app does that after
   each scan and each move, and when someone comes back to the window, but only goes on if the date of the Trash has changed.
@@ -263,6 +266,6 @@ something goes there from a cloud, or from a place where apps keep their data, t
   without a name.
 - Debug versions of the app can use themselves (`App/Testing`). `Scripts/self-test.sh` lets them do that on each version of
   macOS: go from one list to another, do everything at random for a while, scan the whole disk, throw things away with and
-  without the app, open several folders at once, work with a folder that has 50,000 files, and quit in the middle of
-  something. They fail if the app doesn't answer for too long, or if it shows something else in the end than what's on the
-  disk. They also take pictures of what people see on each version.
+  without the app, open several folders at once in windows and tabs, work with a folder that has 50,000 files, and quit in
+  the middle of something. They fail if the app doesn't answer for too long, or if it shows something else in the end than
+  what's on the disk. They also take pictures of what people see on each version.
