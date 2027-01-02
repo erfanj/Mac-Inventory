@@ -410,6 +410,8 @@ private final class FileCell: NSTableCellView {
         super.init(frame: .zero)
         name.lineBreakMode = .byTruncatingMiddle
         name.cell?.truncatesLastVisibleLine = true
+        // Like in Finder, a name that's cut off appears in full when the pointer rests on it.
+        name.allowsExpansionToolTips = true
         size.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         size.textColor = .secondaryLabelColor
         size.alignment = .right

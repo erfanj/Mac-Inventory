@@ -45,8 +45,8 @@ Fixed:
 - If you've switched on “Increase contrast”, the names on the map are easier to read. On macOS 27, sizes and other small
   text in the sidebar are darker for everyone.
 - On displays without Retina, the names and sizes on the map and in the list are sharp.
-- Every button in the toolbar says what it does when the pointer rests on it. Explanations no longer stay there after the
-  pointer has left.
+- Every button in the toolbar says what it does when the pointer rests on it, and the list shows names in full that are cut
+  off. Explanations no longer stay there after the pointer has left.
 - The Help menu no longer says that there isn't any help. It explains how the app works, and lets you report a problem.
 
 ## 1.0.1
