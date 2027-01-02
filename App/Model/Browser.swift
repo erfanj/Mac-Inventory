@@ -188,8 +188,8 @@ final class Browser {
     @ObservationIgnored var lastMove: Task<Void, Never>?
     /// How many times something was moved to the Trash or back.
     @ObservationIgnored var finishedMoves = 0
-    /// What has come back from the Trash and isn't in the tree yet, because another scan was going on.
-    @ObservationIgnored private var missedPaths: [[UInt8]] = []
+    /// What has come back from the Trash and isn't in the tree yet. Only another scan can find it.
+    @ObservationIgnored var missedPaths: [[UInt8]] = []
     /// When something had last happened in the Trash when this last looked into it.
     @ObservationIgnored private var trashDate: Date?
     /// Whether this has moved something since then.

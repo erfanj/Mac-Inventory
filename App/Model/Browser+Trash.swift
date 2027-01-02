@@ -217,7 +217,7 @@ extension Browser {
                 if move.treeRevision == treeRevision, ids.allSatisfy(tree.hasPlace) {
                     returnToTree(ids)
                 } else {
-                    rescan(aroundPaths: move.items.map(\.path))  // After another scan, they have to be found again.
+                    missedPaths += move.items.map(\.path)  // After another scan, they have to be found again.
                 }
             }
             let left = zip(trashed, obstacles).filter { $0.1 != nil }.map(\.0.item.name)
@@ -234,6 +234,8 @@ extension Browser {
             await previous?.value
             await move()
             finishedMoves += 1
+            // If this came first, the app would think that the scan may have missed something, and do it twice.
+            rescan(aroundPaths: [])
             checkTrash(isChanged: true)
             errand.end(hasFailed: problem != nil)
         }
