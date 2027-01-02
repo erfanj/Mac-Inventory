@@ -95,22 +95,22 @@ private final class Label {
         /// How strong the name and the size are.
         var alpha: (name: CGFloat, size: CGFloat)
 
-        static func title(_ look: Look) -> Style {
+        static func title(_ look: TreemapLabels.Look) -> Style {
             Style(isTitle: true, white: look.isDark ? 1 : 0, alpha: look.hasMoreContrast ? (1, 0.8) : (0.9, 0.6))
         }
 
-        static func plain(_ look: Look) -> Style {
+        static func plain(_ look: TreemapLabels.Look) -> Style {
             Style(white: look.isDark ? 1 : 0, alpha: look.hasMoreContrast ? (1, 0.9) : (0.9, 0.75))
         }
 
         /// Dimmed tiles almost have the colour of the background, whatever colour they had before.
-        static func dimmed(_ look: Look) -> Style {
+        static func dimmed(_ look: TreemapLabels.Look) -> Style {
             Style(white: look.isDark ? 1 : 0, alpha: look.hasMoreContrast ? (0.75, 0.7) : (0.55, 0.45))
         }
 
-        /// White looks best on strong colours. On light ones, it would be hard to read. Where white has a contrast of 4.6,
-        /// black has the same.
-        static func onColor(_ color: SRGBColor, _ look: Look) -> Style {
+        /// White looks best on strong colours. On light ones, it would be hard to read. Where white has a contrast of
+        /// 4.6, black has the same.
+        static func onColor(_ color: SRGBColor, _ look: TreemapLabels.Look) -> Style {
             let isWhite = 1.05 / (color.luminance + 0.05) >= (look.hasMoreContrast ? 4.6 : 2.9)
             return Style(
                 white: isWhite ? 1 : 0, hasShadow: isWhite, alpha: look.hasMoreContrast ? (1, 0.9) : (0.9, 0.75))
