@@ -1,0 +1,25 @@
+# Temporary.
+name: Experiment
+on:
+  push:
+    branches: [claude/determined-cori-zlm2jb]
+    paths: [".github/workflows/experiment.yml", "Scripts/experiment/crash.py"]
+permissions:
+  contents: read
+jobs:
+  crash:
+    name: Why do the engine's tests crash (${{ matrix.option }})
+    strategy:
+      fail-fast: false
+      matrix:
+        option: ["--parallel", "--sanitize=address", "--sanitize=thread"]
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path Core ${{ matrix.option }} 2>&1 | grep -v "^◇" | tail -100
+        continue-on-error: true
+      - run: |
+          sleep 15
+          ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports
+          python3 Scripts/experiment/crash.py $(ls ~/Library/Logs/DiagnosticReports/*.ips | head -3)
