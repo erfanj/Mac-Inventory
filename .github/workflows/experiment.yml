@@ -52,7 +52,7 @@ jobs:
           kill $camera
           cat build/results/closing.txt
       - if: ${{ !cancelled() }}
-        run: Scripts/self-test.sh "build/Mac Inventory.app" build/results quit trash
+        run: Scripts/self-test.sh "build/Mac Inventory.app" build/results quit trash windows
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
