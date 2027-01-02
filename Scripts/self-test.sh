@@ -15,6 +15,7 @@ results="$(cd "$2" && pwd)"
 shift 2
 [ $# -gt 0 ] || set -- lists crowd trash windows quit monkey disk pictures
 demo="/Users/Shared/Mac Inventory Demo"
+start="$(mktemp)"
 failures=0
 # What the app is opened with.
 places=()
@@ -67,7 +68,10 @@ for test in "$@"; do
         rmdir "${places[@]}"
         places=()
         ;;
-    quit) try "quitting" quit ;;
+    quit)
+        try "quitting" quit
+        try "quitting for the second time" quit --impatient YES
+        ;;
     monkey)
         try "random use" monkey
         try "random use with scroll bars" monkey -AppleShowScrollBars Always
@@ -93,6 +97,11 @@ for test in "$@"; do
     esac
 done
 
-# What macOS writes down when an app crashes.
-cp ~/Library/Logs/DiagnosticReports/"Mac Inventory"*.ips "$results" 2> /dev/null
+# What macOS writes down when an app crashes. That takes it a moment.
+sleep 5
+find ~/Library/Logs/DiagnosticReports -name "Mac Inventory*.ips" -newer "$start" -exec cp {} "$results" \; 2> /dev/null
+if ls "$results"/*.ips > /dev/null 2>&1; then
+    echo "It crashed."
+    failures=$((failures + 1))
+fi
 [ $failures -eq 0 ]

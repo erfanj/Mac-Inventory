@@ -5,7 +5,8 @@ import AppKit
 @MainActor
 final class Errand {
     private static var unfinished: Set<ObjectIdentifier> = []
-    private static var isQuitting = false
+    /// When someone wanted to quit the app, while it's waiting for that.
+    private static var quitRequest: ContinuousClock.Instant?
 
     /// Without this, macOS slows the app down as soon as other windows cover its own.
     private let activity: any NSObjectProtocol
@@ -19,14 +20,19 @@ final class Errand {
     func end(hasFailed: Bool = false) {
         guard Self.unfinished.remove(ObjectIdentifier(self)) != nil else { return }
         ProcessInfo.processInfo.endActivity(activity)
-        guard Self.isQuitting, hasFailed || Self.unfinished.isEmpty else { return }
-        Self.isQuitting = false
+        guard Self.quitRequest != nil, hasFailed || Self.unfinished.isEmpty else { return }
+        Self.quitRequest = nil
         NSApp.reply(toApplicationShouldTerminate: !hasFailed)
     }
 
-    /// Lets the app quit as soon as nothing is left to do.
-    static func quit() -> NSApplication.TerminateReply {
-        isQuitting = !unfinished.isEmpty
-        return isQuitting ? .terminateLater : .terminateNow
+    /// Lets the app quit as soon as nothing is left to do. Someone who asks again after a few seconds doesn't want to wait
+    /// any longer, for example for a server that doesn't answer.
+    static func quit(at now: ContinuousClock.Instant = .now) -> NSApplication.TerminateReply {
+        guard !unfinished.isEmpty else { return .terminateNow }
+        guard let first = quitRequest else {
+            quitRequest = now
+            return .terminateLater
+        }
+        return now - first < .seconds(3) ? .terminateLater : .terminateNow
     }
 }

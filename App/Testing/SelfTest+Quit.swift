@@ -7,6 +7,7 @@ extension SelfTest {
     /// Quits while the app is still writing files and moving others to the Trash. All of that has to happen first. If
     /// something goes wrong, people have to get to know about it.
     func testQuitting() async throws {
+        if Self.value(of: "--impatient") != nil { return try await quitAnyway() }
         func fail() {
             browser.write(to: folder.appending(path: "Failed.csv")) {
                 Thread.sleep(forTimeInterval: 1)
@@ -17,10 +18,11 @@ extension SelfTest {
         Watchdog.note("quit although something goes wrong")
         fail()
         quit()
-        try await Self.wait("the problem") { browser.problem != nil }
-        try await Task.sleep(for: .seconds(2))
-        browser.problem = nil
-        try await Task.sleep(for: .seconds(1))
+        try await Self.wait("the app to wait") { isWaiting }
+        // Some people press the keys again if nothing seems to happen.
+        quit()
+        try await Self.answer("OK")
+        try await Self.wait("the app to go on") { !isWaiting }
         print("  quit although something goes wrong: right")
 
         Watchdog.note("close the window although something goes wrong")
@@ -37,6 +39,30 @@ extension SelfTest {
 
     /// In a task, nothing else could go on until the app has quit.
     private func quit() { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
+
+    /// Whether the app wants to quit, but still has something to do. AppKit takes that for a question to the person.
+    private var isWaiting: Bool { RunLoop.main.currentMode == .modalPanel }
+
+    /// Quits in the middle of a scan, while a file never gets done. Whoever asks twice doesn't want to wait for that.
+    private func quitAnyway() async throws {
+        Watchdog.note("quit in the middle of a scan")
+        browser.open(URL(filePath: "/"))
+        try await Self.wait("the scan to start") { browser.isScanning && browser.tree != nil }
+        browser.write(to: folder.appending(path: "Stuck.csv")) { DispatchSemaphore(value: 0).wait() }
+        quit()
+        try await Task.sleep(for: .seconds(4))
+        guard isWaiting else { throw Failure("The app doesn’t wait for the file.") }
+        print("  wait for a file in the middle of a scan: right")
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { [folder] _ in
+            try? FileManager.default.removeItem(at: folder)
+            Self.end(0, "passed")
+        }
+        quit()
+        try await Task.sleep(for: .seconds(10))
+        throw Failure("The app doesn’t quit.")
+    }
 
     private func quitInAHurry(with browser: Browser) async throws {
         let place = folder.appending(path: "Things", directoryHint: .isDirectory)
@@ -65,28 +91,15 @@ extension SelfTest {
             Self.end(0, "passed")
         }
 
-        // A server doesn't answer, so this one takes forever. People have to be able to stop it, or they'd have to force the
-        // app to quit.
+        // A server doesn't answer, so this one takes forever, unless someone stops it.
         try await Task.sleep(for: .milliseconds(100))
         browser.write(to: folder.appending(path: "Stuck.csv")) { DispatchSemaphore(value: 0).wait() }
         quit()
         var isStuck: Bool { browser.filesInProgress.last?.name == "Stuck.csv" }
         try await Self.wait("the panel") { isStuck }
         try await Task.sleep(for: .seconds(1))
-        for window in NSApp.windows {
-            let map = Monkey.view(TreemapNSView.self, in: window.contentView)
-            print("  \(type(of: window)) “\(window.title)” \(window.frame), visible: \(window.isVisible), main: \(window.canBecomeMain), map: \(map?.frame.debugDescription ?? "none")")
-        }
-        let end = ContinuousClock.now + .seconds(10)
-        while Monkey.view(TreemapNSView.self, in: try window.contentView) == nil, ContinuousClock.now < end {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        print("  waited \(ContinuousClock.now - end + .seconds(10)) for the map")
-        let window = try window
-        print("picture \(window.windowNumber) waiting")
-        fflush(stdout)
-        try await Task.sleep(for: .seconds(2))
-        guard let map = Monkey.view(TreemapNSView.self, in: window.contentView) else { throw Failure("There’s no map.") }
+        let maps = NSApp.windows.filter(\.isVisible).compactMap { Monkey.view(TreemapNSView.self, in: $0.contentView) }
+        guard let map = maps.first, let window = map.window else { throw Failure("There’s no map.") }
         // “Stop” is somewhere at the bottom of the map, on the right of its middle.
         for height in stride(from: 30.0, through: 60, by: 10) {
             for distance in stride(from: 0.0, through: 200, by: 10) where isStuck {

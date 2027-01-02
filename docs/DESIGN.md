@@ -230,7 +230,8 @@ something goes there from a cloud, or from a place where apps keep their data, t
   settings, and ⌘Z puts them back. That's possible as soon as they're on their way: all moves wait for the one before.
 - What people have asked for happens even if they quit the app right after that. An `Errand` stands for a file that's being
   written, or for items on their way to the Trash, and the app only quits once none is left. If something goes wrong, it
-  stays and says so. If someone has closed the window in the meantime, the message gets a window of its own.
+  stays and says so. If someone has closed the window in the meantime, the message gets a window of its own. Nobody is
+  trapped if a server doesn't answer any more: whoever asks again after a few seconds doesn't have to wait any longer.
 - People also use Finder. `TrashChanges` finds out what they've thrown away, put back or deleted there. Files keep their
   numbers when they're moved, so a look into the Trash tells which items of a scan are in there now. The app does that after
   each scan and each move, and when someone comes back to the window, but only goes on if the date of the Trash has changed.
@@ -254,9 +255,10 @@ something goes there from a cloud, or from a place where apps keep their data, t
   newest version of macOS, they also run with the address and the thread sanitizer, which notice wrong memory accesses and
   threads that get in each other's way. On Linux, the thread sanitizer doesn't understand Swift's `Mutex` and warns about
   code that holds one.
-- UI tests click through the app like a person would, in the newest version of macOS.
+- UI tests click through the app like a person would, in the newest version of macOS. Xcode doesn't let them change any files
+  by themselves, only with the app.
 - Debug versions of the app can use themselves (`App/Testing`). `Scripts/self-test.sh` lets them do that on each version of
   macOS: go from one list to another, do everything at random for a while, scan the whole disk, throw things away with and
-  without the app, open several folders at once, and work with a folder that has 50,000 files. They fail if the app doesn't
-  answer for too long, or if it shows something else in the end than what's on the disk. They also take pictures of what
-  people see on each version.
+  without the app, open several folders at once, work with a folder that has 50,000 files, and quit in the middle of
+  something. They fail if the app doesn't answer for too long, or if it shows something else in the end than what's on the
+  disk. They also take pictures of what people see on each version.
